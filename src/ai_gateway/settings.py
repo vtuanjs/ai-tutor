@@ -47,30 +47,31 @@ class Settings(BaseSettings):
         ]
     )
 
-    # Each model tier owns its own fallback chain, from cheapest/local (LIGHT)
-    # to strongest (HEAVY). Local-first: every known task (see
-    # TutorSettings.task_weights) tries the local Ollama model before paying
-    # for a cloud call; cloud providers only fire if Ollama is unreachable or
-    # fails. Configurable via env, e.g. TIER_MODEL_CHAINS='{"heavy": ["openai:gpt-4o"]}'.
+    # Each model tier owns its own fallback chain, from cheapest (LIGHT) to
+    # strongest (HEAVY). OpenAI-first: every known task (see
+    # TutorSettings.task_weights) tries the OpenAI (via OpenRouter) model first;
+    # local Ollama is the free last-resort fallback if the cloud chain is
+    # unreachable or fails. Configurable via env, e.g.
+    # TIER_MODEL_CHAINS='{"heavy": ["openai:openai/gpt-4o"]}'.
     tier_model_chains: dict[ModelTier, list[str]] = Field(
         default_factory=lambda: {
             ModelTier.LIGHT: [
-                Provider.OLLAMA.model_id(Model.QWEN3_4B),
                 Provider.OPENAI.model_id(Model.GPT_4O_MINI),
                 Provider.ANTHROPIC.model_id(Model.CLAUDE_HAIKU_4_5),
                 Provider.GOOGLE_GENAI.model_id(Model.GEMINI_2_5_FLASH),
+                Provider.OLLAMA.model_id(Model.QWEN3_4B),
             ],
             ModelTier.STANDARD: [
-                Provider.OLLAMA.model_id(Model.QWEN3_4B),
                 Provider.OPENAI.model_id(Model.GPT_4O_MINI),
                 Provider.ANTHROPIC.model_id(Model.CLAUDE_HAIKU_4_5),
                 Provider.GOOGLE_GENAI.model_id(Model.GEMINI_2_5_FLASH),
+                Provider.OLLAMA.model_id(Model.QWEN3_4B),
             ],
             ModelTier.HEAVY: [
-                Provider.OLLAMA.model_id(Model.QWEN3_4B),
                 Provider.OPENAI.model_id(Model.GPT_4O),
                 Provider.ANTHROPIC.model_id(Model.CLAUDE_SONNET_4_5),
                 Provider.GOOGLE_GENAI.model_id(Model.GEMINI_2_5_PRO),
+                Provider.OLLAMA.model_id(Model.QWEN3_4B),
             ],
         }
     )

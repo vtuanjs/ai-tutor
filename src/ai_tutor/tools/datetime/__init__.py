@@ -8,6 +8,7 @@ from ai_tutor.tools.datetime.tools import (
     business_days_between,
     day_of_week,
     days_between_dates,
+    get_current_time,
     is_leap_year,
 )
 
@@ -18,6 +19,7 @@ RAW_TOOLS = [
     is_leap_year,
     age_in_years,
     business_days_between,
+    get_current_time,
 ]
 
 __all__ = [
@@ -28,5 +30,6 @@ __all__ = [
     "is_leap_year",
     "age_in_years",
     "business_days_between",
+    "get_current_time",
     "datetime_tools_agent",
 ]

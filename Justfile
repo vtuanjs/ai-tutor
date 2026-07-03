@@ -62,6 +62,27 @@ test:
 eval:
     uv run python -m ai_tutor.evals
 
+# Live smoke check: one real gateway call (hits OpenRouter with your .env key —
+# costs a fraction of a cent). NOT part of `just test`, which is fully mocked.
+llm-smoke message="Reply with exactly: pong":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    uv run python -c "
+    import asyncio
+    from ai_gateway.gateway import AIGateway
+    from ai_gateway.settings import get_settings
+
+    async def main():
+        s = get_settings()
+        print('base_url =', s.openai_base_url or '(default openai)')
+        gw = AIGateway(settings=s)
+        out = await gw.chat('{{message}}', model_chain=s.default_model_chain)
+        print('model    =', out.response_metadata.get('model_name'))
+        print('reply    =', out.content)
+
+    asyncio.run(main())
+    "
+
 # Lint the codebase
 lint:
     uv run ruff check .

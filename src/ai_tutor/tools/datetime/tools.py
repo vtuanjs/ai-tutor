@@ -1,15 +1,33 @@
 """Raw datetime domain tools: calendar arithmetic (leap years, month
-lengths), which is easy to get wrong by counting on fingers. Wrapped as a
-single sub-agent for callers in `ai_tutor.tools.datetime.agent`.
+lengths), which is easy to get wrong by counting on fingers, plus reading
+the current wall-clock time, which the model has no other way to know.
+Wrapped as a single sub-agent for callers in `ai_tutor.tools.datetime.agent`.
 """
 
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from langchain_core.tools import tool
 
 
 def _parse_date(value: str) -> date:
     return date.fromisoformat(value)
+
+
+@tool
+def get_current_time(timezone: str = "UTC") -> str:
+    """Get the current date and time. `timezone` is an IANA timezone name
+    (e.g. "UTC", "America/New_York", "Asia/Ho_Chi_Minh"); defaults to UTC.
+    Use this instead of assuming or guessing "now" — the model has no other
+    way to know the current time. Example: get_current_time("UTC") ->
+    "2024-07-04T15:30:00+00:00 (Thursday)".
+    """
+    try:
+        zone = ZoneInfo(timezone)
+    except ZoneInfoNotFoundError:
+        return f"Error: unknown timezone: {timezone}"
+    now = datetime.now(zone)
+    return f"{now.isoformat()} ({now.strftime('%A')})"
 
 
 @tool

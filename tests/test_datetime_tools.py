@@ -1,11 +1,15 @@
 """Tests for the date arithmetic tools."""
 
+from datetime import datetime
+from zoneinfo import ZoneInfo
+
 from ai_tutor.tools.datetime.tools import (
     add_days_to_date,
     age_in_years,
     business_days_between,
     day_of_week,
     days_between_dates,
+    get_current_time,
     is_leap_year,
 )
 
@@ -75,6 +79,23 @@ class TestAgeInYears:
         assert age_in_years.invoke(
             {"birth_date": "2024-01-01", "as_of_date": "2000-01-01"}
         ).startswith("Error:")
+
+
+class TestGetCurrentTime:
+    def test_defaults_to_utc(self):
+        result = get_current_time.invoke({})
+        now = datetime.now(ZoneInfo("UTC"))
+        assert result.startswith(now.strftime("%Y-%m-%dT%H"))
+        assert now.strftime("%A") in result
+
+    def test_named_timezone(self):
+        result = get_current_time.invoke({"timezone": "Asia/Ho_Chi_Minh"})
+        now = datetime.now(ZoneInfo("Asia/Ho_Chi_Minh"))
+        assert result.startswith(now.strftime("%Y-%m-%dT%H"))
+        assert "+07:00" in result
+
+    def test_unknown_timezone_rejected(self):
+        assert get_current_time.invoke({"timezone": "Not/AZone"}).startswith("Error:")
 
 
 class TestBusinessDaysBetween:

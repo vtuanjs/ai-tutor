@@ -2,6 +2,8 @@ import pytest
 from langchain_core.messages import AIMessage
 
 from ai_gateway import AIGateway, AllProvidersFailedError, GatewayError
+from ai_gateway.gateway import _thinking_kwargs
+from ai_gateway.providers import Provider
 from ai_gateway.settings import Settings
 
 
@@ -39,7 +41,7 @@ def make_gateway(clients: dict[str, FakeClient], **settings_overrides) -> AIGate
     }
     settings = Settings(_env_file=None, **settings_kwargs)
     gateway = AIGateway(settings)
-    gateway._client = lambda model_id, temperature: clients[model_id]  # type: ignore[method-assign]
+    gateway._client = lambda model_id, temperature, **_: clients[model_id]  # type: ignore[method-assign]
     return gateway
 
 
@@ -112,3 +114,59 @@ async def test_no_credentials_at_all_raises():
     gateway = make_gateway({}, openai_api_key="", anthropic_api_key="")
     with pytest.raises(GatewayError, match="credentials"):
         await gateway.chat("hi", model_chain=["openai:gpt-4o-mini"])
+
+
+def test_thinking_kwargs_anthropic_forces_temperature_one():
+    kwargs = _thinking_kwargs(Provider.ANTHROPIC, 1024)
+    assert kwargs == {"thinking": {"type": "enabled", "budget_tokens": 1024}, "temperature": 1}
+
+
+def test_thinking_kwargs_google_genai_sets_budget():
+    assert _thinking_kwargs(Provider.GOOGLE_GENAI, 512) == {"thinking_budget": 512}
+
+
+def test_thinking_kwargs_no_known_mode_is_noop():
+    assert _thinking_kwargs(Provider.OPENAI, 512) == {}
+    assert _thinking_kwargs(Provider.OLLAMA, 512) == {}
+    assert _thinking_kwargs(None, 512) == {}
+
+
+async def test_chat_forwards_thinking_to_client():
+    clients = {"anthropic:claude-haiku-4-5": FakeClient(reply="deliberate answer")}
+    gateway = make_gateway(clients)
+    seen_kwargs = {}
+
+    def fake_client(model_id, temperature, **kwargs):
+        seen_kwargs.update(kwargs)
+        return clients[model_id]
+
+    gateway._client = fake_client  # type: ignore[method-assign]
+    result = await gateway.chat(
+        "hi",
+        model_chain=["anthropic:claude-haiku-4-5"],
+        thinking=True,
+        thinking_budget_tokens=777,
+    )
+    assert result.content == "deliberate answer"
+    assert seen_kwargs == {"thinking": True, "thinking_budget_tokens": 777}
+
+
+async def test_thinking_call_is_not_cached():
+    from ai_gateway.cache import ChatCache
+
+    class RecordingCache(ChatCache):
+        def __init__(self):
+            self.set_calls = 0
+
+        async def get(self, messages, *, model_chain, temperature):
+            return None
+
+        async def set(self, messages, reply, *, model_chain, temperature):
+            self.set_calls += 1
+
+    clients = {"openai:gpt-4o-mini": FakeClient(reply="hello")}
+    gateway = make_gateway(clients)
+    cache = RecordingCache()
+    gateway._cache = cache
+    await gateway.chat("hi", model_chain=["openai:gpt-4o-mini"], thinking=True)
+    assert cache.set_calls == 0

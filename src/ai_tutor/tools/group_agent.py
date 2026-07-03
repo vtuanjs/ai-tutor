@@ -20,6 +20,7 @@ from langchain_core.tools import BaseTool, StructuredTool
 from pydantic import BaseModel, Field
 
 from ai_gateway import AIGateway, GatewayError, get_gateway
+from ai_tutor.settings import get_settings as get_tutor_settings
 from ai_tutor.status import emit_status
 
 logger = logging.getLogger(__name__)
@@ -46,7 +47,7 @@ class ToolGroupAgent:
         self.name = name
         self.tools = tools
         self.system_prompt = system_prompt
-        self.model_chain = model_chain
+        self.model_chain = model_chain or get_tutor_settings().group_tool_model_chain
         self.gateway = gateway or get_gateway()
         self._by_name = {t.name: t for t in tools}
 
@@ -91,7 +92,23 @@ class ToolGroupAgent:
                     ToolMessage(content=content, tool_call_id=call["id"], name=call["name"])
                 )
 
-        return f"Error: {self.name} tool group exceeded its internal tool-call budget."
+        # Round budget exhausted: force a final answer from whatever tool
+        # observations were already gathered, instead of discarding them —
+        # mirrors the orchestrator's own post-tool-loop fallback (tutor_flow).
+        logger.warning(
+            "group agent %s: round budget exhausted, forcing a final answer from %d rounds "
+            "of tool observations",
+            self.name,
+            MAX_GROUP_TOOL_ROUNDS,
+        )
+        try:
+            reply = await self.gateway.chat(messages, model_chain=self.model_chain, temperature=0.0)
+        except GatewayError as exc:
+            return (
+                f"Error: {self.name} tool group exceeded its internal tool-call budget and "
+                f"could not summarize partial results: {exc}"
+            )
+        return str(reply.content)
 
 
 class _GroupQuery(BaseModel):

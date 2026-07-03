@@ -65,14 +65,29 @@ async def test_unknown_tool_returns_error_observation_and_continues():
     assert "unknown tool" in tool_messages[0].content
 
 
-async def test_round_budget_exhausted_returns_error_string():
+async def test_round_budget_exhausted_forces_final_answer_from_partial_results():
     gateway = ScriptedGateway(
         [tool_call_message(call_id=f"call_{i}") for i in range(MAX_GROUP_TOOL_ROUNDS)]
+        + [AIMessage(content="synthesized from partial results")]
+    )
+    result = await make_agent(gateway).run("q")
+    assert result == "synthesized from partial results"
+    assert len(gateway.calls) == MAX_GROUP_TOOL_ROUNDS + 1
+    # The forced final call asks for a plain answer, not another tool round.
+    assert "tools" not in gateway.calls[-1]
+    # It still sees every tool observation gathered across the exhausted rounds.
+    tool_messages = [m for m in gateway.calls[-1]["messages"] if isinstance(m, ToolMessage)]
+    assert len(tool_messages) == MAX_GROUP_TOOL_ROUNDS
+
+
+async def test_round_budget_exhausted_and_final_call_fails_returns_error_string():
+    gateway = ScriptedGateway(
+        [tool_call_message(call_id=f"call_{i}") for i in range(MAX_GROUP_TOOL_ROUNDS)]
+        + [GatewayError("no model available")]
     )
     result = await make_agent(gateway).run("q")
     assert result.startswith("Error:")
     assert "budget" in result
-    assert len(gateway.calls) == MAX_GROUP_TOOL_ROUNDS
 
 
 async def test_gateway_error_returns_error_string_not_raise():

@@ -40,6 +40,30 @@ _PROVIDER_KEY_FIELDS = {
     Provider.GOOGLE_GENAI: "google_api_key",
 }
 
+DEFAULT_THINKING_BUDGET_TOKENS = 2048
+
+
+def _thinking_kwargs(provider_enum: Provider | None, budget_tokens: int) -> dict[str, Any]:
+    """Provider-specific extra kwargs to enable extended/deliberate reasoning.
+
+    Param names match each provider's documented extended-thinking API; if a
+    provider's SDK version changes its shape, update here only — call sites
+    stay on the generic `thinking=` toggle. Providers with no known
+    extended-thinking mode (OpenAI's gpt-4o family, Ollama) get no extra
+    kwargs — `thinking=True` is then a silent no-op for that model, same as
+    an unrecognized `model_chain` entry falls through untouched elsewhere.
+    """
+    if provider_enum == Provider.ANTHROPIC:
+        # The Anthropic API rejects any temperature other than 1 while
+        # thinking is enabled, so this overrides whatever was requested.
+        return {
+            "thinking": {"type": "enabled", "budget_tokens": budget_tokens},
+            "temperature": 1,
+        }
+    if provider_enum == Provider.GOOGLE_GENAI:
+        return {"thinking_budget": budget_tokens}
+    return {}
+
 
 class AIGateway:
     def __init__(
@@ -65,6 +89,8 @@ class AIGateway:
         temperature: float = 0.0,
         schema: type[BaseModel] | None = None,
         tools: Sequence[Any] | None = None,
+        thinking: bool = False,
+        thinking_budget_tokens: int = DEFAULT_THINKING_BUDGET_TOKENS,
         **invoke_kwargs: Any,
     ) -> AIMessage | BaseModel:
         """Run a completion, falling back across the model chain.
@@ -72,13 +98,18 @@ class AIGateway:
         With `schema`, output is parsed into that Pydantic model via the
         provider's structured-output support. With `tools`, the chain is
         first narrowed to models that support tool-calling, and each client
-        is bound to those tools before invocation.
+        is bound to those tools before invocation. With `thinking=True`, each
+        model that has a known extended-thinking mode (currently Anthropic,
+        Google) runs it with a budget of `thinking_budget_tokens`; models
+        with no such mode ignore the flag. Not wired into any task/tier yet —
+        pass it explicitly per call until routing policy is decided.
         """
         candidates = self._candidate_models(model_chain, require_tools=bool(tools))
         logger.debug("chat(): candidate models=%s", candidates)
-        # Only plain text completions are cacheable — schema/tool calls carry
-        # state the cache key doesn't cover.
-        cacheable = schema is None and not tools
+        # Only plain text completions with no extended reasoning are
+        # cacheable — schema/tool/thinking calls carry state the cache key
+        # doesn't cover.
+        cacheable = schema is None and not tools and not thinking
         if cacheable:
             cached = await self._cache.get(
                 messages, model_chain=candidates, temperature=temperature
@@ -103,7 +134,14 @@ class AIGateway:
             start = time.monotonic()
             try:
                 result = await self._invoke_with_retry(
-                    model_id, messages, temperature, schema, tools, invoke_kwargs
+                    model_id,
+                    messages,
+                    temperature,
+                    schema,
+                    tools,
+                    invoke_kwargs,
+                    thinking=thinking,
+                    thinking_budget_tokens=thinking_budget_tokens,
                 )
             except Exception as exc:  # noqa: BLE001 — classified below
                 await breaker.record_failure()
@@ -232,8 +270,15 @@ class AIGateway:
             )
         return self._breakers[provider]
 
-    def _client(self, model_id: str, temperature: float) -> BaseChatModel:
-        cache_key = (model_id, temperature)
+    def _client(
+        self,
+        model_id: str,
+        temperature: float,
+        *,
+        thinking: bool = False,
+        thinking_budget_tokens: int = DEFAULT_THINKING_BUDGET_TOKENS,
+    ) -> BaseChatModel:
+        cache_key = (model_id, temperature, thinking, thinking_budget_tokens)
         if cache_key not in self._clients:
             provider, model = parse_model_id(model_id)
             kwargs: dict[str, Any] = {"model_provider": provider, "temperature": temperature}
@@ -248,6 +293,8 @@ class AIGateway:
                 kwargs["base_url"] = self._settings.ollama_base_url
             if provider_enum == Provider.OPENAI and self._settings.openai_base_url:
                 kwargs["base_url"] = self._settings.openai_base_url
+            if thinking:
+                kwargs.update(_thinking_kwargs(provider_enum, thinking_budget_tokens))
             self._clients[cache_key] = init_chat_model(model, **kwargs)
         return self._clients[cache_key]
 
@@ -259,8 +306,13 @@ class AIGateway:
         schema: type[BaseModel] | None,
         tools: Sequence[Any] | None,
         invoke_kwargs: dict[str, Any],
+        *,
+        thinking: bool = False,
+        thinking_budget_tokens: int = DEFAULT_THINKING_BUDGET_TOKENS,
     ) -> AIMessage | BaseModel:
-        client: Any = self._client(model_id, temperature)
+        client: Any = self._client(
+            model_id, temperature, thinking=thinking, thinking_budget_tokens=thinking_budget_tokens
+        )
         if tools:
             client = client.bind_tools(tools)
         if schema is not None:

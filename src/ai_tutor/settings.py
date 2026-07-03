@@ -12,6 +12,8 @@ from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from ai_gateway.model_tier import ModelTier
+from ai_gateway.models import Model
+from ai_gateway.providers import Provider
 from ai_gateway.settings import get_settings as get_gateway_settings
 from ai_gateway.weight_resolver import escalate_for_input_size
 from ai_tutor.task_type import TaskType
@@ -78,6 +80,21 @@ class TutorSettings(BaseSettings):
     # tier (e.g. a LIGHT hint request with a huge question body runs on
     # STANDARD instead). Configurable via env: WEIGHT_ESCALATION_CHAR_THRESHOLD.
     weight_escalation_char_threshold: int = 4000
+
+    # Model chain for tool-group sub-agents (ai_tutor.tools.group_agent) —
+    # their own tool-selection Reason->Act->Observe loop, isolated from the
+    # orchestrator's chat model. Tool selection over a handful of mechanical
+    # tools needs far less strength than orchestration, so this defaults to a
+    # cheaper OpenRouter model (still via the "openai" provider, see
+    # Settings.openai_base_url) ahead of the orchestrator's gpt-4o-mini as a
+    # fallback. Configurable via env, e.g.
+    # GROUP_TOOL_MODEL_CHAIN='["openai:google/gemini-2.5-flash-lite"]'.
+    group_tool_model_chain: list[str] = Field(
+        default_factory=lambda: [
+            Provider.OPENAI.model_id(Model.GEMINI_2_5_FLASH_LITE),
+            Provider.OPENAI.model_id(Model.GPT_4O_MINI),
+        ]
+    )
 
     def model_chain_for(self, task: TaskType, input_chars: int = 0) -> list[str] | None:
         if task in self.task_model_chains:
