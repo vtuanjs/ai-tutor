@@ -1,0 +1,24 @@
+name: ai-tutor
+
+services:
+  # Postgres — LangGraph checkpointer / app storage when running self-hosted
+  # (langgraph dev uses an in-memory checkpointer; this is for `langgraph up`
+  # or a future production deployment).
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ai_tutor
+      POSTGRES_PASSWORD: ai_tutor
+      POSTGRES_DB: ai_tutor
+    ports:
+      - "5433:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ai_tutor"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  postgres_data:

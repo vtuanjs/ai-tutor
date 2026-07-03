@@ -1,0 +1,44 @@
+[project]
+name = "ai-tutor"
+version = "0.1.0"
+description = "Multi-agent AI tutor backend built on LangGraph with a multi-provider AI gateway"
+requires-python = ">=3.12,<3.14"
+dependencies = [
+    "langgraph>=0.4",
+    "langchain>=0.3",
+    "langchain-openai>=0.3",
+    "langchain-ollama>=0.3",
+    "fastapi>=0.115",
+    "uvicorn[standard]>=0.34",
+    "pydantic>=2.10",
+    "pydantic-settings>=2.8",
+    "sse-starlette>=2.2",
+    "tenacity>=9.0",
+]
+
+[project.optional-dependencies]
+anthropic = ["langchain-anthropic>=0.3"]
+google = ["langchain-google-genai>=2.1"]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.3",
+    "pytest-asyncio>=0.26",
+    "ruff>=0.11",
+    "langgraph-cli[inmem]>=0.2",
+]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/ai_tutor", "src/pkg"]

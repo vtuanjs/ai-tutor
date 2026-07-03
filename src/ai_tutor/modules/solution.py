@@ -1,0 +1,33 @@
+"""Solution generation module: full worked solution with steps and final answer."""
+
+from pydantic import BaseModel, Field
+
+from ai_tutor.modules.base import Module, ModuleConfig
+
+DEFAULT_SOLUTION_PROMPT = """\
+You are an expert tutor writing a worked solution. Given a question, produce:
+1. A short overview of the approach.
+2. Numbered solution steps, each one self-contained and verifiable.
+3. The final answer, stated plainly.
+Show reasoning at the level a student can follow. Use LaTeX for math where helpful."""
+
+
+class SolutionInput(BaseModel):
+    question: str
+
+
+class SolutionOutput(BaseModel):
+    overview: str = Field(description="One-paragraph approach summary")
+    steps: list[str] = Field(description="Ordered worked-solution steps")
+    final_answer: str
+
+
+class SolutionModule(Module[SolutionInput, SolutionOutput]):
+    output_schema = SolutionOutput
+
+    def render_input(self, data: SolutionInput) -> str:
+        return f"Question:\n{data.question}"
+
+
+def default_solution_config() -> ModuleConfig:
+    return ModuleConfig(system_prompt=DEFAULT_SOLUTION_PROMPT, temperature=0.0)
