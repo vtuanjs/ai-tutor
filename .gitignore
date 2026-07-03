@@ -6,3 +6,6 @@ __pycache__/
 .ruff_cache/
 .langgraph_api/
 dist/
+node_modules/
+playwright-report/
+test-results/

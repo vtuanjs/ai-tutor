@@ -17,12 +17,15 @@ Multi-agent AI tutor backend built on **LangGraph**, with a **multi-provider AI 
 
 ## Commands
 
-Tools (Python, ollama, just) are managed with [mise](https://mise.jdx.dev/). All commands are defined in the `Justfile` — run `just` to list them.
+Tools (Python, Node, ollama, just) are managed with [mise](https://mise.jdx.dev/). All commands are defined in the `Justfile` — run `just` to list them.
 
 ```bash
-just init                  # mise install + uv sync
+just init                  # mise install + uv sync + npm install (web/)
 just dev                   # LangGraph dev server (graph API + Studio + custom FastAPI app)
-just start                 # just the FastAPI app (uvicorn, --reload)
+just start                 # just the FastAPI app (uvicorn, --reload) — serves web/dist if built
+just web-dev                # Vite dev server for the web UI (hot reload, proxies API calls to :2024)
+just web-build              # build the web UI into web/dist
+just web-test                # Playwright browser tests for the web UI (all backend calls mocked)
 just test                  # uv run pytest
 just eval                  # golden-set evals (runner is a stub for now)
 just lint                  # uv run ruff check .
@@ -30,6 +33,10 @@ just fmt                   # ruff check --fix + ruff format
 just up / just down        # postgres via docker compose (only needed for self-hosted checkpointing; langgraph dev uses in-memory)
 just ollama-up / ollama-down  # local ollama server (native via mise, not docker)
 ```
+
+For frontend work, run `just dev` and `just web-dev` side by side — the Vite server serves the app with hot reload on its own port and proxies `/health` and `/tutor/*` to `just dev`'s FastAPI mount on :2024 (`just dev` never serves the built UI at `/`, even if `web/dist` exists — it keeps `/` free for LangGraph Studio's own API routes). For a production-style check, `just web-build` then `just start` serves the built app directly from FastAPI at `/`.
+
+`just web-test` runs the Playwright suite in `web/browser-test/` — every backend call is mocked (`web/browser-test/fixtures/mocks.js`), so it never needs the FastAPI app or a model running; Playwright starts/reuses the Vite dev server itself (`web/playwright.config.js`). Add new UI behavior with a spec here rather than relying on manual browser checks.
 
 Run a single test: `uv run pytest tests/test_gateway.py::test_name -v`
 
@@ -96,8 +103,10 @@ When implementing one: keep the contract, replace the stub body with behavior + 
 
 ## Endpoints
 
-- `GET /` — web UI (`web/`): chat with token streaming, hints, worked solutions, circuit-state health badge
+- `GET /` — web UI: React + [Ant Design](https://ant.design/) app in `web/` (source in `web/src/`, built to `web/dist/` via `just web-build`, served by FastAPI's catch-all static mount). Chat with token streaming, a thread sidebar, Markdown/LaTeX rendering (marked + KaTeX), hints, worked solutions, circuit-state health badge
 - `GET /health` — liveness + circuit breaker state per provider
 - `POST /tutor/hints` — `{"question": "...", "student_attempt": "..."}` → progressive hints (no answer)
 - `POST /tutor/solution` — `{"question": "..."}` → overview, steps, final answer
-- `POST /tutor/chat/stream` — `{"message": "..."}` → SSE token stream
+- `POST /tutor/chat/stream` — `{"message": "...", "thread_id": "..."}` → SSE stream (`thread`/`token`/`done`/`error` events); `thread_id` is optional, generated and returned via the `thread` event on the first turn, then reused by the client for follow-ups. Backed by `chat_graph`, a checkpointed compilation of the graph (in-memory — history is lost on process restart).
+- `GET /tutor/chat/threads` — list chat threads (id, title from first message, last-updated) for the sidebar, newest first
+- `GET /tutor/chat/threads/{thread_id}` — full message history for a thread, to restore and continue it

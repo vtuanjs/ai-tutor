@@ -1,62 +1,12 @@
 <!doctype html>
 <html lang="en">
-<head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>AI Tutor</title>
-  <link rel="stylesheet" href="/static/style.css" />
-</head>
-<body>
-  <header>
-    <h1>AI Tutor</h1>
-    <div id="health" class="health" title="Gateway circuit states">
-      <span class="dot" id="health-dot"></span><span id="health-text">checking…</span>
-    </div>
-  </header>
-
-  <nav class="tabs">
-    <button class="tab active" data-panel="chat">Chat</button>
-    <button class="tab" data-panel="hints">Hints</button>
-    <button class="tab" data-panel="solution">Solution</button>
-  </nav>
-
-  <main>
-    <!-- Chat: streams tokens over SSE -->
-    <section id="panel-chat" class="panel active">
-      <div id="chat-log" class="chat-log"></div>
-      <form id="chat-form" class="input-row">
-        <textarea id="chat-input" rows="2" placeholder="Ask the tutor anything…" required></textarea>
-        <button type="submit" id="chat-send">Send</button>
-      </form>
-    </section>
-
-    <!-- Hints: progressive hints without the answer -->
-    <section id="panel-hints" class="panel">
-      <form id="hints-form" class="stack">
-        <label>Question
-          <textarea id="hints-question" rows="3" placeholder="e.g. Solve x² − 5x + 6 = 0" required></textarea>
-        </label>
-        <label>Your attempt so far <span class="muted">(optional)</span>
-          <textarea id="hints-attempt" rows="2" placeholder="What have you tried?"></textarea>
-        </label>
-        <button type="submit">Get hints</button>
-      </form>
-      <ol id="hints-output" class="cards"></ol>
-    </section>
-
-    <!-- Solution: full worked solution -->
-    <section id="panel-solution" class="panel">
-      <form id="solution-form" class="stack">
-        <label>Question
-          <textarea id="solution-question" rows="3" placeholder="e.g. Solve x² − 5x + 6 = 0" required></textarea>
-        </label>
-        <button type="submit">Get worked solution</button>
-      </form>
-      <div id="solution-output"></div>
-    </section>
-  </main>
-
-  <script src="/static/utils.js"></script>
-  <script src="/static/app.js"></script>
-</body>
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>AI Tutor</title>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.jsx"></script>
+  </body>
 </html>

@@ -1,0 +1,23 @@
+import { test, expect } from "@playwright/test";
+import { installApiMocks } from "./fixtures/mocks.js";
+
+test("submits a question and renders overview, steps, and final answer", async ({ page }) => {
+  await installApiMocks(page, {
+    solution: {
+      overview: "Isolate x by eliminating the fraction.",
+      steps: ["Multiply both sides by x.", "Solve the resulting quadratic."],
+      final_answer: "$x = \\frac{-5 \\pm \\sqrt{145}}{4}$",
+    },
+  });
+  await page.goto("/");
+
+  await page.getByRole("tab", { name: "Solution" }).click();
+  await page.getByLabel("Question", { exact: true }).fill("Solve 2x + 5 = 15/x");
+  await page.getByRole("button", { name: "Get worked solution" }).click();
+
+  await expect(page.getByText("Approach")).toBeVisible();
+  await expect(page.getByText("Isolate x by eliminating the fraction.")).toBeVisible();
+  await expect(page.getByText("Step 1")).toBeVisible();
+  await expect(page.getByText("Step 2")).toBeVisible();
+  await expect(page.locator(".card.answer .katex")).toBeVisible();
+});

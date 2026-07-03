@@ -3,10 +3,11 @@ set dotenv-load := true
 default:
     @just --list
 
-# Install/sync everything: mise-managed tools + Python deps
+# Install/sync everything: mise-managed tools + Python deps + web deps
 init:
     mise install
     uv sync
+    cd web && npm install
 
 # Start postgres (checkpointer/app storage)
 up:
@@ -35,9 +36,23 @@ ollama-down:
 dev:
     uv run langgraph dev
 
-# Run just the FastAPI app
+# Run just the FastAPI app (serves web/dist if built — run `just web-build` first)
 start:
     uv run uvicorn ai_tutor.api.app:app --reload
+
+# Vite dev server for the React+antd web UI (hot reload; proxies /health,
+# /tutor to the backend on :8000 — run `just start` or `just dev` alongside)
+web-dev:
+    cd web && npm run dev
+
+# Build the web UI into web/dist, served by the FastAPI app at "/"
+web-build:
+    cd web && npm run build
+
+# Browser tests for the web UI (Playwright; all backend calls are mocked —
+# no FastAPI app or model needs to be running)
+web-test:
+    cd web && npx playwright test
 
 # Run the test suite
 test:
