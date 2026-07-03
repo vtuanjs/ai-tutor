@@ -8,6 +8,7 @@ invocation.
     START --routing_by_command--> chat | generate_hints | generate_solution --> END
 """
 
+from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.graph import END, START, StateGraph
 from langgraph.runtime import Runtime
 
@@ -84,3 +85,11 @@ graph_builder.add_edge("generate_hints", END)
 graph_builder.add_edge("generate_solution", END)
 
 graph = graph_builder.compile()
+
+# Separate compilation with an in-memory checkpointer, so a `thread_id` in
+# the invoke config persists conversation state (e.g. `messages`) across
+# calls. Used by the custom FastAPI app's chat endpoint (`/tutor/chat/stream`)
+# for follow-up questions; `graph` stays checkpointer-free for the stateless
+# hints/solution endpoints and for the LangGraph Platform/dev server, which
+# supplies its own checkpointer.
+chat_graph = graph_builder.compile(checkpointer=InMemorySaver())

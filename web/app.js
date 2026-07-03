@@ -36,6 +36,9 @@ const chatLog = document.getElementById("chat-log");
 const chatForm = document.getElementById("chat-form");
 const chatInput = document.getElementById("chat-input");
 const chatSend = document.getElementById("chat-send");
+// Threads the conversation through the backend's checkpointer so follow-up
+// questions see prior turns; persisted per-tab so a reload keeps context.
+let chatThreadId = sessionStorage.getItem("chatThreadId");
 
 function addMessage(role, content = "") {
   const div = document.createElement("div");
@@ -59,7 +62,7 @@ chatForm.addEventListener("submit", async (e) => {
     const res = await fetch("/tutor/chat/stream", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ message }),
+      body: JSON.stringify({ message, thread_id: chatThreadId }),
     });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
 
@@ -82,7 +85,10 @@ chatForm.addEventListener("submit", async (e) => {
           else if (line.startsWith("data:")) dataLines.push(line.slice(5).replace(/^ /, ""));
         }
         const data = dataLines.join("\n");
-        if (event === "token") {
+        if (event === "thread") {
+          chatThreadId = data;
+          sessionStorage.setItem("chatThreadId", data);
+        } else if (event === "token") {
           reply.textContent += data;
           chatLog.scrollTop = chatLog.scrollHeight;
         } else if (event === "error") {
