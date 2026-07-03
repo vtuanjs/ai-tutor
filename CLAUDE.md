@@ -1,0 +1,103 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## Rules & skills
+
+Binding rules for Python changes live in `.claude/rules/` (path-scoped to `*.py`):
+
+- @.claude/rules/architecture.md — layer boundaries, import direction, routing-is-config
+- @.claude/rules/style-and-tests.md — style conventions, stubbing patterns, definition of done
+
+Project skills in `.claude/skills/` cover the recurring workflows — invoke them instead of improvising: `add-capability` (new tutor feature end-to-end), `add-tool` (new model-invokable tool), `add-provider-model` (chains/tiers/providers), `qa` (full quality gate).
+
+## What this is
+
+Multi-agent AI tutor backend built on **LangGraph**, with a **multi-provider AI gateway** (circuit breaker + fallback chains). OpenAI is the primary provider; Anthropic and Google are optional fallbacks; Ollama is a free no-key fallback for local dev.
+
+## Commands
+
+Tools (Python, ollama, just) are managed with [mise](https://mise.jdx.dev/). All commands are defined in the `Justfile` — run `just` to list them.
+
+```bash
+just init                  # mise install + uv sync
+just dev                   # LangGraph dev server (graph API + Studio + custom FastAPI app)
+just start                 # just the FastAPI app (uvicorn, --reload)
+just test                  # uv run pytest
+just eval                  # golden-set evals (runner is a stub for now)
+just lint                  # uv run ruff check .
+just fmt                   # ruff check --fix + ruff format
+just up / just down        # postgres via docker compose (only needed for self-hosted checkpointing; langgraph dev uses in-memory)
+just ollama-up / ollama-down  # local ollama server (native via mise, not docker)
+```
+
+Run a single test: `uv run pytest tests/test_gateway.py::test_name -v`
+
+Tests stub LLM calls — no API keys are needed to run the suite. Tests cover the circuit breaker state machine (`test_circuit_breaker.py`), gateway fallback/retry/skip logic (`test_gateway.py`), graph routing (`test_graph.py`), the sample tools (`test_tools.py`), and the flow's tool loop (`test_tool_loop.py`).
+
+## Architecture
+
+```
+FastAPI (src/ai_tutor/api/app.py)  ← REST + SSE streaming
+        │
+LangGraph graph (src/ai_tutor/agents/ai_tutor/graph.py)  ← command router
+        │
+Flows (agents/ai_tutor/flows/)  ← multi-step LLM orchestration + bounded tool loop
+        │                ├── Modules (src/ai_tutor/modules/)  ← typed single-LLM-call units
+        │                └── Tools (src/ai_tutor/tools/)      ← model-invokable capabilities
+        │
+AI Gateway (src/ai_gateway/)  ← multi-provider, circuit breaker, retry, fallback, model tiers
+        │
+LLM providers (OpenAI → Anthropic → Google → Ollama, in fallback order)
+```
+
+`src/ai_gateway` is a separate top-level package from `src/ai_tutor` (both declared in `[tool.hatch.build.targets.wheel]` in `pyproject.toml`) — the gateway has no dependency on tutor-specific code, so it could be extracted/reused independently.
+
+Layer rules:
+
+- **Gateway** (`src/ai_gateway/`) — the only place that talks to provider SDKs (via LangChain `init_chat_model`). Model IDs are `"<provider>:<model>"` strings (e.g. `"openai:gpt-4o-mini"`, `"ollama:qwen3:0.6b"`). Every call gets: per-provider **circuit breaker** (CLOSED → OPEN → HALF_OPEN), bounded **retry with exponential backoff** for transient errors, and a **fallback chain** across providers. Providers without an API key in `.env` are skipped automatically — with an empty `.env`, the chain falls through to `ollama:qwen3:0.6b`, so the whole stack is runnable for free before adding any provider keys.
+- **Model tiers & task weights** — each task (`TaskType`: `chat` | `hint` | `solution`) maps to a weight tier (`ModelTier`: `light` | `standard` | `heavy`) via `TutorSettings.task_weights`; each tier owns its own fallback chain (`Settings.tier_model_chains`). `ai_gateway.weight_resolver.escalate_for_input_size` bumps a task one tier when its input exceeds `WEIGHT_ESCALATION_CHAR_THRESHOLD`. All env-configurable — routing changes are config, not code.
+- **Modules** (`src/ai_tutor/modules/`) — smallest reusable LLM-call unit: a `BaseModule` subclass with typed Pydantic input/output and a `ModuleConfig` (model chain, temperature, system prompt). Modules never call a provider SDK directly, only `AIGateway.chat(...)` — no ad hoc `llm.invoke` anywhere else in the codebase.
+- **Tools** (`src/ai_tutor/tools/`) — LangChain `@tool`s the model may request (samples: `calculate` — safe AST arithmetic, `solve_equation` — linear/quadratic solver). Registered by name in `TOOL_REGISTRY` (the whitelist); which tools each task gets is config (`TutorSettings.task_tools`, env `TASK_TOOLS`). The model only requests calls — execution happens in `TutorFlow`'s tool loop, capped at `MAX_TOOL_ROUNDS`, with tool errors returned to the model as structured strings, never raised. When tools are passed, the gateway narrows the model chain to tool-capable models (`TOOL_INCAPABLE_MODELS`); if none is available the flow degrades to plain chat.
+- **Flows** (`agents/*/flows/`) — compose modules and the tool loop into multi-step orchestration, keeping graph nodes thin.
+- **Graph** (`agents/ai_tutor/graph.py`) — a command router: the client sets `routing_command` (`chat` | `hint` | `solution`) and each invocation runs one capability node. With checkpointing (via `langgraph dev`/Platform), thread state persists across calls.
+- **Context** (`agents/ai_tutor/context.py`) — runtime-injectable config: model chains, temperatures, and **prompts as config** (tagged `langgraph_type: "prompt"` so they're editable in LangGraph Studio without redeploying).
+
+### Stub layers (wired in, bodies are safe no-ops/passthroughs)
+
+These layers are already integrated into the call paths, but their bodies are placeholders that never raise — they return the original input or a neutral value, so today they change nothing at runtime. Each stub body carries a `TODO(<layer>)` marker; the file docstring states the implementation plan.
+
+- **Caching** (`src/ai_gateway/cache.py`) — `ChatCache` protocol; `AIGateway.chat` consults the cache before the fallback loop and populates it on success (plain text calls only — never schema/tool calls). Default `NullCache` always misses; `SemanticCache` is the placeholder backend.
+- **Tracing** (`src/ai_gateway/tracing.py`) — `GatewayTracer` protocol + `CallEvent`; the gateway emits start/attempt/end events around the fallback loop (with latency and outcome per model). Default `NullTracer`; a Langfuse/LangSmith exporter is the planned backend.
+- **Guardrails** (`src/ai_tutor/guardrails/`) — `Guardrail` ABC + `GuardrailVerdict` + `GUARDRAIL_REGISTRY`; `TutorFlow.chat_reply` runs the configured pipeline on the latest user message (rewrite or block-before-spending-tokens), granted per task via `TutorSettings.task_guardrails` (env `TASK_GUARDRAILS`). Current `PIIRedactor`/`PromptInjectionFilter` are passthroughs.
+- **Memory** (`src/ai_tutor/agents/ai_tutor/memory.py`) — `condense_history`; `chat_reply` calls it before prompt building and injects the rolling summary as a system message. Currently returns history unchanged.
+- **Evals** (`src/ai_tutor/evals/`) — `EvalCase`/`EvalResult` + `run_golden_set`, runnable via `just eval` (sample golden set in `evals/__main__.py`). The runner currently returns results marked `stub` in notes — CI must not gate on them until implemented.
+
+When implementing one: keep the contract, replace the stub body with behavior + tests (passthrough behavior is already covered in `test_gateway_hooks.py` / `test_guardrails.py`), and move its bullet out of this section.
+
+### Adding a provider
+
+1. `uv sync --extra anthropic` (or `--extra google`)
+2. Set the API key in `.env`
+3. Add `"<provider>:<model>"` to `DEFAULT_MODEL_CHAIN` (or a per-capability chain in `TutorContext`)
+
+### Adding a capability
+
+1. New `Module` in `src/ai_tutor/modules/` (typed input/output + default prompt)
+2. Call it from `TutorFlow` (or a new flow)
+3. Add a node + `RoutingCommand` in `graph.py`/`state.py`, expose in `api/app.py`
+4. Register the task in `TaskType` and give it a weight in `TutorSettings.task_weights` (and tools in `task_tools` if it needs any)
+
+### Adding a tool
+
+1. Define it with `@tool` in `src/ai_tutor/tools/` — the docstring is the selection prompt: say exactly when to use it; validate args, return error *strings* (never raise)
+2. Register it in `TOOL_REGISTRY` (`src/ai_tutor/tools/__init__.py`)
+3. Grant it to a task in `TutorSettings.task_tools` (or env `TASK_TOOLS='{"chat": ["calculate"]}'`)
+
+## Endpoints
+
+- `GET /` — web UI (`web/`): chat with token streaming, hints, worked solutions, circuit-state health badge
+- `GET /health` — liveness + circuit breaker state per provider
+- `POST /tutor/hints` — `{"question": "...", "student_attempt": "..."}` → progressive hints (no answer)
+- `POST /tutor/solution` — `{"question": "..."}` → overview, steps, final answer
+- `POST /tutor/chat/stream` — `{"message": "..."}` → SSE token stream

@@ -1,0 +1,87 @@
+"""Tests for TutorFlow's bounded tool loop, with the gateway stubbed."""
+
+from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
+
+from ai_gateway import GatewayError
+from ai_tutor.agents.ai_tutor.context import TutorContext
+from ai_tutor.agents.ai_tutor.flows.tutor_flow import MAX_TOOL_ROUNDS, TutorFlow
+from ai_tutor.agents.ai_tutor.state import RoutingCommand, TutorState
+
+
+class ScriptedGateway:
+    """Returns the scripted replies in order; records each call's kwargs."""
+
+    def __init__(self, replies):
+        self.replies = list(replies)
+        self.calls = []
+
+    async def chat(self, messages, **kwargs):
+        self.calls.append({"messages": list(messages), **kwargs})
+        reply = self.replies.pop(0)
+        if isinstance(reply, Exception):
+            raise reply
+        return reply
+
+
+def make_flow(gateway, tool_names=("calculate", "solve_equation")):
+    state = TutorState(
+        routing_command=RoutingCommand.CHAT,
+        messages=[HumanMessage(content="What is sqrt(144) + 8?")],
+    )
+    context = TutorContext(chat_tool_names=list(tool_names))
+    return TutorFlow(state, context, gateway=gateway)
+
+
+def tool_call_message(name="calculate", args=None, call_id="call_1"):
+    return AIMessage(
+        content="",
+        tool_calls=[{"name": name, "args": args or {"expression": "sqrt(144) + 8"}, "id": call_id}],
+    )
+
+
+async def test_tool_call_is_executed_and_fed_back():
+    gateway = ScriptedGateway([tool_call_message(), AIMessage(content="The answer is 20.")])
+    replies = await make_flow(gateway).chat_reply()
+
+    # Trajectory: tool-call request, tool result, final answer.
+    assert len(replies) == 3
+    assert isinstance(replies[1], ToolMessage)
+    assert replies[1].content == "20"
+    assert replies[2].content == "The answer is 20."
+    # Second gateway call saw the tool observation in its message list.
+    assert any(isinstance(m, ToolMessage) for m in gateway.calls[1]["messages"])
+
+
+async def test_no_tools_granted_answers_directly():
+    gateway = ScriptedGateway([AIMessage(content="plain reply")])
+    replies = await make_flow(gateway, tool_names=()).chat_reply()
+    assert [r.content for r in replies] == ["plain reply"]
+    assert "tools" not in gateway.calls[0]
+
+
+async def test_unknown_tool_returns_error_observation():
+    gateway = ScriptedGateway([tool_call_message(name="launch_rocket"), AIMessage(content="done")])
+    replies = await make_flow(gateway).chat_reply()
+    assert "unknown tool" in replies[1].content
+
+
+async def test_round_budget_forces_final_answer():
+    # Model keeps requesting tools every round; after MAX_TOOL_ROUNDS the
+    # flow must make one final tool-less call.
+    gateway = ScriptedGateway(
+        [tool_call_message(call_id=f"call_{i}") for i in range(MAX_TOOL_ROUNDS)]
+        + [AIMessage(content="final")]
+    )
+    replies = await make_flow(gateway).chat_reply()
+    assert replies[-1].content == "final"
+    assert len(gateway.calls) == MAX_TOOL_ROUNDS + 1
+    assert "tools" not in gateway.calls[-1]  # final call made without tools
+
+
+async def test_no_tool_capable_model_degrades_to_plain_chat():
+    gateway = ScriptedGateway(
+        [GatewayError("No model in chain supports tool-calling"), AIMessage(content="plain")]
+    )
+    replies = await make_flow(gateway).chat_reply()
+    assert replies[-1].content == "plain"
+    assert "tools" not in gateway.calls[-1]

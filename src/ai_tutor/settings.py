@@ -1,48 +1,86 @@
-"""Application settings loaded from environment / .env file."""
+"""ai_tutor-specific settings: how each capability maps to a model tier.
+
+The gateway (`ai_gateway.settings.Settings`) only knows about generic model
+tiers and their fallback chains — it has no notion of "chat", "hint", or
+"solution". Mapping those tutor capabilities onto tiers is tutor policy, so
+it lives here instead.
+"""
 
 from functools import lru_cache
 
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from ai_gateway.model_tier import ModelTier
+from ai_gateway.settings import get_settings as get_gateway_settings
+from ai_gateway.weight_resolver import escalate_for_input_size
+from ai_tutor.task_type import TaskType
 
-class Settings(BaseSettings):
+
+class TutorSettings(BaseSettings):
     model_config = SettingsConfigDict(
         env_file=".env",
         env_file_encoding="utf-8",
         extra="ignore",
     )
 
-    # Provider API keys. Only providers with a key set are registered in the gateway.
-    openai_api_key: str = ""
-    anthropic_api_key: str = ""
-    google_api_key: str = ""
-
-    # Local Ollama server (docker compose up ollama). Needs no API key, so it
-    # doubles as the free last-resort fallback and the no-keys dev setup.
-    ollama_base_url: str = "http://localhost:11434"
-
-    # Default model chain: first entry is the primary, the rest are fallbacks.
-    # Format: "<provider>:<model>". Providers without an API key are skipped at runtime.
-    default_model_chain: list[str] = Field(
-        default=[
-            "openai:gpt-4o-mini",
-            "anthropic:claude-haiku-4-5",
-            "google_genai:gemini-2.5-flash",
-            "ollama:qwen3:0.6b",
-        ]
+    # How much model strength each task needs. Drives which tier chain (and
+    # therefore fallback order) a task resolves to. Configurable via env,
+    # e.g. TASK_WEIGHTS='{"hint": "light"}'.
+    task_weights: dict[TaskType, ModelTier] = Field(
+        default_factory=lambda: {
+            TaskType.HINT: ModelTier.LIGHT,
+            TaskType.CHAT: ModelTier.STANDARD,
+            TaskType.SOLUTION: ModelTier.HEAVY,
+        }
     )
 
-    # Circuit breaker tuning (per provider).
-    circuit_failure_threshold: int = 5
-    circuit_recovery_seconds: float = 30.0
-    circuit_half_open_max_calls: int = 1
+    # Per-task model chain overrides, take precedence over the tier
+    # resolution above for a task that needs something bespoke. Configurable
+    # via env, e.g. TASK_MODEL_CHAINS='{"hint": ["ollama:qwen3:0.6b"]}'.
+    task_model_chains: dict[TaskType, list[str]] = Field(default_factory=dict)
 
-    # Retry tuning for transient errors within a single provider attempt.
-    llm_max_retries: int = 2
-    llm_retry_base_seconds: float = 0.5
+    # Which tools (by registry name, see ai_tutor.tools.TOOL_REGISTRY) each
+    # task may call; tasks not listed get none. Configurable via env, e.g.
+    # TASK_TOOLS='{"chat": ["calculate"]}'.
+    task_tools: dict[TaskType, list[str]] = Field(
+        default_factory=lambda: {
+            TaskType.CHAT: ["calculate", "solve_equation"],
+        }
+    )
+
+    # Which guardrails (by ai_tutor.guardrails.GUARDRAIL_REGISTRY name) run
+    # on each task's input; tasks not listed get none. Current guardrails
+    # are passthrough stubs — the pipeline is wired, enforcement lands with
+    # their implementations. Configurable via env, e.g.
+    # TASK_GUARDRAILS='{"chat": ["pii_redactor"]}'.
+    task_guardrails: dict[TaskType, list[str]] = Field(
+        default_factory=lambda: {
+            TaskType.CHAT: ["pii_redactor", "prompt_injection_filter"],
+        }
+    )
+
+    # Input size (characters) at/above which a task's weight escalates one
+    # tier (e.g. a LIGHT hint request with a huge question body runs on
+    # STANDARD instead). Configurable via env: WEIGHT_ESCALATION_CHAR_THRESHOLD.
+    weight_escalation_char_threshold: int = 4000
+
+    def model_chain_for(self, task: TaskType, input_chars: int = 0) -> list[str] | None:
+        if task in self.task_model_chains:
+            return self.task_model_chains[task]
+        tier = self.task_weights.get(task)
+        if tier is None:
+            return None
+        tier = escalate_for_input_size(tier, input_chars, self.weight_escalation_char_threshold)
+        return get_gateway_settings().tier_model_chains.get(tier)
+
+    def tools_for(self, task: TaskType) -> list[str]:
+        return self.task_tools.get(task, [])
+
+    def guardrails_for(self, task: TaskType) -> list[str]:
+        return self.task_guardrails.get(task, [])
 
 
 @lru_cache
-def get_settings() -> Settings:
-    return Settings()
+def get_settings() -> TutorSettings:
+    return TutorSettings()

@@ -1,6 +1,6 @@
 import pytest
 
-from ai_tutor.gateway import CircuitBreaker, CircuitOpenError, CircuitState
+from ai_gateway import CircuitBreaker, CircuitOpenError, CircuitState
 
 
 def make_breaker(**kwargs) -> CircuitBreaker:

@@ -1,0 +1,32 @@
+---
+paths:
+  - "**/*.py"
+---
+
+# Style & testing rules
+
+## Style
+
+- Python 3.12+, `ruff` is the single formatter/linter — run `just fmt` before finishing any change; `uv run ruff format --check .` must pass, not just `ruff check`.
+- Everything crossing a boundary is a typed Pydantic model (module I/O, API bodies, graph state, settings). No dicts-as-contracts.
+- Module docstrings explain *why the layer exists*; keep that idiom for new files. Inline comments only for non-obvious constraints (e.g. why a cap exists), never narration.
+- Prompts are config: default prompt text lives as a module-level `DEFAULT_*_PROMPT` constant next to its module, surfaced through `TutorContext` with `langgraph_type: "prompt"` metadata.
+- Enums over raw strings for anything with a fixed vocabulary (`TaskType`, `ModelTier`, `Provider`, `Model`, `RoutingCommand`).
+
+## Testing
+
+- The suite MUST run with no API keys and no network. Never write a test that hits a real provider.
+- Stubbing patterns already in the repo — reuse them, don't invent new ones:
+  - Gateway-level: `FakeClient` + `make_gateway(...)` in `tests/test_gateway.py` (scripted failures, overridden `_client`).
+  - Flow-level: `ScriptedGateway` in `tests/test_tool_loop.py` (scripted replies, records call kwargs).
+  - Graph-level: `StubFlow` + monkeypatched `TutorFlow` in `tests/test_graph.py`.
+- Settings in tests: construct `Settings(_env_file=None, ...)` so a developer's real `.env` never leaks into a test.
+- Every new behavior ships with tests in the same change: happy path, the failure path (fallback/error string/budget), and config-driven variation where relevant.
+- Async tests are plain `async def` (asyncio auto mode is configured) — no `@pytest.mark.asyncio` needed.
+
+## Definition of done for any change
+
+1. `uv run pytest -q` — all green
+2. `uv run ruff check .` — clean
+3. `uv run ruff format --check .` — clean
+4. Docs updated if a layer/command/endpoint changed: `CLAUDE.md`, `README.md`

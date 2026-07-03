@@ -14,6 +14,7 @@ Responsibilities:
 
 import asyncio
 import logging
+import time
 from functools import lru_cache
 from typing import Any, AsyncIterator, Sequence
 
@@ -22,25 +23,37 @@ from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_core.messages import AIMessage, BaseMessage
 from pydantic import BaseModel
 
-from ai_tutor.gateway.circuit_breaker import CircuitBreaker, CircuitOpenError
-from ai_tutor.gateway.errors import AllProvidersFailedError, GatewayError
-from ai_tutor.settings import Settings, get_settings
+from ai_gateway.cache import ChatCache, NullCache
+from ai_gateway.circuit_breaker import CircuitBreaker, CircuitOpenError
+from ai_gateway.errors import AllProvidersFailedError, GatewayError
+from ai_gateway.tracing import CallEvent, GatewayTracer, NullTracer
+from ai_gateway.models import TOOL_INCAPABLE_MODELS, Model
+from ai_gateway.providers import Provider
+from ai_gateway.settings import Settings, get_settings
 from pkg.utils import exponential_backoff_delay, is_transient, parse_model_id
 
 logger = logging.getLogger(__name__)
 
 _PROVIDER_KEY_FIELDS = {
-    "openai": "openai_api_key",
-    "anthropic": "anthropic_api_key",
-    "google_genai": "google_api_key",
+    Provider.OPENAI: "openai_api_key",
+    Provider.ANTHROPIC: "anthropic_api_key",
+    Provider.GOOGLE_GENAI: "google_api_key",
 }
 
 
 class AIGateway:
-    def __init__(self, settings: Settings | None = None):
+    def __init__(
+        self,
+        settings: Settings | None = None,
+        cache: ChatCache | None = None,
+        tracer: GatewayTracer | None = None,
+    ):
         self._settings = settings or get_settings()
         self._breakers: dict[str, CircuitBreaker] = {}
         self._clients: dict[tuple[str, float], BaseChatModel] = {}
+        # Both default to no-ops; swap in real backends without touching call sites.
+        self._cache = cache or NullCache()
+        self._tracer = tracer or NullTracer()
 
     # -- public API ----------------------------------------------------------
 
@@ -51,36 +64,75 @@ class AIGateway:
         model_chain: Sequence[str] | None = None,
         temperature: float = 0.0,
         schema: type[BaseModel] | None = None,
+        tools: Sequence[Any] | None = None,
         **invoke_kwargs: Any,
     ) -> AIMessage | BaseModel:
         """Run a completion, falling back across the model chain.
 
         With `schema`, output is parsed into that Pydantic model via the
-        provider's structured-output support.
+        provider's structured-output support. With `tools`, the chain is
+        first narrowed to models that support tool-calling, and each client
+        is bound to those tools before invocation.
         """
+        candidates = self._candidate_models(model_chain, require_tools=bool(tools))
+        # Only plain text completions are cacheable — schema/tool calls carry
+        # state the cache key doesn't cover.
+        cacheable = schema is None and not tools
+        if cacheable:
+            cached = await self._cache.get(
+                messages, model_chain=candidates, temperature=temperature
+            )
+            if cached is not None:
+                return cached
+
+        self._tracer.on_call_start(candidates)
         attempts: dict[str, str] = {}
-        for model_id in self._candidate_models(model_chain):
+        for model_id in candidates:
             provider, _ = parse_model_id(model_id)
             breaker = self._breaker(provider)
             try:
                 await breaker.acquire()
             except CircuitOpenError as exc:
                 attempts[model_id] = str(exc)
+                self._tracer.on_attempt(
+                    CallEvent(model_id, provider, "skipped_circuit_open", error=str(exc))
+                )
                 continue
 
+            start = time.monotonic()
             try:
                 result = await self._invoke_with_retry(
-                    model_id, messages, temperature, schema, invoke_kwargs
+                    model_id, messages, temperature, schema, tools, invoke_kwargs
                 )
             except Exception as exc:  # noqa: BLE001 — classified below
                 await breaker.record_failure()
                 attempts[model_id] = f"{type(exc).__name__}: {exc}"
+                self._tracer.on_attempt(
+                    CallEvent(
+                        model_id,
+                        provider,
+                        "failure",
+                        latency_ms=(time.monotonic() - start) * 1000,
+                        error=f"{type(exc).__name__}: {exc}",
+                    )
+                )
                 logger.warning("Model %s failed, trying next in chain: %s", model_id, exc)
                 continue
 
             await breaker.record_success()
+            self._tracer.on_attempt(
+                CallEvent(
+                    model_id, provider, "success", latency_ms=(time.monotonic() - start) * 1000
+                )
+            )
+            self._tracer.on_call_end(succeeded=True, attempts=len(attempts) + 1)
+            if cacheable and isinstance(result, AIMessage):
+                await self._cache.set(
+                    messages, result, model_chain=candidates, temperature=temperature
+                )
             return result
 
+        self._tracer.on_call_end(succeeded=False, attempts=len(attempts))
         raise AllProvidersFailedError(attempts)
 
     async def stream(
@@ -96,7 +148,7 @@ class AIGateway:
         mid-stream error propagates (the client already saw partial output).
         """
         attempts: dict[str, str] = {}
-        for model_id in self._candidate_models(model_chain):
+        for model_id in self._candidate_models(model_chain, require_tools=False):
             provider, _ = parse_model_id(model_id)
             breaker = self._breaker(provider)
             try:
@@ -132,19 +184,36 @@ class AIGateway:
 
     # -- internals -----------------------------------------------------------
 
-    def _candidate_models(self, model_chain: Sequence[str] | None) -> list[str]:
+    def _candidate_models(
+        self, model_chain: Sequence[str] | None, *, require_tools: bool = False
+    ) -> list[str]:
         chain = list(model_chain or self._settings.default_model_chain)
         available = [m for m in chain if self._has_credentials(parse_model_id(m)[0])]
         if not available:
-            raise GatewayError(
-                f"No model in chain {chain} has credentials configured; check .env"
-            )
+            raise GatewayError(f"No model in chain {chain} has credentials configured; check .env")
+        if require_tools:
+            tool_capable = [m for m in available if self._supports_tools(m)]
+            if not tool_capable:
+                raise GatewayError(f"No model in chain {chain} supports tool-calling")
+            return tool_capable
         return available
 
+    def _supports_tools(self, model_id: str) -> bool:
+        _, model = parse_model_id(model_id)
+        try:
+            model_enum = Model(model)
+        except ValueError:
+            # Unrecognized model: assume tool-capable, let the call fail naturally if not.
+            return True
+        return model_enum not in TOOL_INCAPABLE_MODELS
+
     def _has_credentials(self, provider: str) -> bool:
-        key_field = _PROVIDER_KEY_FIELDS.get(provider)
+        try:
+            key_field = _PROVIDER_KEY_FIELDS.get(Provider(provider))
+        except ValueError:
+            # Unrecognized provider: assume the SDK picks up credentials from env.
+            return True
         if key_field is None:
-            # Unknown provider: assume the SDK picks up credentials from env.
             return True
         return bool(getattr(self._settings, key_field))
 
@@ -163,10 +232,14 @@ class AIGateway:
         if cache_key not in self._clients:
             provider, model = parse_model_id(model_id)
             kwargs: dict[str, Any] = {"model_provider": provider, "temperature": temperature}
-            key_field = _PROVIDER_KEY_FIELDS.get(provider)
+            try:
+                provider_enum: Provider | None = Provider(provider)
+            except ValueError:
+                provider_enum = None
+            key_field = _PROVIDER_KEY_FIELDS.get(provider_enum) if provider_enum else None
             if key_field and getattr(self._settings, key_field):
                 kwargs["api_key"] = getattr(self._settings, key_field)
-            if provider == "ollama":
+            if provider_enum == Provider.OLLAMA:
                 kwargs["base_url"] = self._settings.ollama_base_url
             self._clients[cache_key] = init_chat_model(model, **kwargs)
         return self._clients[cache_key]
@@ -177,9 +250,12 @@ class AIGateway:
         messages: Sequence[BaseMessage] | str,
         temperature: float,
         schema: type[BaseModel] | None,
+        tools: Sequence[Any] | None,
         invoke_kwargs: dict[str, Any],
     ) -> AIMessage | BaseModel:
         client: Any = self._client(model_id, temperature)
+        if tools:
+            client = client.bind_tools(tools)
         if schema is not None:
             client = client.with_structured_output(schema)
 
@@ -194,7 +270,10 @@ class AIGateway:
                 delay = exponential_backoff_delay(self._settings.llm_retry_base_seconds, attempt)
                 logger.info(
                     "Transient error from %s (attempt %d), retrying in %.1fs: %s",
-                    model_id, attempt + 1, delay, exc,
+                    model_id,
+                    attempt + 1,
+                    delay,
+                    exc,
                 )
                 await asyncio.sleep(delay)
         raise last_exc  # pragma: no cover — unreachable, loop always returns/raises

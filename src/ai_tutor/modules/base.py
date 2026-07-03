@@ -17,7 +17,7 @@ from typing import Generic, TypeVar
 from langchain_core.messages import HumanMessage, SystemMessage
 from pydantic import BaseModel
 
-from ai_tutor.gateway import AIGateway, get_gateway
+from ai_gateway import AIGateway, get_gateway
 
 InputT = TypeVar("InputT", bound=BaseModel)
 OutputT = TypeVar("OutputT", bound=BaseModel)
@@ -31,7 +31,7 @@ class ModuleConfig(BaseModel):
     system_prompt: str
 
 
-class Module(ABC, Generic[InputT, OutputT]):
+class BaseModule(ABC, Generic[InputT, OutputT]):
     output_schema: type[BaseModel]
 
     def __init__(self, config: ModuleConfig, gateway: AIGateway | None = None):

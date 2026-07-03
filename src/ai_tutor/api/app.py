@@ -17,7 +17,7 @@ from sse_starlette.sse import EventSourceResponse
 
 from ai_tutor.agents.ai_tutor.graph import graph
 from ai_tutor.agents.ai_tutor.state import RoutingCommand, TutorState
-from ai_tutor.gateway import AllProvidersFailedError, get_gateway
+from ai_gateway import AllProvidersFailedError, get_gateway
 from ai_tutor.modules.hint import HintOutput
 from ai_tutor.modules.solution import SolutionOutput
 

@@ -16,17 +16,16 @@ up:
 down:
     docker compose down
 
-# Start the local ollama server and pull the given model(s) (space-separated)
+# Start the local ollama server in the background and pull the given model(s) (space-separated)
 ollama-up models="qwen3:0.6b":
     #!/usr/bin/env bash
     set -euo pipefail
-    mise exec -- ollama serve &
-    trap 'kill $!' EXIT
+    mise exec -- ollama serve > /tmp/ollama-serve.log 2>&1 &
+    disown
     sleep 2
     for model in {{models}}; do
         mise exec -- ollama pull "$model"
     done
-    wait
 
 # Stop the local ollama server
 ollama-down:
@@ -37,12 +36,16 @@ dev:
     uv run langgraph dev
 
 # Run just the FastAPI app
-up:
+start:
     uv run uvicorn ai_tutor.api.app:app --reload
 
 # Run the test suite
 test:
     uv run pytest
+
+# Run the golden-set evals (runner is a stub for now — results marked as such)
+eval:
+    uv run python -m ai_tutor.evals
 
 # Lint the codebase
 lint:

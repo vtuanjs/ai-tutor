@@ -31,6 +31,14 @@ class TutorContext(BaseModel):
     hint_model_chain: list[str] | None = None
     solution_model_chain: list[str] | None = None
 
+    # Tools (by ai_tutor.tools.TOOL_REGISTRY name) the chat capability may
+    # call. Empty -> plain chat, no tool loop.
+    chat_tool_names: list[str] = Field(default_factory=list)
+
+    # Guardrails (by ai_tutor.guardrails.GUARDRAIL_REGISTRY name) run on the
+    # latest user message before the model is called. Empty -> no checks.
+    chat_guardrail_names: list[str] = Field(default_factory=list)
+
     chat_temperature: float = 0.5
     hint_temperature: float = 0.3
     solution_temperature: float = 0.0

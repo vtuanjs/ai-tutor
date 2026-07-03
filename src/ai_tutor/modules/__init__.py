@@ -1,3 +1,3 @@
-from ai_tutor.modules.base import Module, ModuleConfig
+from ai_tutor.modules.base import BaseModule, ModuleConfig
 
-__all__ = ["Module", "ModuleConfig"]
+__all__ = ["BaseModule", "ModuleConfig"]

@@ -1,14 +1,31 @@
 """Multi-step LLM orchestration for the tutor, kept out of graph.py so the
 graph stays about routing, not business logic."""
 
-from langchain_core.messages import SystemMessage
+import logging
+
+from langchain_core.messages import (
+    AIMessage,
+    BaseMessage,
+    HumanMessage,
+    SystemMessage,
+    ToolMessage,
+)
 
 from ai_tutor.agents.ai_tutor.context import TutorContext
+from ai_tutor.agents.ai_tutor.memory import condense_history
 from ai_tutor.agents.ai_tutor.state import TutorState
-from ai_tutor.gateway import AIGateway, get_gateway
+from ai_gateway import AIGateway, GatewayError, get_gateway
+from ai_tutor.guardrails import resolve_guardrails
 from ai_tutor.modules.base import ModuleConfig
 from ai_tutor.modules.hint import HintInput, HintModule, HintOutput
 from ai_tutor.modules.solution import SolutionInput, SolutionModule, SolutionOutput
+from ai_tutor.tools import TOOL_REGISTRY, resolve_tools
+
+logger = logging.getLogger(__name__)
+
+# Hard budget on Reason -> Act -> Observe rounds; past it, the model must
+# answer from what it already has. Prevents runaway tool loops.
+MAX_TOOL_ROUNDS = 3
 
 
 class TutorFlow:
@@ -44,10 +61,89 @@ class TutorFlow:
         )
         return await module.run(SolutionInput(question=self.state.question or ""))
 
-    async def chat_reply(self):
-        """One conversational turn over the accumulated message history."""
-        return await self.gateway.chat(
-            [SystemMessage(content=self.context.chat_system_prompt), *self.state.messages],
+    async def chat_reply(self) -> list[BaseMessage]:
+        """One conversational turn over the accumulated message history.
+
+        Runs a bounded tool loop (Reason -> Act -> Observe) when the context
+        grants tools: the model may request registered tools, we execute
+        them and feed results back until it produces a final answer or the
+        round budget runs out. Returns every message produced this turn
+        (tool-call requests, tool results, final reply) so the graph can
+        persist the full trajectory on the thread.
+        """
+        history = list(self.state.messages)
+        blocked = await self._apply_input_guardrails(history)
+        if blocked is not None:
+            return [blocked]
+
+        # Rolling-summary memory (currently a passthrough): condense old
+        # turns so long threads stop growing the prompt linearly.
+        summary, recent = await condense_history(history)
+
+        tools = resolve_tools(self.context.chat_tool_names)
+        messages: list = [SystemMessage(content=self.context.chat_system_prompt)]
+        if summary:
+            messages.append(SystemMessage(content=f"Conversation so far (summary):\n{summary}"))
+        messages.extend(recent)
+        produced: list[BaseMessage] = []
+
+        for _ in range(MAX_TOOL_ROUNDS if tools else 0):
+            try:
+                reply = await self.gateway.chat(
+                    messages,
+                    model_chain=self.context.chat_model_chain,
+                    temperature=self.context.chat_temperature,
+                    tools=tools,
+                )
+            except GatewayError:
+                # No tool-capable model available (e.g. keyless local dev on
+                # a tiny Ollama model) — degrade to plain chat.
+                logger.warning("No tool-capable model in chain; answering without tools")
+                break
+            if not getattr(reply, "tool_calls", None):
+                return [*produced, reply]
+
+            messages.append(reply)
+            produced.append(reply)
+            for call in reply.tool_calls:
+                tool = TOOL_REGISTRY.get(call["name"])
+                if tool is None:
+                    content = f"Error: unknown tool {call['name']!r}."
+                else:
+                    try:
+                        content = str(await tool.ainvoke(call["args"]))
+                    except Exception as exc:  # noqa: BLE001 — surfaced to the model
+                        content = f"Error: tool {call['name']!r} failed: {exc}"
+                observation = ToolMessage(content=content, tool_call_id=call["id"])
+                messages.append(observation)
+                produced.append(observation)
+
+        # Round budget exhausted (or no tools granted): final answer, no tools.
+        reply = await self.gateway.chat(
+            messages,
             model_chain=self.context.chat_model_chain,
             temperature=self.context.chat_temperature,
         )
+        return [*produced, reply]
+
+    async def _apply_input_guardrails(self, history: list) -> AIMessage | None:
+        """Run configured guardrails over the latest user message, rewriting
+        it in place (e.g. PII placeholders). Returns a refusal message when
+        a guardrail blocks — the model is never called in that case."""
+        guardrails = resolve_guardrails(self.context.chat_guardrail_names)
+        if not guardrails or not history:
+            return None
+        content = getattr(history[-1], "content", None)
+        if not isinstance(content, str):
+            return None
+        for guardrail in guardrails:
+            verdict = await guardrail.check(content)
+            if not verdict.allowed:
+                logger.warning("Guardrail %s blocked input: %s", guardrail.name, verdict.reason)
+                return AIMessage(
+                    content="I can't help with that request. Let's get back to the material."
+                )
+            content = verdict.text
+        if content != history[-1].content:
+            history[-1] = HumanMessage(content=content)
+        return None

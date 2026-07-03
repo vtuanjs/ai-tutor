@@ -1,0 +1,27 @@
+"""Supported model names, one per provider in the default chain.
+
+Kept separate from Provider so a model id is always composed as
+`Provider.X.model_id(Model.Y)` — no raw model-name string typed into
+settings or call sites.
+"""
+
+from enum import Enum
+
+
+class Model(str, Enum):
+    GPT_4O_MINI = "gpt-4o-mini"
+    GPT_4O = "gpt-4o"
+    CLAUDE_HAIKU_4_5 = "claude-haiku-4-5"
+    CLAUDE_SONNET_4_5 = "claude-sonnet-4-5"
+    GEMINI_2_5_FLASH = "gemini-2.5-flash"
+    GEMINI_2_5_PRO = "gemini-2.5-pro"
+    QWEN3_0_6B = "qwen3:0.6b"
+
+    def __str__(self) -> str:
+        return self.value
+
+
+# Models known not to support tool/function calling reliably (e.g. tiny local
+# models). Everything else is assumed tool-capable, including models not yet
+# in this enum — see AIGateway._supports_tools.
+TOOL_INCAPABLE_MODELS = frozenset({Model.QWEN3_0_6B})

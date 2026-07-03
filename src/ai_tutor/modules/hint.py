@@ -2,7 +2,7 @@
 
 from pydantic import BaseModel, Field
 
-from ai_tutor.modules.base import Module, ModuleConfig
+from ai_tutor.modules.base import BaseModule, ModuleConfig
 
 DEFAULT_HINT_PROMPT = """\
 You are a patient tutor. Given a student's question (and their attempt, if any),
@@ -21,7 +21,7 @@ class HintOutput(BaseModel):
     hints: list[str] = Field(min_length=1, max_length=3)
 
 
-class HintModule(Module[HintInput, HintOutput]):
+class HintModule(BaseModule[HintInput, HintOutput]):
     output_schema = HintOutput
 
     def render_input(self, data: HintInput) -> str:

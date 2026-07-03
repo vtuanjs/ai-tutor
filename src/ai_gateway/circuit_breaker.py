@@ -17,7 +17,7 @@ import enum
 import time
 from dataclasses import dataclass, field
 
-from ai_tutor.gateway.errors import GatewayError
+from ai_gateway.errors import GatewayError
 
 
 class CircuitState(enum.Enum):

@@ -2,7 +2,7 @@
 
 from pydantic import BaseModel, Field
 
-from ai_tutor.modules.base import Module, ModuleConfig
+from ai_tutor.modules.base import BaseModule, ModuleConfig
 
 DEFAULT_SOLUTION_PROMPT = """\
 You are an expert tutor writing a worked solution. Given a question, produce:
@@ -22,7 +22,7 @@ class SolutionOutput(BaseModel):
     final_answer: str
 
 
-class SolutionModule(Module[SolutionInput, SolutionOutput]):
+class SolutionModule(BaseModule[SolutionInput, SolutionOutput]):
     output_schema = SolutionOutput
 
     def render_input(self, data: SolutionInput) -> str:

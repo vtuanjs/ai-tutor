@@ -14,25 +14,54 @@ from langgraph.runtime import Runtime
 from ai_tutor.agents.ai_tutor.context import TutorContext
 from ai_tutor.agents.ai_tutor.flows.tutor_flow import TutorFlow
 from ai_tutor.agents.ai_tutor.state import RoutingCommand, TutorState
+from ai_tutor.settings import get_settings
+from ai_tutor.task_type import TaskType
 
 
 def routing_by_command(state: TutorState) -> str:
     return state.routing_command.value
 
 
+def _message_content_len(message: object) -> int:
+    content = getattr(message, "content", None)
+    if content is None and isinstance(message, dict):
+        content = message.get("content")
+    return len(content) if isinstance(content, str) else 0
+
+
+def _default_context(state: TutorState) -> TutorContext:
+    """Context used when the caller doesn't inject its own (e.g. plain API
+    requests without a LangGraph `context=`). Sources per-task model chains
+    from Settings so ops can route each capability to a different model
+    without a code change, escalating a task's weight when its input is
+    unusually large."""
+    settings = get_settings()
+    question_chars = len(state.question or "")
+    chat_chars = sum(_message_content_len(m) for m in state.messages)
+    return TutorContext(
+        chat_model_chain=settings.model_chain_for(TaskType.CHAT, input_chars=chat_chars),
+        hint_model_chain=settings.model_chain_for(TaskType.HINT, input_chars=question_chars),
+        solution_model_chain=settings.model_chain_for(
+            TaskType.SOLUTION, input_chars=question_chars
+        ),
+        chat_tool_names=settings.tools_for(TaskType.CHAT),
+        chat_guardrail_names=settings.guardrails_for(TaskType.CHAT),
+    )
+
+
 async def chat(state: TutorState, runtime: Runtime[TutorContext]) -> dict:
-    flow = TutorFlow(state, runtime.context or TutorContext())
-    reply = await flow.chat_reply()
-    return {"messages": [reply]}
+    flow = TutorFlow(state, runtime.context or _default_context(state))
+    replies = await flow.chat_reply()
+    return {"messages": replies}
 
 
 async def generate_hints(state: TutorState, runtime: Runtime[TutorContext]) -> dict:
-    flow = TutorFlow(state, runtime.context or TutorContext())
+    flow = TutorFlow(state, runtime.context or _default_context(state))
     return {"hints": await flow.generate_hints()}
 
 
 async def generate_solution(state: TutorState, runtime: Runtime[TutorContext]) -> dict:
-    flow = TutorFlow(state, runtime.context or TutorContext())
+    flow = TutorFlow(state, runtime.context or _default_context(state))
     return {"solution": await flow.generate_solution()}
 
 

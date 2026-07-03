@@ -1,8 +1,8 @@
 import pytest
 from langchain_core.messages import AIMessage
 
-from ai_tutor.gateway import AIGateway, AllProvidersFailedError, GatewayError
-from ai_tutor.settings import Settings
+from ai_gateway import AIGateway, AllProvidersFailedError, GatewayError
+from ai_gateway.settings import Settings
 
 
 class RateLimitError(Exception):

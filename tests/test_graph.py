@@ -23,7 +23,7 @@ class StubFlow:
     async def chat_reply(self):
         from langchain_core.messages import AIMessage
 
-        return AIMessage(content="chat reply")
+        return [AIMessage(content="chat reply")]
 
 
 @pytest.fixture(autouse=True)
