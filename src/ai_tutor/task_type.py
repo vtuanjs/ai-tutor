@@ -13,3 +13,7 @@ class TaskType(str, Enum):
     CHAT = "chat"
     HINT = "hint"
     SOLUTION = "solution"
+    # Not a user-facing capability: the LLM-as-judge scoring eval criteria
+    # (ai_tutor.modules.judge). Registered here so its model chain routes
+    # through the same config as everything else.
+    JUDGE = "judge"

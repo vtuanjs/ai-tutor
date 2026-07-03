@@ -1,0 +1,590 @@
+{
+  "source": "ai.md — AI Engineering Mastery reference",
+  "project": "ai-tutor",
+  "generated": "2026-07-04",
+  "legend": {
+    "status": {
+      "have": "implemented and tested in this repo",
+      "partial": "structure or a subset exists; core behavior incomplete",
+      "missing": "nothing in the repo yet",
+      "knowledge": "concept to master, no code artifact expected in this project"
+    },
+    "action": {
+      "done": "nothing to do",
+      "implement_now": "feasible with the current stack, no external prerequisite (traffic, corpus, GPUs)",
+      "delay": "blocked on a prerequisite noted in 'reason'",
+      "not_applicable": "does not apply to this project's shape (API models, no self-hosted serving fleet, no fine-tuning)"
+    }
+  },
+  "sections": [
+    {
+      "title": "1. LLM Fundamentals",
+      "items": [
+        {
+          "topic": "transformer & attention",
+          "status": "knowledge",
+          "action": "not_applicable",
+          "reason": "Conceptual grounding for latency/cost reasoning; nothing to build."
+        },
+        {
+          "topic": "tokens & tokenization",
+          "status": "missing",
+          "action": "implement_now",
+          "evidence": null,
+          "gap": "No token counting anywhere — gateway logs latency but not input/output tokens; escalation uses characters (WEIGHT_ESCALATION_CHAR_THRESHOLD), not tokens.",
+          "reason": "Provider responses already carry usage_metadata; surface it through CallEvent in ai_gateway/tracing.py. Prerequisite for token budgeting, cost math, and real caching decisions."
+        },
+        {
+          "topic": "context window",
+          "status": "partial",
+          "action": "implement_now",
+          "evidence": "MAX_TOOL_ROUNDS bounds the tool loop; group agents isolate transcripts to keep the main prompt small.",
+          "gap": "No explicit per-section token budget (system / history / tool results / output reserve); chat history grows unboundedly per turn.",
+          "reason": "Pairs with the memory stub (condense_history) — implement together."
+        },
+        {
+          "topic": "temperature & top-p",
+          "status": "have",
+          "action": "done",
+          "evidence": "Per-task temperatures in TutorContext (chat/hint/solution), env-configurable; passed through AIGateway.chat."
+        },
+        {
+          "topic": "embeddings",
+          "status": "missing",
+          "action": "delay",
+          "gap": "No embedding model, no vector index anywhere.",
+          "reason": "Only needed once a RAG corpus or semantic cache exists (see section 3). Decide the corpus first."
+        },
+        {
+          "topic": "fine-tuning vs RAG vs prompting (decision framework)",
+          "status": "knowledge",
+          "action": "done",
+          "evidence": "Project currently sits correctly at 'prompting + tools' on the ladder; no premature RAG/FT."
+        },
+        {
+          "topic": "quantization",
+          "status": "partial",
+          "action": "not_applicable",
+          "evidence": "Ollama serves quantized GGUF models (qwen3:4b) locally — consumed, not engineered.",
+          "reason": "No self-hosted GPU serving; nothing to tune."
+        },
+        {
+          "topic": "open weights vs API models",
+          "status": "have",
+          "action": "done",
+          "evidence": "Hybrid by design: local Ollama primary for tiered tasks, OpenAI/Anthropic/Google cloud fallback; keyless providers skipped automatically."
+        }
+      ]
+    },
+    {
+      "title": "2. Prompt Engineering",
+      "items": [
+        {
+          "topic": "system prompts",
+          "status": "have",
+          "action": "done",
+          "evidence": "Prompts-as-config: DEFAULT_*_PROMPT constants per module, surfaced via TutorContext with langgraph_type='prompt' (Studio-editable), versioned in git."
+        },
+        {
+          "topic": "few-shot prompting",
+          "status": "missing",
+          "action": "implement_now",
+          "gap": "No worked examples in hint/solution prompts.",
+          "reason": "Cheap quality lever — but add the eval runner first so the improvement is measurable, not vibes."
+        },
+        {
+          "topic": "chain-of-thought (CoT)",
+          "status": "partial",
+          "action": "implement_now",
+          "evidence": "AIGateway.chat(thinking=True, thinking_budget_tokens=...) implemented for Anthropic/Gemini.",
+          "gap": "Not wired into any task/tier — no routing policy decides when a call thinks.",
+          "reason": "Wire it for the 'solution' (heavy) task as config; measure with the eval runner."
+        },
+        {
+          "topic": "structured output (JSON mode / tool schema)",
+          "status": "have",
+          "action": "done",
+          "evidence": "Every module has typed Pydantic input/output; tools are LangChain @tool schemas; gateway supports schema-bound calls."
+        },
+        {
+          "topic": "prompt injection & defenses",
+          "status": "partial",
+          "action": "implement_now",
+          "evidence": "PromptInjectionFilter (heuristic phrase patterns, block-before-tokens) implemented 2026-07-03 with tests; least-privilege tools (read-only, whitelisted registry); injection cases in the golden set with a deterministic 'blocked_by_guardrail' criterion (2026-07-04).",
+          "gap": "Input-side direct injection only — no delimiting/labeling of tool results as data-not-instructions; golden-set injection cases not yet a hard CI gate.",
+          "reason": "Grow the injection case set; indirect injection matters more once RAG ingests third-party content."
+        },
+        {
+          "topic": "prompt versioning & regression testing",
+          "status": "partial",
+          "action": "implement_now",
+          "evidence": "Prompts in git, code-reviewed; a real regression suite now exists (`just eval`, 2026-07-04).",
+          "gap": "Eval not yet wired as a gate on prompt changes; no prompt-version tag logged per request.",
+          "reason": "Unblocked: run `just eval` before/after any prompt edit; wire into CI next."
+        }
+      ]
+    },
+    {
+      "title": "3. RAG Architecture",
+      "items": [
+        {
+          "topic": "ingestion pipeline (PDF/tables/OCR)",
+          "status": "missing",
+          "action": "delay",
+          "reason": "No document corpus exists or is planned yet. RAG becomes relevant when the tutor gets course material (textbooks, syllabi). Decide the corpus before building any of section 3."
+        },
+        {
+          "topic": "chunking strategies",
+          "status": "missing",
+          "action": "delay",
+          "reason": "Blocked on corpus decision. When built: recursive structure-aware, 300-800 tokens, 10-20% overlap, heading-path metadata, swept against a retrieval eval."
+        },
+        {
+          "topic": "embedding model selection",
+          "status": "missing",
+          "action": "delay",
+          "reason": "Blocked on corpus decision. Benchmark on own query-document pairs, not MTEB alone."
+        },
+        {
+          "topic": "vector database",
+          "status": "missing",
+          "action": "delay",
+          "reason": "Blocked on corpus. Postgres already in docker-compose — pgvector is the natural first choice at this scale (one less system)."
+        },
+        {
+          "topic": "hybrid search (BM25 + dense)",
+          "status": "missing",
+          "action": "delay",
+          "reason": "Second iteration of RAG, after plain dense retrieval has an eval baseline."
+        },
+        {
+          "topic": "reranking (cross-encoder)",
+          "status": "missing",
+          "action": "delay",
+          "reason": "Second iteration of RAG; highest-ROI addition once first-stage retrieval exists."
+        },
+        {
+          "topic": "query rewriting & HyDE",
+          "status": "missing",
+          "action": "delay",
+          "reason": "Query contextualization is mandatory the day conversational RAG ships — not before."
+        },
+        {
+          "topic": "metadata filtering",
+          "status": "missing",
+          "action": "delay",
+          "reason": "Blocked on corpus; becomes mandatory if content is per-course/per-student (ACL in the query, never in the prompt)."
+        },
+        {
+          "topic": "context window management / context engineering",
+          "status": "partial",
+          "action": "implement_now",
+          "evidence": "Group-tool architecture exists precisely to keep tool schemas/transcripts out of the main prompt; rolling-summary hook (condense_history) already called in chat_reply.",
+          "gap": "condense_history is a passthrough — history grows linearly per turn; no token budget enforcement.",
+          "reason": "Implement the memory stub: keep last N turns verbatim + LIGHT-tier rolling summary. Fully testable with ScriptedGateway, no keys needed."
+        },
+        {
+          "topic": "GraphRAG",
+          "status": "missing",
+          "action": "delay",
+          "reason": "Heavy tool; only justified if multi-hop relational queries measurably fail plain RAG — which doesn't exist yet."
+        }
+      ]
+    },
+    {
+      "title": "4. Hallucination & Safety",
+      "items": [
+        {
+          "topic": "grounding",
+          "status": "missing",
+          "action": "delay",
+          "gap": "Hint/solution answers come from model weights, not provided context; no abstention contract (INSUFFICIENT_CONTEXT).",
+          "reason": "Grounding is a RAG-coupled contract; meaningful once answers must come from course material. The tool loop already grounds arithmetic (calculators over guessing)."
+        },
+        {
+          "topic": "citations / attribution",
+          "status": "missing",
+          "action": "delay",
+          "reason": "Requires retrieved sources to cite — blocked on RAG."
+        },
+        {
+          "topic": "self-consistency",
+          "status": "missing",
+          "action": "delay",
+          "reason": "k-sample voting is a cost multiplier for high-stakes/low-QPS decisions; no such decision point exists yet. Candidate later: verifying worked solutions."
+        },
+        {
+          "topic": "confidence scoring",
+          "status": "missing",
+          "action": "delay",
+          "reason": "No escalation path (human handoff) exists to route on; revisit when the product has one."
+        },
+        {
+          "topic": "guardrails (input/output filtering)",
+          "status": "have",
+          "action": "done",
+          "evidence": "Guardrail ABC + registry + per-task config (TASK_GUARDRAILS); PIIRedactor and PromptInjectionFilter implemented with tests; blocked verdicts refuse before spending tokens. Gap to note: input pass only — no output pass yet.",
+          "reason": "Output-pass guardrail (PII re-check on replies) is a natural next increment."
+        },
+        {
+          "topic": "PII redaction",
+          "status": "have",
+          "action": "done",
+          "evidence": "Pattern-based redaction to typed numbered placeholders (<EMAIL_1>), Luhn-checked cards, precision-tuned so math input survives; runs at the flow boundary before the provider sees text.",
+          "reason": "Later upgrade: NER (Presidio) for names, measured recall on a labeled sample, and redaction before trace persistence once tracing lands."
+        },
+        {
+          "topic": "human-in-the-loop (HITL)",
+          "status": "missing",
+          "action": "delay",
+          "reason": "No consequential/irreversible actions in the system (all tools read-only); becomes relevant with mutating tools or teacher-review workflows. LangGraph interrupts are the ready mechanism."
+        }
+      ]
+    },
+    {
+      "title": "5. Evaluation",
+      "items": [
+        {
+          "topic": "golden datasets",
+          "status": "have",
+          "action": "done",
+          "completed": "2026-07-04",
+          "evidence": "15-case seed set in evals/__main__.py (hint leakage x3, solution correctness x4, tool selection x4, injection x2, pedagogy x2); EvalCase carries expected_answer ground truth; runnable via `just eval`.",
+          "reason": "Next growth: mine real usage once there is any; add a case per incident; version and slice-tag as it grows past ~50."
+        },
+        {
+          "topic": "LLM-as-a-Judge (and its biases)",
+          "status": "have",
+          "action": "done",
+          "completed": "2026-07-04",
+          "evidence": "JudgeModule (modules/judge.py): one criterion per call with explicit rubric, reasoning-before-verdict, boolean verdict + 0-1 score; routes via TaskType.JUDGE (STANDARD tier) with a config note to use a different family than the evaluated model (self-preference bias). Runner fail-safe: judge failure = criterion failed, never a pass. 15 tests in test_evals.py.",
+          "reason": "Later: validate judge-human agreement on a labeled sample before trusting absolute scores."
+        },
+        {
+          "topic": "regression suites in CI",
+          "status": "partial",
+          "action": "implement_now",
+          "evidence": "Runner is real: `just eval` exits non-zero on any failed case; summarize() provides per-criterion means for thresholds.",
+          "gap": "No CI pipeline runs it; no per-criterion threshold gates; eval needs a live model (Ollama) in CI.",
+          "reason": "Unblocked as of 2026-07-04 — wire `just eval` into CI with an Ollama service (or a cloud key) and gate on summarize() thresholds."
+        },
+        {
+          "topic": "RAGAS (faithfulness, relevancy, context precision/recall)",
+          "status": "missing",
+          "action": "delay",
+          "reason": "RAG-specific metrics; blocked on RAG existing."
+        },
+        {
+          "topic": "TruLens / trace-attached evals",
+          "status": "missing",
+          "action": "delay",
+          "reason": "Requires tracing backend first; category (eval-on-traces) matters more than brand."
+        },
+        {
+          "topic": "offline vs online evaluation",
+          "status": "partial",
+          "action": "delay",
+          "evidence": "Offline half done (2026-07-04): golden-set runner against the live flows via `just eval`.",
+          "gap": "Online half: sampled judging of live traffic, feedback capture.",
+          "reason": "Online evaluation is blocked on having real traffic."
+        },
+        {
+          "topic": "A/B testing",
+          "status": "missing",
+          "action": "delay",
+          "reason": "Needs thousands of sessions/week for significance; far below that. Offline eval + qualitative review is the right substitute at this scale."
+        },
+        {
+          "topic": "the 4 pillars of LLM metrics",
+          "status": "partial",
+          "action": "implement_now",
+          "evidence": "Pillar-1 skeleton exists: CallEvent (latency, outcome per model) in gateway tracing hooks; /health exposes circuit state.",
+          "gap": "No token/cost fields, no quality pillar (needs judge), no failure taxonomy, no agentic metrics.",
+          "reason": "Pillar 1 is 'just logging' — add tokens + model version to CallEvent now; pillars 2-4 follow the eval/tracing work."
+        },
+        {
+          "topic": "agentic metrics (task completion, tool-call accuracy, trajectory eval)",
+          "status": "partial",
+          "action": "implement_now",
+          "evidence": "Tool loop logs every round; golden set now scores tool usage per case ('tool_was_called' criterion, 4 chat cases, added 2026-07-04).",
+          "gap": "Criterion checks that A tool was called, not WHICH tool/args; no steps-per-task distribution metric.",
+          "reason": "Extend the criterion to expected-tool-name matching; add steps-per-task once tracing lands."
+        }
+      ]
+    },
+    {
+      "title": "6. Agents & Multi-Agent Systems",
+      "items": [
+        {
+          "topic": "tool calling / function calling",
+          "status": "have",
+          "action": "done",
+          "evidence": "~50 tools across 6 domains; docstrings-as-selection-prompts; args validated; errors returned as strings never raised; TOOL_REGISTRY whitelist; tool-incapable models filtered from chains."
+        },
+        {
+          "topic": "agent loop (ReAct)",
+          "status": "have",
+          "action": "done",
+          "evidence": "Bounded Reason→Act→Observe in TutorFlow (MAX_TOOL_ROUNDS=3) and per-group sub-agent loops; graceful degradation to plain chat when no tool-capable model. Gap to note: no loop detector (same tool + same args) and no cost cap — round cap only.",
+          "reason": "Loop detection is a small implement-now hardening if desired."
+        },
+        {
+          "topic": "orchestration patterns (supervisor, swarm, pipeline)",
+          "status": "have",
+          "action": "done",
+          "evidence": "Supervisor-shaped: chat model delegates to 6 domain sub-agents via group tools; handoff payload is a single task string, results cross back as one line — exactly the 'structured brief, not raw history' advice."
+        },
+        {
+          "topic": "agent frameworks (LangGraph, MCP, ...)",
+          "status": "have",
+          "action": "done",
+          "evidence": "LangGraph graph with checkpointing; domain logic kept in flows/modules, framework-independent gateway — matches the 'isolate the framework' advice."
+        },
+        {
+          "topic": "memory management (short-term vs long-term, summarization)",
+          "status": "partial",
+          "action": "implement_now",
+          "evidence": "condense_history hook wired into chat_reply; summary injected as system message; thread state checkpointed.",
+          "gap": "Passthrough body — no rolling summary, cost grows linearly per turn; no long-term (per-student profile) memory.",
+          "reason": "Short-term rolling summary is the repo's most impactful remaining stub: LIGHT-tier module call, fully stub-testable. Long-term student profile: delay until product need."
+        },
+        {
+          "topic": "agent communication protocols (MCP, A2A)",
+          "status": "missing",
+          "action": "delay",
+          "reason": "Intra-app hops are function calls — protocol theater to add now. Revisit if tools should be exposed to external agents/IDEs."
+        },
+        {
+          "topic": "guarded autonomy & permissions",
+          "status": "partial",
+          "action": "delay",
+          "evidence": "All tools are read-only/pure computation; registry whitelist per task = permission tiers in embryo.",
+          "gap": "No approval gates, budgets-in-dollars, or audit log.",
+          "reason": "Becomes real the day the first mutating tool ships (e.g. saving student progress); design the tier system then."
+        },
+        {
+          "topic": "when multi-agent is overkill",
+          "status": "have",
+          "action": "done",
+          "evidence": "The split is justified by a measured problem (tool-schema bloat at ~50 tools), not fashion — the group-agent layer exists for a reason the doc endorses."
+        }
+      ]
+    },
+    {
+      "title": "7. Serving, Latency & Cost",
+      "items": [
+        {
+          "topic": "KV cache",
+          "status": "knowledge",
+          "action": "not_applicable",
+          "reason": "Serving-engine internal (Ollama/providers handle it); required understanding, no artifact."
+        },
+        {
+          "topic": "prompt caching",
+          "status": "missing",
+          "action": "implement_now",
+          "gap": "No cache_control on Anthropic calls; prompt assembly not audited for static-prefix-first ordering.",
+          "reason": "Gateway-level change: order system prompt/tools first, mark static prefix cacheable. Zero quality risk; pays off as soon as cloud traffic is real. Verify no dynamic content sits early in prompts."
+        },
+        {
+          "topic": "semantic caching",
+          "status": "partial",
+          "action": "delay",
+          "evidence": "ChatCache protocol wired into AIGateway.chat (consult-before-chain, populate-on-success, plain-text only); NullCache default; SemanticCache placeholder.",
+          "gap": "No embedding backend, no threshold calibration.",
+          "reason": "Needs embeddings + real traffic to calibrate false-hit rate; premature before both exist."
+        },
+        {
+          "topic": "continuous batching (vLLM)",
+          "status": "missing",
+          "action": "not_applicable",
+          "reason": "No self-hosted GPU serving fleet; Ollama is single-user local dev."
+        },
+        {
+          "topic": "streaming & TTFT vs TTLT",
+          "status": "partial",
+          "action": "implement_now",
+          "evidence": "SSE token streaming end-to-end (POST /tutor/chat/stream, web UI renders it); status events (thinking/delegating/answering) cover perceived latency.",
+          "gap": "TTFT/TTLT not measured or logged as separate metrics.",
+          "reason": "Add both to CallEvent/tracing — cheap now, unpayable to retrofit during a latency incident."
+        },
+        {
+          "topic": "model routing (small model first)",
+          "status": "have",
+          "action": "done",
+          "evidence": "Task→weight-tier→chain resolution (light/standard/heavy), per-task overrides, input-size escalation, all env-config. Gap to note: no per-route quality eval yet — depends on eval runner."
+        },
+        {
+          "topic": "token budgeting",
+          "status": "missing",
+          "action": "implement_now",
+          "gap": "No per-section budgets, no output caps (max_tokens) per task, no prompt-size logging.",
+          "reason": "Depends on token counting (section 1); then per-task max_tokens in ModuleConfig/TutorContext is a small config change consistent with routing-is-config."
+        },
+        {
+          "topic": "cost per request math",
+          "status": "missing",
+          "action": "implement_now",
+          "gap": "No price table, no cost/request derivation.",
+          "reason": "Once CallEvent carries tokens: static price map per Model enum entry × usage = cost per call in traces. Small, high-leverage."
+        },
+        {
+          "topic": "rate limiting & fallback providers",
+          "status": "partial",
+          "action": "delay",
+          "evidence": "The strong half exists: per-provider circuit breaker, bounded retry with exponential backoff, cross-provider fallback chains, keyless-provider skip.",
+          "gap": "No token-bucket quota tracking (TPM), no priority tiers (interactive vs batch/eval), Retry-After not honored explicitly.",
+          "reason": "Quota management matters at sustained production volume; current resilience layer is right-sized for now."
+        }
+      ]
+    },
+    {
+      "title": "8. LLMOps & Monitoring",
+      "items": [
+        {
+          "topic": "tracing (LangSmith/Langfuse/Phoenix)",
+          "status": "partial",
+          "action": "implement_now",
+          "evidence": "GatewayTracer protocol + CallEvent emitted around the fallback loop (start/attempt/end, latency, outcome); @traceable decorators on chat_reply and tool calls (LangSmith-ready, inert without env key).",
+          "gap": "Default NullTracer — events go nowhere; no exporter; PII redaction not applied before trace persistence.",
+          "reason": "Implement a structured-logging exporter now (zero infra), Langfuse later. The doc's strongest 'day one' item; guardrails now make redact-before-store possible."
+        },
+        {
+          "topic": "drift detection (data & model)",
+          "status": "missing",
+          "action": "delay",
+          "reason": "Needs months of production traffic to have a reference distribution. A sentinel-prompt set is the one cheap piece worth building alongside the eval runner."
+        },
+        {
+          "topic": "dashboards & alerting",
+          "status": "partial",
+          "action": "delay",
+          "evidence": "/health exposes liveness + circuit state per provider; web UI shows a circuit-state badge.",
+          "gap": "No metrics store, no thresholds, no alerts.",
+          "reason": "Blocked on tracing/metrics existing and on anyone being on call."
+        },
+        {
+          "topic": "feedback loops (thumbs → eval set)",
+          "status": "missing",
+          "action": "delay",
+          "reason": "Thumbs UI is easy but the doc's warning applies: feedback nobody routes is theater. Add when the eval set exists to route into and there are real users."
+        },
+        {
+          "topic": "canary releases of prompts/models",
+          "status": "missing",
+          "action": "delay",
+          "reason": "Prereqs exist in embryo (prompts/config addressable at runtime via TutorContext) but no traffic to canary over."
+        },
+        {
+          "topic": "incident response for quality regressions",
+          "status": "missing",
+          "action": "delay",
+          "reason": "Write the playbook when there are users; the levers it needs (config rollback, cache kill switch, model-route toggle) mostly exist as env config already."
+        }
+      ]
+    },
+    {
+      "title": "9. Fine-tuning & Customization",
+      "items": [
+        {
+          "topic": "LoRA / QLoRA",
+          "status": "missing",
+          "action": "delay",
+          "reason": "No volume, no stable narrow task, no dataset. Prompting has not been exhausted — the doc's own framework says don't."
+        },
+        {
+          "topic": "when fine-tuning beats RAG",
+          "status": "knowledge",
+          "action": "done",
+          "reason": "Decision framework; project is correctly on the prompting rung."
+        },
+        {
+          "topic": "dataset curation",
+          "status": "missing",
+          "action": "delay",
+          "reason": "No traces to mine yet; becomes possible after tracing + traffic."
+        },
+        {
+          "topic": "distillation",
+          "status": "missing",
+          "action": "delay",
+          "reason": "The tier-routing config makes a future distilled student trivially adoptable (swap a chain entry) — the right prep is already done."
+        },
+        {
+          "topic": "catastrophic forgetting",
+          "status": "knowledge",
+          "action": "not_applicable",
+          "reason": "Only applies once fine-tuning does."
+        },
+        {
+          "topic": "eval before/after (fine-tuning)",
+          "status": "missing",
+          "action": "delay",
+          "reason": "The general eval runner (implement_now) is the prerequisite asset this protocol would reuse."
+        }
+      ]
+    },
+    {
+      "title": "10. AI Strategy (CTO)",
+      "items": [
+        {
+          "topic": "build vs buy vs API",
+          "status": "have",
+          "action": "done",
+          "evidence": "Textbook posture: API/local models consumed via own gateway + in-house application layer (flows, tools, evals); no model training."
+        },
+        {
+          "topic": "vendor lock-in",
+          "status": "have",
+          "action": "done",
+          "evidence": "Gateway makes provider/model a config value; prompts/data/tools all in own repo; ai_gateway extractable as a standalone package. Gap to note: the doc's #1 anti-lock-in asset is a regression eval suite — pending."
+        },
+        {
+          "topic": "data privacy & compliance (PII in prompts)",
+          "status": "partial",
+          "action": "implement_now",
+          "evidence": "PII redaction at the flow boundary (implemented); local-first Ollama keeps default dev traffic off third parties.",
+          "gap": "No redact-before-persist on traces (no traces yet), no retention policy, no data classification.",
+          "reason": "Bake redact-before-store into the tracing exporter from its first version — retrofitting is the classic failure the doc warns about."
+        },
+        {
+          "topic": "ROI measurement",
+          "status": "missing",
+          "action": "delay",
+          "reason": "Needs cost accounting (implement_now) and real usage; the unit-economics plumbing is the current actionable piece."
+        },
+        {
+          "topic": "team skill assessment (interview ladder)",
+          "status": "knowledge",
+          "action": "done",
+          "reason": "The self-assessment checklist at the end of ai.md is the exercise; this file is the project's answer sheet."
+        }
+      ]
+    }
+  ],
+  "summary": {
+    "counts": {
+      "total_items": 74,
+      "by_status": { "have": 16, "partial": 18, "missing": 34, "knowledge": 6 },
+      "by_action": { "done": 19, "implement_now": 17, "delay": 33, "not_applicable": 5 }
+    },
+    "strengths": [
+      "Gateway resilience (circuit breaker, retry, fallback chains, keyless-skip) and config-driven model routing are genuinely done and tested",
+      "Tool calling + bounded agent loop + group-agent orchestration follow the doc's best practices, including the 'measured reason for multi-agent' bar",
+      "Guardrails (PII redaction + injection filter) implemented with block-before-spend semantics (2026-07-03)",
+      "Evaluation: golden-set runner + LLM-as-judge with fail-safe scoring, 15-case seed set, `just eval` exits non-zero on failure (2026-07-04)",
+      "Prompts-as-config, typed Pydantic boundaries, keyless/networkless test suite"
+    ],
+    "biggest_gap": "Observability — no token/cost accounting, no TTFT/TTLT, and CallEvents go to a NullTracer, so the system runs without unit economics or latency visibility (the doc's pillar-1 'day one' items).",
+    "recommended_order": [
+      "1. DONE 2026-07-04 — eval runner + LLM-as-judge + 15-case golden set (`just eval`, tests in test_evals.py)",
+      "2. Token usage + cost per request in CallEvent, plus TTFT/TTLT (pillar-1 observability; small, high-leverage)",
+      "3. Memory: rolling-summary condense_history (last wired stub with unbounded-cost consequences)",
+      "4. Tracing exporter with PII-redacted persistence (structured logs now, Langfuse later)",
+      "5. Prompt caching (static-prefix ordering + cache_control at the gateway)",
+      "6. Token budgeting: per-task max_tokens + prompt-size logging",
+      "7. Wire `just eval` into CI with per-criterion thresholds from summarize() (newly unblocked)",
+      "Defer as a block: all of RAG (section 3) until a course-material corpus is a product decision; all traffic-dependent ops (A/B, drift, canary, feedback, incident playbook) until real users; all fine-tuning (section 9) until volume + eval infrastructure exist"
+    ]
+  }
+}

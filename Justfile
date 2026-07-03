@@ -58,7 +58,7 @@ web-test:
 test:
     uv run pytest
 
-# Run the golden-set evals (runner is a stub for now — results marked as such)
+# Run the golden-set evals against the live stack (real models; empty .env = local Ollama)
 eval:
     uv run python -m ai_tutor.evals
 

@@ -34,6 +34,11 @@ class TutorSettings(BaseSettings):
             TaskType.HINT: ModelTier.LIGHT,
             TaskType.CHAT: ModelTier.STANDARD,
             TaskType.SOLUTION: ModelTier.HEAVY,
+            # Judging demands more than generating: default STANDARD. To
+            # avoid self-preference bias, point this at a different model
+            # family than the task under evaluation, e.g.
+            # TASK_MODEL_CHAINS='{"judge": ["anthropic:claude-sonnet-5"]}'.
+            TaskType.JUDGE: ModelTier.STANDARD,
         }
     )
 
@@ -66,9 +71,8 @@ class TutorSettings(BaseSettings):
     )
 
     # Which guardrails (by ai_tutor.guardrails.GUARDRAIL_REGISTRY name) run
-    # on each task's input; tasks not listed get none. Current guardrails
-    # are passthrough stubs — the pipeline is wired, enforcement lands with
-    # their implementations. Configurable via env, e.g.
+    # on each task's input; tasks not listed get none. Configurable via
+    # env, e.g.
     # TASK_GUARDRAILS='{"chat": ["pii_redactor"]}'.
     task_guardrails: dict[TaskType, list[str]] = Field(
         default_factory=lambda: {

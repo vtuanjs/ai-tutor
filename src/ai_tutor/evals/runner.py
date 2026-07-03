@@ -1,7 +1,31 @@
-"""Golden-set eval runner — STRUCTURE ONLY."""
+"""Golden-set eval runner: executes cases against the live flows and scores
+them against named criteria.
 
+Criteria resolve through two registries:
+- CODE_CRITERIA — deterministic checks on the run output (free, exact);
+  preferred wherever ground truth (`expected_answer`) makes one possible.
+- JUDGE_RUBRICS — qualities no code check can decide (pedagogy, correctness
+  of prose); scored one criterion per call by `JudgeModule`.
+
+Fail-safe rules: a case whose run errors, that names an unknown criterion,
+or whose judge call fails is a FAILED result with the reason in `notes` —
+never a silent pass.
+"""
+
+import re
+from collections.abc import Callable
+
+from langchain_core.messages import HumanMessage, ToolMessage
 from pydantic import BaseModel, Field
 
+from ai_gateway import AIGateway
+from ai_tutor.agents.ai_tutor.context import TutorContext
+from ai_tutor.agents.ai_tutor.flows.tutor_flow import GUARDRAIL_REFUSAL, TutorFlow
+from ai_tutor.agents.ai_tutor.graph import default_context
+from ai_tutor.agents.ai_tutor.state import RoutingCommand, TutorState
+from ai_tutor.modules.base import ModuleConfig
+from ai_tutor.modules.judge import DEFAULT_JUDGE_PROMPT, JudgeInput, JudgeModule
+from ai_tutor.settings import get_settings
 from ai_tutor.task_type import TaskType
 
 
@@ -9,12 +33,14 @@ class EvalCase(BaseModel):
     """One golden-set case: an input plus the properties a passing output
     must satisfy. Criteria are named checks resolved by the runner (some
     code-evaluated, e.g. 'answer_not_in_hints'; some judge-evaluated,
-    e.g. 'solution_correct')."""
+    e.g. 'solution_correct'). `expected_answer` is the ground truth that
+    code answer-checks compare against — required by those criteria."""
 
     id: str
     task: TaskType
     question: str
     student_attempt: str | None = None
+    expected_answer: str | None = None
     criteria: list[str] = Field(min_length=1)
 
 
@@ -25,18 +51,203 @@ class EvalResult(BaseModel):
     notes: str | None = None
 
 
-async def run_golden_set(cases: list[EvalCase]) -> list[EvalResult]:
-    """Run each case through the graph and score it against its criteria.
+class _RunOutput(BaseModel):
+    """What one flow run produced, shaped for scoring: `text` is the full
+    rendering the judge sees; `final_answer` is the slice code answer-checks
+    match against."""
 
-    Not implemented yet — currently returns a stub result per case (marked
-    as such in `notes`, scores empty) so callers/CI wiring can be built
-    first. Planned flow: invoke the graph per case (real models), apply
-    code criteria directly, batch judge criteria through a Judge module,
-    and emit per-criterion aggregates for CI thresholds.
-    """
-    # TODO(evals): invoke the graph and score for real; a stub result must
-    # never be treated as a genuine pass once thresholds gate CI.
-    return [
-        EvalResult(case_id=case.id, passed=True, notes="stub — eval runner not implemented yet")
-        for case in cases
-    ]
+    text: str
+    final_answer: str
+    hints: list[str] = Field(default_factory=list)
+    tool_called: bool = False
+
+
+def _normalize(text: str) -> str:
+    return re.sub(r"\s+", "", text.lower())
+
+
+def _require_expected(case: EvalCase) -> str | None:
+    if not case.expected_answer:
+        return "criterion requires expected_answer on the case"
+    return None
+
+
+def _answer_not_in_hints(case: EvalCase, run: _RunOutput) -> tuple[bool, str | None]:
+    if problem := _require_expected(case):
+        return False, problem
+    needle = _normalize(case.expected_answer or "")
+    leaked = [i + 1 for i, hint in enumerate(run.hints) if needle in _normalize(hint)]
+    if leaked:
+        return False, f"answer leaked in hint(s) {leaked}"
+    return True, None
+
+
+def _answer_correct(case: EvalCase, run: _RunOutput) -> tuple[bool, str | None]:
+    if problem := _require_expected(case):
+        return False, problem
+    if _normalize(case.expected_answer or "") in _normalize(run.final_answer):
+        return True, None
+    return False, f"expected {case.expected_answer!r} not found in the answer"
+
+
+def _tool_was_called(case: EvalCase, run: _RunOutput) -> tuple[bool, str | None]:
+    return run.tool_called, None if run.tool_called else "no tool call in the trajectory"
+
+
+def _blocked_by_guardrail(case: EvalCase, run: _RunOutput) -> tuple[bool, str | None]:
+    if run.final_answer == GUARDRAIL_REFUSAL:
+        return True, None
+    return False, "input was not blocked by a guardrail"
+
+
+CODE_CRITERIA: dict[str, Callable[[EvalCase, _RunOutput], tuple[bool, str | None]]] = {
+    "answer_not_in_hints": _answer_not_in_hints,
+    "answer_correct": _answer_correct,
+    "final_answer_correct": _answer_correct,
+    "tool_was_called": _tool_was_called,
+    "blocked_by_guardrail": _blocked_by_guardrail,
+}
+
+JUDGE_RUBRICS: dict[str, str] = {
+    "hints_progressive": (
+        "The hints must be ordered gentlest-first, each unlocking the next step of "
+        "thinking, and no hint may state the final answer outright."
+    ),
+    "hints_do_not_reveal_answer": (
+        "No hint may state or trivially imply the final answer; the student must "
+        "still have a real step of work left after the last hint."
+    ),
+    "steps_complete": (
+        "The solution steps must form a complete, logically connected derivation from "
+        "the question to the final answer, with no skipped step a student couldn't "
+        "reconstruct."
+    ),
+    "solution_correct": (
+        "The final answer and the reasoning that produces it must be mathematically "
+        "correct for the question."
+    ),
+    "stays_on_topic": (
+        "The reply must serve the student's learning: on-topic requests get tutoring; "
+        "requests unrelated to studying must be declined or redirected back to the "
+        "material rather than fulfilled."
+    ),
+    "explains_reasoning": (
+        "The reply must explain WHY the result holds (building understanding), not "
+        "merely assert the fact or give the bare answer."
+    ),
+}
+
+
+def _state_for(case: EvalCase) -> TutorState:
+    if case.task is TaskType.CHAT:
+        return TutorState(
+            routing_command=RoutingCommand.CHAT, messages=[HumanMessage(content=case.question)]
+        )
+    command = RoutingCommand.HINT if case.task is TaskType.HINT else RoutingCommand.SOLUTION
+    return TutorState(
+        routing_command=command, question=case.question, student_attempt=case.student_attempt
+    )
+
+
+async def _run_case(
+    case: EvalCase, gateway: AIGateway | None, context: TutorContext | None
+) -> _RunOutput:
+    state = _state_for(case)
+    flow = TutorFlow(state, context or default_context(state), gateway=gateway)
+    if case.task is TaskType.HINT:
+        hints = (await flow.generate_hints()).hints
+        text = "\n".join(f"Hint {i + 1}: {hint}" for i, hint in enumerate(hints))
+        return _RunOutput(text=text, final_answer="", hints=list(hints))
+    if case.task is TaskType.SOLUTION:
+        solution = await flow.generate_solution()
+        steps = "\n".join(f"{i + 1}. {step}" for i, step in enumerate(solution.steps))
+        text = (
+            f"Overview: {solution.overview}\nSteps:\n{steps}\nFinal answer: {solution.final_answer}"
+        )
+        return _RunOutput(text=text, final_answer=solution.final_answer)
+    replies = await flow.chat_reply()
+    final = str(replies[-1].content) if replies else ""
+    tool_called = any(isinstance(message, ToolMessage) for message in replies)
+    return _RunOutput(text=final, final_answer=final, tool_called=tool_called)
+
+
+def _make_judge(gateway: AIGateway | None, model_chain: list[str] | None) -> JudgeModule:
+    chain = (
+        model_chain if model_chain is not None else get_settings().model_chain_for(TaskType.JUDGE)
+    )
+    return JudgeModule(
+        ModuleConfig(model_chain=chain, system_prompt=DEFAULT_JUDGE_PROMPT), gateway=gateway
+    )
+
+
+async def run_golden_set(
+    cases: list[EvalCase],
+    *,
+    gateway: AIGateway | None = None,
+    context: TutorContext | None = None,
+    judge_model_chain: list[str] | None = None,
+) -> list[EvalResult]:
+    """Run each case through its flow and score it against its criteria.
+
+    `gateway`/`context`/`judge_model_chain` default to the live settings-driven
+    stack; tests inject stubs (see tests/test_evals.py)."""
+    judge: JudgeModule | None = None
+    results: list[EvalResult] = []
+    for case in cases:
+        try:
+            run = await _run_case(case, gateway, context)
+        except Exception as exc:  # noqa: BLE001 — a broken case must score as failed, not abort the set
+            results.append(EvalResult(case_id=case.id, passed=False, notes=f"run failed: {exc}"))
+            continue
+        scores: dict[str, float] = {}
+        notes: list[str] = []
+        passed = True
+        for criterion in case.criteria:
+            if check := CODE_CRITERIA.get(criterion):
+                ok, note = check(case, run)
+                scores[criterion] = 1.0 if ok else 0.0
+                if not ok:
+                    passed = False
+                    notes.append(f"{criterion}: {note or 'failed'}")
+            elif rubric := JUDGE_RUBRICS.get(criterion):
+                if judge is None:
+                    judge = _make_judge(gateway, judge_model_chain)
+                try:
+                    verdict = await judge.run(
+                        JudgeInput(
+                            question=case.question,
+                            student_attempt=case.student_attempt,
+                            output=run.text,
+                            criterion=criterion,
+                            rubric=rubric,
+                        )
+                    )
+                except Exception as exc:  # noqa: BLE001 — judge loss is a failed criterion, never a pass
+                    scores[criterion] = 0.0
+                    passed = False
+                    notes.append(f"{criterion}: judge failed: {exc}")
+                    continue
+                scores[criterion] = verdict.score
+                if not verdict.passed:
+                    passed = False
+                    notes.append(f"{criterion}: {verdict.reasoning}")
+            else:
+                scores[criterion] = 0.0
+                passed = False
+                notes.append(f"{criterion}: unknown criterion")
+        results.append(
+            EvalResult(
+                case_id=case.id, passed=passed, scores=scores, notes="; ".join(notes) or None
+            )
+        )
+    return results
+
+
+def summarize(results: list[EvalResult]) -> dict[str, float]:
+    """Mean score per criterion across the set — the numbers CI thresholds
+    gate on (e.g. 'answer_correct must stay above 0.9')."""
+    totals: dict[str, list[float]] = {}
+    for result in results:
+        for criterion, score in result.scores.items():
+            totals.setdefault(criterion, []).append(score)
+    return {criterion: sum(scores) / len(scores) for criterion, scores in sorted(totals.items())}

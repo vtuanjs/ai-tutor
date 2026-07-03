@@ -30,6 +30,9 @@ Layer rules:
 - **Flows** (`agents/*/flows/`) — compose modules and the tool loop into multi-step orchestration, keeping graph nodes thin.
 - **Graph** (`agents/ai_tutor/graph.py`) — a command router: the client sets `routing_command` (`chat` | `hint` | `solution`) and each invocation runs one capability node. With checkpointing (via `langgraph dev`/Platform), thread state persists across calls.
 - **Context** (`agents/ai_tutor/context.py`) — runtime-injectable config: model chains, temperatures, and **prompts as config** (tagged `langgraph_type: "prompt"` so they're editable in LangGraph Studio without redeploying).
+- **Guardrails** (`src/ai_tutor/guardrails/`) — `Guardrail` ABC + `GuardrailVerdict` + `GUARDRAIL_REGISTRY`; `TutorFlow.chat_reply` runs the configured pipeline on the latest user message before any tokens are spent, granted per task via `TutorSettings.task_guardrails` (env `TASK_GUARDRAILS`). `PIIRedactor` rewrites emails/phones/SSNs/Luhn-valid card numbers to typed numbered placeholders (`<EMAIL_1>`), tuned for precision so pasted math data survives; `PromptInjectionFilter` blocks high-confidence instruction-override/system-prompt-exfiltration phrasings and returns a refusal without calling the model.
+
+- **Evals** (`src/ai_tutor/evals/`) — golden-set runner: cases run through the live flows and score against named criteria, via deterministic code checks (answer correctness, hint leakage, tool usage, guardrail blocks) plus an LLM-as-judge module (one criterion per call, reasoning-before-verdict) for pedagogy qualities. `just eval` runs the seed set against real models; per-criterion means feed future CI thresholds.
 
 ### Stub layers (wired in, bodies are safe no-ops/passthroughs)
 
@@ -37,9 +40,7 @@ These layers are already integrated into the call paths, but their bodies are pl
 
 - **Caching** (`src/ai_gateway/cache.py`) — `ChatCache` protocol; `AIGateway.chat` consults the cache before the fallback loop and populates it on success (plain text calls only — never schema/tool calls). Default `NullCache` always misses; `SemanticCache` is the placeholder backend.
 - **Tracing** (`src/ai_gateway/tracing.py`) — `GatewayTracer` protocol + `CallEvent`; the gateway emits start/attempt/end events around the fallback loop (with latency and outcome per model). Default `NullTracer`; a Langfuse/LangSmith exporter is the planned backend.
-- **Guardrails** (`src/ai_tutor/guardrails/`) — `Guardrail` ABC + `GuardrailVerdict` + `GUARDRAIL_REGISTRY`; `TutorFlow.chat_reply` runs the configured pipeline on the latest user message (rewrite or block-before-spending-tokens), granted per task via `TutorSettings.task_guardrails` (env `TASK_GUARDRAILS`). Current `PIIRedactor`/`PromptInjectionFilter` are passthroughs.
 - **Memory** (`src/ai_tutor/agents/ai_tutor/memory.py`) — `condense_history`; `chat_reply` calls it before prompt building and injects the rolling summary as a system message. Currently returns history unchanged.
-- **Evals** (`src/ai_tutor/evals/`) — `EvalCase`/`EvalResult` + `run_golden_set`, runnable via `just eval` (sample golden set in `evals/__main__.py`). The runner currently returns results marked `stub` in notes — CI must not gate on them until implemented.
 
 ## Setup
 

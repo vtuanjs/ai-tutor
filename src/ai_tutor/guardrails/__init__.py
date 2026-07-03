@@ -1,12 +1,12 @@
-"""Guardrails layer: policy enforcement around model I/O — STRUCTURE ONLY.
+"""Guardrails layer: policy enforcement around model I/O.
 
-Planned (ai.md §4: guardrails, PII redaction, prompt injection defenses):
-- Input pass: PII redaction (typed placeholders), prompt-injection
-  heuristics, denied-topic filtering — before any tokens are spent.
-- Output pass: PII re-check, topic filter, and (later) a grounding check
-  for hint/solution outputs — before the user sees anything.
-- Guardrails are the app's policy boundary, independent of any prompt:
-  a verdict is code-enforced, not requested from the model.
+Input pass (implemented): PII redaction to typed placeholders and
+prompt-injection phrase heuristics — both run before any tokens are spent.
+Planned next (ai.md §4): denied-topic filtering on input, and an output
+pass (PII re-check, topic filter, grounding check for hint/solution)
+before the user sees anything. Guardrails are the app's policy boundary,
+independent of any prompt: a verdict is code-enforced, not requested from
+the model.
 
 Integration point: `TutorFlow.chat_reply` runs the configured guardrails on
 the latest user message before calling the gateway; a blocked verdict

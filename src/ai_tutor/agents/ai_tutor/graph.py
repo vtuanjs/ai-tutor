@@ -30,7 +30,7 @@ def _message_content_len(message: object) -> int:
     return len(content) if isinstance(content, str) else 0
 
 
-def _default_context(state: TutorState) -> TutorContext:
+def default_context(state: TutorState) -> TutorContext:
     """Context used when the caller doesn't inject its own (e.g. plain API
     requests without a LangGraph `context=`). Sources per-task model chains
     from Settings so ops can route each capability to a different model
@@ -51,18 +51,18 @@ def _default_context(state: TutorState) -> TutorContext:
 
 
 async def chat(state: TutorState, runtime: Runtime[TutorContext]) -> dict:
-    flow = TutorFlow(state, runtime.context or _default_context(state))
+    flow = TutorFlow(state, runtime.context or default_context(state))
     replies = await flow.chat_reply()
     return {"messages": replies}
 
 
 async def generate_hints(state: TutorState, runtime: Runtime[TutorContext]) -> dict:
-    flow = TutorFlow(state, runtime.context or _default_context(state))
+    flow = TutorFlow(state, runtime.context or default_context(state))
     return {"hints": await flow.generate_hints()}
 
 
 async def generate_solution(state: TutorState, runtime: Runtime[TutorContext]) -> dict:
-    flow = TutorFlow(state, runtime.context or _default_context(state))
+    flow = TutorFlow(state, runtime.context or default_context(state))
     return {"solution": await flow.generate_solution()}
 
 

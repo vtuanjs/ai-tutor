@@ -1,20 +1,17 @@
-"""Evaluation harness — STRUCTURE ONLY, not implemented yet.
+"""Evaluation harness (ai.md §5: golden datasets, LLM-as-judge).
 
-Planned (ai.md §5: golden datasets, LLM-as-judge, regression suites in CI):
-- Golden set: versioned `EvalCase` files under `evals/golden/` (question,
-  command, expected properties — e.g. "hints must not contain the final
-  answer"), mined from real usage once there is any.
-- Judge: an LLM-as-judge module (built as a normal `BaseModule`, so it gets
-  gateway fallback for free) scoring pedagogy-specific criteria:
-  hint-leakage (does a hint reveal the answer?), solution correctness,
-  step completeness.
-- Runner: executes the golden set against the live graph, aggregates
-  per-criterion scores, fails CI below thresholds; wired into `just eval`.
+Golden-set cases (`EvalCase`) run through the live flows and are scored
+against named criteria: deterministic code checks where ground truth allows
+(answer correctness, hint leakage, tool usage, guardrail blocks) and an
+LLM-as-judge module for qualities code can't decide (hint progressiveness,
+step completeness, pedagogy). `just eval` runs the seed set in
+`evals/__main__.py`; `summarize` gives the per-criterion means CI
+thresholds gate on.
 
 Non-goals here: RAG metrics (no retrieval in this app yet). If/when a
 retrieval layer lands, RAGAS-style context metrics join this package.
 """
 
-from ai_tutor.evals.runner import EvalCase, EvalResult, run_golden_set
+from ai_tutor.evals.runner import EvalCase, EvalResult, run_golden_set, summarize
 
-__all__ = ["EvalCase", "EvalResult", "run_golden_set"]
+__all__ = ["EvalCase", "EvalResult", "run_golden_set", "summarize"]

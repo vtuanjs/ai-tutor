@@ -30,6 +30,10 @@ logger = logging.getLogger(__name__)
 # answer from what it already has. Prevents runaway tool loops.
 MAX_TOOL_ROUNDS = 3
 
+# Fixed refusal for guardrail-blocked input — a constant so evals and tests
+# can detect the block deterministically instead of pattern-matching prose.
+GUARDRAIL_REFUSAL = "I can't help with that request. Let's get back to the material."
+
 # Group tools (e.g. "math_tools_agent") delegate to a sub-agent; every other
 # granted tool executes directly. Distinguishes "delegating" from
 # "calling_tool" status events without guessing from the tool name.
@@ -200,9 +204,7 @@ class TutorFlow:
             verdict = await guardrail.check(content)
             if not verdict.allowed:
                 logger.warning("Guardrail %s blocked input: %s", guardrail.name, verdict.reason)
-                return AIMessage(
-                    content="I can't help with that request. Let's get back to the material."
-                )
+                return AIMessage(content=GUARDRAIL_REFUSAL)
             content = verdict.text
         if content != history[-1].content:
             history[-1] = HumanMessage(content=content)
