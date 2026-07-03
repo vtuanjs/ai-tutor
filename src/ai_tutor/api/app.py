@@ -8,6 +8,7 @@ invoke `graph` directly (stateless per request). The chat endpoints use
 list/restore threads.
 """
 
+import json
 import logging
 import os
 import re
@@ -159,9 +160,13 @@ async def chat_stream(body: ChatRequest) -> EventSourceResponse:
     Runs the full `chat` graph node (history, guardrails, memory, tool loop)
     keyed on `thread_id` — the client passes back the id from the first
     reply's "thread" event so follow-up turns see prior messages via the
-    graph's checkpointer. The reply is generated in one call, then chunked
-    for the client rather than streamed token-by-token, since the tool loop
-    needs a complete response to decide whether to call a tool.
+    graph's checkpointer. The reply text itself is generated in one call
+    then chunked for the client rather than streamed token-by-token, since
+    the tool loop needs a complete response to decide whether to call a
+    tool — but progress through that call (thinking, delegating to a
+    sub-agent, calling a tool, answering) is streamed live as "status"
+    events via the flow's `emit_status` (`ai_tutor.status`), which LangGraph
+    carries out through the custom stream channel.
     """
     thread_id = body.thread_id or uuid4().hex
     thread_id_var.set(thread_id)
@@ -173,8 +178,17 @@ async def chat_stream(body: ChatRequest) -> EventSourceResponse:
     async def event_source():
         logger.debug("chat_stream: emitting thread event thread_id=%s", thread_id)
         yield {"event": "thread", "data": thread_id}
+        final_messages: list[BaseMessage] | None = None
         try:
-            result = await chat_graph.ainvoke(state, config)
+            async for mode, payload in chat_graph.astream(
+                state, config, stream_mode=["custom", "updates"]
+            ):
+                if mode == "custom":
+                    yield {"event": "status", "data": json.dumps(payload)}
+                else:
+                    for node_update in payload.values():
+                        if "messages" in node_update:
+                            final_messages = node_update["messages"]
         except GatewayError as exc:
             logger.debug("chat_stream: emitting error event: %s", exc)
             yield {"event": "error", "data": str(exc)}
@@ -183,7 +197,7 @@ async def chat_stream(body: ChatRequest) -> EventSourceResponse:
             logger.exception("chat_stream: unexpected error")
             yield {"event": "error", "data": f"{type(exc).__name__}: {exc}"}
             return
-        reply = result["messages"][-1]
+        reply = final_messages[-1] if final_messages else AIMessage(content="")
         content = reply.content if isinstance(reply.content, str) else str(reply.content)
         for chunk in _CHUNK_RE.findall(content):
             yield {"event": "token", "data": chunk}

@@ -22,6 +22,12 @@ class Settings(BaseSettings):
     anthropic_api_key: str = ""
     google_api_key: str = ""
 
+    # Optional OpenAI-compatible base URL. Set it to route the "openai" provider
+    # through a gateway such as OpenRouter (https://openrouter.ai/api/v1) or a
+    # self-hosted proxy instead of api.openai.com. Empty = OpenAI's own endpoint.
+    # When using OpenRouter, the model ids must be its vendor slugs (openai/gpt-4o).
+    openai_base_url: str = Field(default="", validation_alias="OPENAI_API_URL")
+
     # Local Ollama server (docker compose up ollama). Needs no API key, so it
     # doubles as the free last-resort fallback and the no-keys dev setup.
     ollama_base_url: str = "http://localhost:11434"

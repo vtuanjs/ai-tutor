@@ -20,6 +20,7 @@ from langchain_core.tools import BaseTool, StructuredTool
 from pydantic import BaseModel, Field
 
 from ai_gateway import AIGateway, GatewayError, get_gateway
+from ai_tutor.status import emit_status
 
 logger = logging.getLogger(__name__)
 
@@ -81,6 +82,7 @@ class ToolGroupAgent:
                 if tool is None:
                     content = f"Error: unknown tool {call['name']!r} in group {self.name!r}."
                 else:
+                    emit_status("calling_tool", tool=call["name"])
                     try:
                         content = str(await tool.ainvoke(call["args"]))
                     except Exception as exc:  # noqa: BLE001 — surfaced to the sub-agent model

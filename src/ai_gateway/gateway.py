@@ -246,6 +246,8 @@ class AIGateway:
                 kwargs["api_key"] = getattr(self._settings, key_field)
             if provider_enum == Provider.OLLAMA:
                 kwargs["base_url"] = self._settings.ollama_base_url
+            if provider_enum == Provider.OPENAI and self._settings.openai_base_url:
+                kwargs["base_url"] = self._settings.openai_base_url
             self._clients[cache_key] = init_chat_model(model, **kwargs)
         return self._clients[cache_key]
 

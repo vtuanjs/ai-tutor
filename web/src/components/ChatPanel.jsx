@@ -6,12 +6,30 @@ import Markdown from "../Markdown.jsx";
 
 const THREAD_STORAGE_KEY = "chatThreadId";
 
+// Maps the backend's `status` event kind (ai_tutor.status.emit_status) to
+// the live status line shown above the input while a reply is in flight.
+function statusText({ status, agent, tool }) {
+  switch (status) {
+    case "thinking":
+      return "Thinking…";
+    case "delegating":
+      return `Delegating to ${agent}…`;
+    case "calling_tool":
+      return `Calling tool ${tool}…`;
+    case "answering":
+      return "Answering…";
+    default:
+      return null;
+  }
+}
+
 export default function ChatPanel() {
   const [threads, setThreads] = useState([]);
   const [threadId, setThreadId] = useState(() => sessionStorage.getItem(THREAD_STORAGE_KEY));
   const [messages, setMessages] = useState([]);
   const [input, setInput] = useState("");
   const [sending, setSending] = useState(false);
+  const [status, setStatus] = useState(null);
   const logRef = useRef(null);
 
   const refreshThreads = async () => {
@@ -55,6 +73,7 @@ export default function ChatPanel() {
     if (!text || sending) return;
     setInput("");
     setSending(true);
+    setStatus(statusText({ status: "thinking" }));
     const assistantIndex = messages.length + 1;
     setMessages((prev) => [...prev, { role: "user", content: text }, { role: "assistant", content: "" }]);
 
@@ -64,7 +83,10 @@ export default function ChatPanel() {
         if (event === "thread") {
           setThreadId(data);
           sessionStorage.setItem(THREAD_STORAGE_KEY, data);
+        } else if (event === "status") {
+          setStatus(statusText(JSON.parse(data)));
         } else if (event === "token") {
+          setStatus(null);
           replyText += data;
           const snapshot = replyText;
           setMessages((prev) => {
@@ -85,6 +107,7 @@ export default function ChatPanel() {
           : prev
       );
       setSending(false);
+      setStatus(null);
       refreshThreads();
     }
   }
@@ -120,6 +143,11 @@ export default function ChatPanel() {
             </div>
           ))}
         </div>
+        {status && (
+          <Typography.Text type="secondary" className="chat-status-line">
+            {status}
+          </Typography.Text>
+        )}
         <Flex gap={8} align="flex-end" className="chat-input-row">
           <Input.TextArea
             autoSize={{ minRows: 2, maxRows: 6 }}

@@ -16,18 +16,24 @@ from langsmith import traceable
 from ai_tutor.agents.ai_tutor.context import TutorContext
 from ai_tutor.agents.ai_tutor.memory import condense_history
 from ai_tutor.agents.ai_tutor.state import TutorState
+from ai_tutor.status import emit_status
 from ai_gateway import AIGateway, GatewayError, get_gateway
 from ai_tutor.guardrails import resolve_guardrails
 from ai_tutor.modules.base import ModuleConfig
 from ai_tutor.modules.hint import HintInput, HintModule, HintOutput
 from ai_tutor.modules.solution import SolutionInput, SolutionModule, SolutionOutput
-from ai_tutor.tools import resolve_tools
+from ai_tutor.tools import GROUP_TOOLS, resolve_tools
 
 logger = logging.getLogger(__name__)
 
 # Hard budget on Reason -> Act -> Observe rounds; past it, the model must
 # answer from what it already has. Prevents runaway tool loops.
 MAX_TOOL_ROUNDS = 3
+
+# Group tools (e.g. "math_tools_agent") delegate to a sub-agent; every other
+# granted tool executes directly. Distinguishes "delegating" from
+# "calling_tool" status events without guessing from the tool name.
+_GROUP_TOOL_NAMES = frozenset(tool.name for tool in GROUP_TOOLS)
 
 
 class TutorFlow:
@@ -75,6 +81,13 @@ class TutorFlow:
         persist the full trajectory on the thread.
         """
         history = list(self.state.messages)
+        # "thinking" covers this whole preamble (guardrails, memory, tool
+        # resolution) and round 0's first model call: they're instant stubs
+        # today with no real async work between them, so a more specific
+        # status here would just be overwritten before a render (or a human)
+        # ever sees it. The lifecycle the UI then shows is:
+        # thinking -> delegating/calling_tool -> answering.
+        emit_status("thinking")
         blocked = await self._apply_input_guardrails(history)
         if blocked is not None:
             return [blocked]
@@ -95,6 +108,17 @@ class TutorFlow:
             logger.debug(
                 "tool-loop round %d: model_chain=%s", round_num, self.context.chat_model_chain
             )
+            # Rounds after 0 are reached only after a tool ran, and the model's
+            # usual next move is to compose its reply from the result — and
+            # THAT generation is the slow part (tool execution itself is fast).
+            # Emit "answering" BEFORE this call so it's visible during that
+            # latency, not emitted after the reply already exists (which would
+            # flash for ~0ms right before tokens stream and look missing, while
+            # the stale "calling_tool" lingered through the slow part). If the
+            # model instead requests another tool, the status flips to
+            # delegating/calling_tool just below.
+            if round_num > 0:
+                emit_status("answering")
             try:
                 reply = await self.gateway.chat(
                     messages,
@@ -120,6 +144,10 @@ class TutorFlow:
             messages.append(reply)
             produced.append(reply)
             for call in reply.tool_calls:
+                if call["name"] in _GROUP_TOOL_NAMES:
+                    emit_status("delegating", agent=call["name"])
+                else:
+                    emit_status("calling_tool", tool=call["name"])
                 content = await self._execute_tool(tools_by_name, call["name"], call["args"])
                 logger.info(
                     "tool-loop round %d: tool %s result=%r", round_num, call["name"], content
@@ -136,6 +164,7 @@ class TutorFlow:
             "model_chain=%s",
             self.context.chat_model_chain,
         )
+        emit_status("answering")
         try:
             reply = await self.gateway.chat(
                 messages,

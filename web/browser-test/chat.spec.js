@@ -38,6 +38,32 @@ test("shows an error bubble when the backend reports an error", async ({ page })
   await expect(page.locator(".msg.assistant")).toHaveCount(0);
 });
 
+test("parses status events and clears the status line once the reply arrives", async ({ page }) => {
+  // The mock delivers the whole SSE body in one shot and the client
+  // processes every frame synchronously, so we can't assert the status line
+  // is visible mid-stream here — only that "status" events parse without
+  // error and don't leave a stale status line once the reply is in.
+  await installApiMocks(page, {
+    chatStreamEvents: [
+      { event: "thread", data: "t1" },
+      { event: "status", data: JSON.stringify({ status: "thinking" }) },
+      { event: "status", data: JSON.stringify({ status: "delegating", agent: "math_tools_agent" }) },
+      { event: "status", data: JSON.stringify({ status: "calling_tool", tool: "calculate" }) },
+      { event: "status", data: JSON.stringify({ status: "answering" }) },
+      { event: "token", data: "42" },
+      { event: "done", data: "" },
+    ],
+  });
+  await page.goto("/");
+
+  await page.getByPlaceholder("Ask the tutor anything…").fill("what is 6 times 7?");
+  await page.getByRole("button", { name: "Send" }).click();
+
+  await expect(page.locator(".msg.assistant")).toHaveText("42");
+  await expect(page.locator(".msg.error")).toHaveCount(0);
+  await expect(page.locator(".chat-status-line")).toHaveCount(0);
+});
+
 test("Enter sends, Shift+Enter inserts a newline", async ({ page }) => {
   await installApiMocks(page);
   await page.goto("/");
