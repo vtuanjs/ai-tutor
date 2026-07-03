@@ -75,6 +75,7 @@ class AIGateway:
         is bound to those tools before invocation.
         """
         candidates = self._candidate_models(model_chain, require_tools=bool(tools))
+        logger.debug("chat(): candidate models=%s", candidates)
         # Only plain text completions are cacheable — schema/tool calls carry
         # state the cache key doesn't cover.
         cacheable = schema is None and not tools
@@ -120,6 +121,7 @@ class AIGateway:
                 continue
 
             await breaker.record_success()
+            logger.info("AI call succeeded: model=%s", model_id)
             self._tracer.on_attempt(
                 CallEvent(
                     model_id, provider, "success", latency_ms=(time.monotonic() - start) * 1000
@@ -147,8 +149,10 @@ class AIGateway:
         current one fails before emitting its first token — after that, a
         mid-stream error propagates (the client already saw partial output).
         """
+        candidates = self._candidate_models(model_chain, require_tools=False)
+        logger.debug("stream(): candidate models=%s", candidates)
         attempts: dict[str, str] = {}
-        for model_id in self._candidate_models(model_chain, require_tools=False):
+        for model_id in candidates:
             provider, _ = parse_model_id(model_id)
             breaker = self._breaker(provider)
             try:
@@ -174,6 +178,7 @@ class AIGateway:
                 continue
 
             await breaker.record_success()
+            logger.info("AI stream succeeded: model=%s", model_id)
             return
 
         raise AllProvidersFailedError(attempts)

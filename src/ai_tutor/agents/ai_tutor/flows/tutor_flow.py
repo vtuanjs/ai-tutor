@@ -10,6 +10,8 @@ from langchain_core.messages import (
     SystemMessage,
     ToolMessage,
 )
+from langchain_core.tools import BaseTool
+from langsmith import traceable
 
 from ai_tutor.agents.ai_tutor.context import TutorContext
 from ai_tutor.agents.ai_tutor.memory import condense_history
@@ -19,7 +21,7 @@ from ai_tutor.guardrails import resolve_guardrails
 from ai_tutor.modules.base import ModuleConfig
 from ai_tutor.modules.hint import HintInput, HintModule, HintOutput
 from ai_tutor.modules.solution import SolutionInput, SolutionModule, SolutionOutput
-from ai_tutor.tools import TOOL_REGISTRY, resolve_tools
+from ai_tutor.tools import resolve_tools
 
 logger = logging.getLogger(__name__)
 
@@ -61,6 +63,7 @@ class TutorFlow:
         )
         return await module.run(SolutionInput(question=self.state.question or ""))
 
+    @traceable(name="chat_reply", run_type="chain")
     async def chat_reply(self) -> list[BaseMessage]:
         """One conversational turn over the accumulated message history.
 
@@ -81,13 +84,17 @@ class TutorFlow:
         summary, recent = await condense_history(history)
 
         tools = resolve_tools(self.context.chat_tool_names)
+        tools_by_name = {tool.name: tool for tool in tools}
         messages: list = [SystemMessage(content=self.context.chat_system_prompt)]
         if summary:
             messages.append(SystemMessage(content=f"Conversation so far (summary):\n{summary}"))
         messages.extend(recent)
         produced: list[BaseMessage] = []
 
-        for _ in range(MAX_TOOL_ROUNDS if tools else 0):
+        for round_num in range(MAX_TOOL_ROUNDS if tools else 0):
+            logger.debug(
+                "tool-loop round %d: model_chain=%s", round_num, self.context.chat_model_chain
+            )
             try:
                 reply = await self.gateway.chat(
                     messages,
@@ -100,31 +107,55 @@ class TutorFlow:
                 # a tiny Ollama model) — degrade to plain chat.
                 logger.warning("No tool-capable model in chain; answering without tools")
                 break
-            if not getattr(reply, "tool_calls", None):
+            requested_calls = getattr(reply, "tool_calls", None)
+            if not requested_calls:
+                logger.debug("tool-loop round %d: final answer, no tool calls requested", round_num)
                 return [*produced, reply]
 
+            logger.info(
+                "tool-loop round %d: tool calls requested=%s",
+                round_num,
+                [call["name"] for call in requested_calls],
+            )
             messages.append(reply)
             produced.append(reply)
             for call in reply.tool_calls:
-                tool = TOOL_REGISTRY.get(call["name"])
-                if tool is None:
-                    content = f"Error: unknown tool {call['name']!r}."
-                else:
-                    try:
-                        content = str(await tool.ainvoke(call["args"]))
-                    except Exception as exc:  # noqa: BLE001 — surfaced to the model
-                        content = f"Error: tool {call['name']!r} failed: {exc}"
-                observation = ToolMessage(content=content, tool_call_id=call["id"])
+                content = await self._execute_tool(tools_by_name, call["name"], call["args"])
+                logger.info(
+                    "tool-loop round %d: tool %s result=%r", round_num, call["name"], content
+                )
+                observation = ToolMessage(
+                    content=content, tool_call_id=call["id"], name=call["name"]
+                )
                 messages.append(observation)
                 produced.append(observation)
 
         # Round budget exhausted (or no tools granted): final answer, no tools.
-        reply = await self.gateway.chat(
-            messages,
-            model_chain=self.context.chat_model_chain,
-            temperature=self.context.chat_temperature,
+        logger.debug(
+            "tool-loop: round budget exhausted or no tools; final answer without tools, "
+            "model_chain=%s",
+            self.context.chat_model_chain,
         )
+        try:
+            reply = await self.gateway.chat(
+                messages,
+                model_chain=self.context.chat_model_chain,
+                temperature=self.context.chat_temperature,
+            )
+        except GatewayError:
+            logger.warning("Final post-tool-loop gateway call failed; no model available")
+            raise
         return [*produced, reply]
+
+    @traceable(name="tool_call", run_type="tool")
+    async def _execute_tool(self, tools_by_name: dict[str, BaseTool], name: str, args: dict) -> str:
+        tool = tools_by_name.get(name)
+        if tool is None:
+            return f"Error: unknown tool {name!r}."
+        try:
+            return str(await tool.ainvoke(args))
+        except Exception as exc:  # noqa: BLE001 — surfaced to the model
+            return f"Error: tool {name!r} failed: {exc}"
 
     async def _apply_input_guardrails(self, history: list) -> AIMessage | None:
         """Run configured guardrails over the latest user message, rewriting

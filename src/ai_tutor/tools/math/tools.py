@@ -1,4 +1,5 @@
-"""Sample math tools for the tutor: arithmetic operations and equation solving.
+"""Raw math domain tools: arithmetic, equation-solving, and number theory.
+Wrapped as a single sub-agent for callers in `ai_tutor.tools.math.agent`.
 
 Design rules (the tool layer is a permission boundary, not a convenience):
 - Tool descriptions are prompts — they say exactly when to use the tool.
@@ -127,3 +128,117 @@ def solve_equation(a: float, b: float, c: float = 0.0) -> str:
         f"Two real roots: x1 = {_format_number(x1)}, x2 = {_format_number(x2)} "
         f"(discriminant = {_format_number(discriminant)})"
     )
+
+
+_MAX_N = 10**12
+
+
+@tool
+def is_prime(n: int) -> str:
+    """Determine whether an integer is prime exactly, via trial division.
+    Use this instead of guessing for anything beyond tiny numbers. Example:
+    is_prime(97) -> "97 is prime".
+    """
+    if n > _MAX_N or n < -_MAX_N:
+        return f"Error: n out of supported range (max magnitude {_MAX_N:g})."
+    if n < 2:
+        return f"{n} is not prime"
+    if n in (2, 3):
+        return f"{n} is prime"
+    if n % 2 == 0:
+        return f"{n} is not prime"
+    for divisor in range(3, math.isqrt(n) + 1, 2):
+        if n % divisor == 0:
+            return f"{n} is not prime"
+    return f"{n} is prime"
+
+
+@tool
+def prime_factors(n: int) -> str:
+    """Compute the prime factorization of a positive integer exactly. Use
+    this instead of factoring by hand for anything beyond tiny numbers.
+    Example: prime_factors(360) -> "2^3 * 3^2 * 5".
+    """
+    if n < 2:
+        return "Error: n must be an integer >= 2."
+    if n > _MAX_N:
+        return f"Error: n too large (max {_MAX_N:g})."
+    remaining = n
+    factors: dict[int, int] = {}
+    divisor = 2
+    while divisor * divisor <= remaining:
+        while remaining % divisor == 0:
+            factors[divisor] = factors.get(divisor, 0) + 1
+            remaining //= divisor
+        divisor += 1 if divisor == 2 else 2
+    if remaining > 1:
+        factors[remaining] = factors.get(remaining, 0) + 1
+    return " * ".join(
+        f"{base}^{exp}" if exp > 1 else str(base) for base, exp in sorted(factors.items())
+    )
+
+
+@tool
+def gcd_lcm(a: int, b: int) -> str:
+    """Compute the greatest common divisor and least common multiple of two
+    integers exactly. Use this instead of computing them by hand. Example:
+    gcd_lcm(12, 18) -> "gcd = 6, lcm = 36".
+    """
+    if abs(a) > _MAX_N or abs(b) > _MAX_N:
+        return f"Error: inputs out of supported range (max magnitude {_MAX_N:g})."
+    if a == 0 and b == 0:
+        return "Error: gcd/lcm undefined for a = b = 0."
+    g = math.gcd(a, b)
+    lcm = abs(a * b) // g if g else 0
+    return f"gcd = {g}, lcm = {lcm}"
+
+
+_MAX_FACTORIAL_N = 5000
+
+
+@tool
+def factorial(n: int) -> str:
+    """Compute n! (n factorial) exactly for a non-negative integer. Use this
+    instead of multiplying it out by hand for anything beyond tiny numbers.
+    Example: factorial(10) -> "3628800".
+    """
+    if n < 0:
+        return "Error: n must be non-negative."
+    if n > _MAX_FACTORIAL_N:
+        return f"Error: n too large (max {_MAX_FACTORIAL_N})."
+    return str(math.factorial(n))
+
+
+_MAX_FIBONACCI_N = 100_000
+
+
+@tool
+def fibonacci(n: int) -> str:
+    """Compute the n-th Fibonacci number exactly (0-indexed: fib(0) = 0,
+    fib(1) = 1). Use this instead of counting the sequence out by hand.
+    Example: fibonacci(10) -> "55".
+    """
+    if n < 0:
+        return "Error: n must be non-negative."
+    if n > _MAX_FIBONACCI_N:
+        return f"Error: n too large (max {_MAX_FIBONACCI_N})."
+    a, b = 0, 1
+    for _ in range(n):
+        a, b = b, a + b
+    return str(a)
+
+
+@tool
+def is_perfect_square(n: int) -> str:
+    """Determine whether a non-negative integer is a perfect square exactly.
+    Use this instead of estimating a square root by hand. Example:
+    is_perfect_square(144) -> "144 is a perfect square (12^2)".
+    """
+    if n < 0:
+        return "Error: n must be non-negative."
+    if n > _MAX_N:
+        return f"Error: n too large (max {_MAX_N:g})."
+    root = math.isqrt(n)
+    if root * root == n:
+        return f"{n} is a perfect square ({root}^2)"
+    return f"{n} is not a perfect square"

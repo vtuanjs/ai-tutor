@@ -18,7 +18,7 @@ down:
     docker compose down
 
 # Start the local ollama server in the background and pull the given model(s) (space-separated)
-ollama-up models="qwen3:0.6b":
+ollama-up models="qwen3:4b":
     #!/usr/bin/env bash
     set -euo pipefail
     mise exec -- ollama serve > /tmp/ollama-serve.log 2>&1 &
@@ -34,7 +34,7 @@ ollama-down:
 
 # Run the LangGraph dev server (graph API + Studio + FastAPI app)
 dev:
-    uv run langgraph dev
+    uv run langgraph dev --no-browser
 
 # Run just the FastAPI app (serves web/dist if built — run `just web-build` first)
 start:

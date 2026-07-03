@@ -26,35 +26,45 @@ class Settings(BaseSettings):
     # doubles as the free last-resort fallback and the no-keys dev setup.
     ollama_base_url: str = "http://localhost:11434"
 
-    # Default model chain: first entry is the primary, the rest are fallbacks.
-    # Format: "<provider>:<model>". Providers without an API key are skipped at runtime.
+    # Default model chain: used for any task with no tier/task chain of its
+    # own (see TutorSettings.model_chain_for) — i.e. tasks not yet given a
+    # deliberate local routing. Cloud-first on purpose: an uncategorized task
+    # gets the strongest available default rather than silently landing on
+    # the small local model. Format: "<provider>:<model>"; providers without
+    # an API key are skipped at runtime.
     default_model_chain: list[str] = Field(
         default_factory=lambda: [
             Provider.OPENAI.model_id(Model.GPT_4O_MINI),
             Provider.ANTHROPIC.model_id(Model.CLAUDE_HAIKU_4_5),
             Provider.GOOGLE_GENAI.model_id(Model.GEMINI_2_5_FLASH),
-            Provider.OLLAMA.model_id(Model.QWEN3_0_6B),
+            Provider.OLLAMA.model_id(Model.QWEN3_4B),
         ]
     )
 
     # Each model tier owns its own fallback chain, from cheapest/local (LIGHT)
-    # to strongest (HEAVY). STANDARD mirrors default_model_chain out of the
-    # box. Configurable via env, e.g.
-    # TIER_MODEL_CHAINS='{"heavy": ["openai:gpt-4o"]}'.
+    # to strongest (HEAVY). Local-first: every known task (see
+    # TutorSettings.task_weights) tries the local Ollama model before paying
+    # for a cloud call; cloud providers only fire if Ollama is unreachable or
+    # fails. Configurable via env, e.g. TIER_MODEL_CHAINS='{"heavy": ["openai:gpt-4o"]}'.
     tier_model_chains: dict[ModelTier, list[str]] = Field(
         default_factory=lambda: {
-            ModelTier.LIGHT: [Provider.OLLAMA.model_id(Model.QWEN3_0_6B)],
-            ModelTier.STANDARD: [
+            ModelTier.LIGHT: [
+                Provider.OLLAMA.model_id(Model.QWEN3_4B),
                 Provider.OPENAI.model_id(Model.GPT_4O_MINI),
                 Provider.ANTHROPIC.model_id(Model.CLAUDE_HAIKU_4_5),
                 Provider.GOOGLE_GENAI.model_id(Model.GEMINI_2_5_FLASH),
-                Provider.OLLAMA.model_id(Model.QWEN3_0_6B),
+            ],
+            ModelTier.STANDARD: [
+                Provider.OLLAMA.model_id(Model.QWEN3_4B),
+                Provider.OPENAI.model_id(Model.GPT_4O_MINI),
+                Provider.ANTHROPIC.model_id(Model.CLAUDE_HAIKU_4_5),
+                Provider.GOOGLE_GENAI.model_id(Model.GEMINI_2_5_FLASH),
             ],
             ModelTier.HEAVY: [
+                Provider.OLLAMA.model_id(Model.QWEN3_4B),
                 Provider.OPENAI.model_id(Model.GPT_4O),
                 Provider.ANTHROPIC.model_id(Model.CLAUDE_SONNET_4_5),
                 Provider.GOOGLE_GENAI.model_id(Model.GEMINI_2_5_PRO),
-                Provider.OLLAMA.model_id(Model.QWEN3_0_6B),
             ],
         }
     )
@@ -67,6 +77,11 @@ class Settings(BaseSettings):
     # Retry tuning for transient errors within a single provider attempt.
     llm_max_retries: int = 2
     llm_retry_base_seconds: float = 0.5
+
+    # Root log level across the gateway/flows/API layers (e.g. DEBUG, INFO,
+    # WARNING). Noisy third-party loggers (httpcore, watchfiles, ...) are
+    # always capped at WARNING regardless of this setting.
+    log_level: str = "INFO"
 
 
 @lru_cache

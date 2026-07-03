@@ -37,15 +37,29 @@ class TutorSettings(BaseSettings):
 
     # Per-task model chain overrides, take precedence over the tier
     # resolution above for a task that needs something bespoke. Configurable
-    # via env, e.g. TASK_MODEL_CHAINS='{"hint": ["ollama:qwen3:0.6b"]}'.
+    # via env, e.g. TASK_MODEL_CHAINS='{"hint": ["ollama:qwen3:4b"]}'.
     task_model_chains: dict[TaskType, list[str]] = Field(default_factory=dict)
 
     # Which tools (by registry name, see ai_tutor.tools.TOOL_REGISTRY) each
     # task may call; tasks not listed get none. Configurable via env, e.g.
     # TASK_TOOLS='{"chat": ["calculate"]}'.
+    #
+    # Chat is granted the *group* tools (one per domain package under
+    # ai_tutor.tools, e.g. ai_tutor.tools.math), not the ~50 raw
+    # per-capability tools they wrap — each group tool delegates to its own
+    # sub-agent with an isolated tool loop (ai_tutor.tools.group_agent), so
+    # the chat call's prompt carries one small schema per domain instead of
+    # every underlying tool's schema and tool-call transcript.
     task_tools: dict[TaskType, list[str]] = Field(
         default_factory=lambda: {
-            TaskType.CHAT: ["calculate", "solve_equation"],
+            TaskType.CHAT: [
+                "math_tools_agent",
+                "text_tools_agent",
+                "measurement_tools_agent",
+                "quant_tools_agent",
+                "datetime_tools_agent",
+                "physics_tools_agent",
+            ],
         }
     )
 

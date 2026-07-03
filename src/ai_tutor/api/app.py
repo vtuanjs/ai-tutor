@@ -8,6 +8,7 @@ invoke `graph` directly (stateless per request). The chat endpoints use
 list/restore threads.
 """
 
+import logging
 import os
 import re
 from pathlib import Path
@@ -22,8 +23,69 @@ from sse_starlette.sse import EventSourceResponse
 from ai_tutor.agents.ai_tutor.graph import chat_graph, graph
 from ai_tutor.agents.ai_tutor.state import RoutingCommand, TutorState
 from ai_gateway import GatewayError, get_gateway
+from ai_gateway.settings import get_settings
+from ai_tutor.api.request_context import (
+    RequestContextFilter,
+    RequestIDMiddleware,
+    thread_id_var,
+)
 from ai_tutor.modules.hint import HintOutput
 from ai_tutor.modules.solution import SolutionOutput
+
+_LOG_DIR = Path(__file__).resolve().parents[3] / "logs"
+_LOG_DIR.mkdir(exist_ok=True)
+_LOG_FILE = _LOG_DIR / "app.log"
+_LOG_FORMAT = (
+    "%(asctime)s %(levelname)s %(name)s "
+    "[request_id=%(request_id)s thread_id=%(thread_id)s] %(message)s"
+)
+
+# Third-party/runtime loggers that are chatty at INFO/DEBUG and never useful
+# for tracing a student's request — capped at WARNING regardless of
+# LOG_LEVEL so app.log stays focused on our own request/gateway/tool events.
+_NOISY_LOGGERS = (
+    "httpcore",
+    "httpx",
+    "urllib3",
+    "watchfiles",
+    "langsmith",
+    "asyncio",
+    "sse_starlette",
+    "langgraph",
+    "langgraph_api",
+    "langgraph_runtime",
+    "langgraph_runtime_inmem",
+    "langgraph_cli",
+    "browser_opener",
+)
+
+
+def _configure_handler(handler: logging.Handler) -> None:
+    handler.setFormatter(logging.Formatter(_LOG_FORMAT))
+    handler.addFilter(RequestContextFilter())
+    _root_logger.addHandler(handler)
+
+
+# `langgraph dev` configures the root logger (via uvicorn's log_config) before
+# importing this module, so plain logging.basicConfig() here is a silent
+# no-op — it only applies handlers when the root logger has none yet. Attach
+# our handler/level directly instead so file logging works under both
+# `just dev` (langgraph dev) and `just start` (uvicorn on this app alone).
+_root_logger = logging.getLogger()
+_root_logger.setLevel(get_settings().log_level.upper())
+for _name in _NOISY_LOGGERS:
+    logging.getLogger(_name).setLevel(logging.WARNING)
+if not any(
+    isinstance(h, logging.FileHandler) and h.baseFilename == str(_LOG_FILE.resolve())
+    for h in _root_logger.handlers
+):
+    if not _root_logger.handlers:
+        # No pre-existing console handler (e.g. `just start`) — add one so
+        # console output isn't lost, stamped with the same request/thread ids.
+        _configure_handler(logging.StreamHandler())
+    _configure_handler(logging.FileHandler(_LOG_FILE, mode="a", encoding="utf-8"))
+
+logger = logging.getLogger(__name__)
 
 # Splits a reply into word-sized, whitespace-preserving chunks for SSE
 # streaming (the reply itself is generated in one shot, not token-by-token —
@@ -35,6 +97,7 @@ _CHUNK_RE = re.compile(r"\S+\s*")
 _THREAD_TITLE_MAX_LEN = 60
 
 app = FastAPI(title="AI Tutor", version="0.1.0")
+app.add_middleware(RequestIDMiddleware)
 
 _WEB_DIST = Path(__file__).resolve().parents[3] / "web" / "dist"
 
@@ -101,22 +164,30 @@ async def chat_stream(body: ChatRequest) -> EventSourceResponse:
     needs a complete response to decide whether to call a tool.
     """
     thread_id = body.thread_id or uuid4().hex
+    thread_id_var.set(thread_id)
     config = {"configurable": {"thread_id": thread_id}}
     state = TutorState(
         routing_command=RoutingCommand.CHAT, messages=[HumanMessage(content=body.message)]
     )
 
     async def event_source():
+        logger.debug("chat_stream: emitting thread event thread_id=%s", thread_id)
         yield {"event": "thread", "data": thread_id}
         try:
             result = await chat_graph.ainvoke(state, config)
         except GatewayError as exc:
+            logger.debug("chat_stream: emitting error event: %s", exc)
             yield {"event": "error", "data": str(exc)}
+            return
+        except Exception as exc:  # noqa: BLE001 — never let the stream die silently
+            logger.exception("chat_stream: unexpected error")
+            yield {"event": "error", "data": f"{type(exc).__name__}: {exc}"}
             return
         reply = result["messages"][-1]
         content = reply.content if isinstance(reply.content, str) else str(reply.content)
         for chunk in _CHUNK_RE.findall(content):
             yield {"event": "token", "data": chunk}
+        logger.debug("chat_stream: emitting done event")
         yield {"event": "done", "data": ""}
 
     return EventSourceResponse(event_source())
@@ -153,6 +224,7 @@ async def list_chat_threads() -> list[ChatThreadSummary]:
 async def get_chat_thread(thread_id: str) -> ChatThreadDetail:
     """Full message history for a thread, so the client can restore it and
     continue the conversation."""
+    thread_id_var.set(thread_id)
     snapshot = await chat_graph.aget_state({"configurable": {"thread_id": thread_id}})
     messages = [
         ChatMessage(role="user" if isinstance(m, HumanMessage) else "assistant", content=text)

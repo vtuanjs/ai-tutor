@@ -65,6 +65,16 @@ async def test_unknown_tool_returns_error_observation():
     assert "unknown tool" in replies[1].content
 
 
+async def test_tool_not_granted_to_task_is_rejected_even_if_registered_elsewhere():
+    # "solve_equation" exists in the global TOOL_REGISTRY but isn't in this
+    # task's granted tool list — a model hallucinating it (e.g. a weak local
+    # model that doesn't respect the bound tool schema) must not have it
+    # silently executed.
+    gateway = ScriptedGateway([tool_call_message(name="solve_equation"), AIMessage(content="done")])
+    replies = await make_flow(gateway, tool_names=("calculate",)).chat_reply()
+    assert "unknown tool" in replies[1].content
+
+
 async def test_round_budget_forces_final_answer():
     # Model keeps requesting tools every round; after MAX_TOOL_ROUNDS the
     # flow must make one final tool-less call.

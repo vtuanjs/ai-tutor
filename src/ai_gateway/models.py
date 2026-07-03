@@ -15,7 +15,7 @@ class Model(str, Enum):
     CLAUDE_SONNET_4_5 = "claude-sonnet-4-5"
     GEMINI_2_5_FLASH = "gemini-2.5-flash"
     GEMINI_2_5_PRO = "gemini-2.5-pro"
-    QWEN3_0_6B = "qwen3:0.6b"
+    QWEN3_4B = "qwen3:4b"
 
     def __str__(self) -> str:
         return self.value
@@ -24,4 +24,4 @@ class Model(str, Enum):
 # Models known not to support tool/function calling reliably (e.g. tiny local
 # models). Everything else is assumed tool-capable, including models not yet
 # in this enum — see AIGateway._supports_tools.
-TOOL_INCAPABLE_MODELS = frozenset({Model.QWEN3_0_6B})
+TOOL_INCAPABLE_MODELS: frozenset[Model] = frozenset()

@@ -1,0 +1,113 @@
+"""Shared group tool-agent infrastructure: a bounded Reason -> Act -> Observe
+loop scoped to one domain's tools, exposed to the caller as a single tool
+call. Each domain package under `ai_tutor/tools/` (e.g. `tools/math/`)
+builds one `ToolGroupAgent` in its own `agent.py` from the raw tools in its
+`tools.py`.
+
+Why this exists: once `TOOL_REGISTRY` holds dozens of tools, binding all of
+them to one chat call bloats the prompt with every tool's schema plus every
+intermediate tool-call/result message. Grouping related tools behind one
+sub-agent means the orchestrator's context only ever carries one small tool
+schema and one text answer per domain — the sub-agent's own tool-selection
+reasoning and intermediate results stay in its own isolated message list and
+are never appended to the orchestrator's history.
+"""
+
+import logging
+
+from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
+from langchain_core.tools import BaseTool, StructuredTool
+from pydantic import BaseModel, Field
+
+from ai_gateway import AIGateway, GatewayError, get_gateway
+
+logger = logging.getLogger(__name__)
+
+# Hard budget on the sub-agent's own Reason -> Act -> Observe rounds —
+# independent of, and typically smaller than, the orchestrator's own
+# MAX_TOOL_ROUNDS (ai_tutor.agents.ai_tutor.flows.tutor_flow).
+MAX_GROUP_TOOL_ROUNDS = 3
+
+
+class ToolGroupAgent:
+    """Runs `query` against a fixed subset of tools in an isolated message
+    history, returning one final text answer (or a structured error string,
+    never raising)."""
+
+    def __init__(
+        self,
+        name: str,
+        tools: list[BaseTool],
+        system_prompt: str,
+        model_chain: list[str] | None = None,
+        gateway: AIGateway | None = None,
+    ):
+        self.name = name
+        self.tools = tools
+        self.system_prompt = system_prompt
+        self.model_chain = model_chain
+        self.gateway = gateway or get_gateway()
+        self._by_name = {t.name: t for t in tools}
+
+    async def run(self, query: str) -> str:
+        messages: list[AIMessage | HumanMessage | SystemMessage | ToolMessage] = [
+            SystemMessage(content=self.system_prompt),
+            HumanMessage(content=query),
+        ]
+        for round_num in range(MAX_GROUP_TOOL_ROUNDS):
+            try:
+                reply = await self.gateway.chat(
+                    messages, model_chain=self.model_chain, temperature=0.0, tools=self.tools
+                )
+            except GatewayError as exc:
+                logger.warning(
+                    "group agent %s: no tool-capable model available: %s", self.name, exc
+                )
+                return f"Error: {self.name} tool group is unavailable: {exc}"
+
+            calls = getattr(reply, "tool_calls", None)
+            if not calls:
+                return str(reply.content)
+
+            logger.debug(
+                "group agent %s round %d: tool calls=%s",
+                self.name,
+                round_num,
+                [call["name"] for call in calls],
+            )
+            messages.append(reply)
+            for call in calls:
+                tool = self._by_name.get(call["name"])
+                if tool is None:
+                    content = f"Error: unknown tool {call['name']!r} in group {self.name!r}."
+                else:
+                    try:
+                        content = str(await tool.ainvoke(call["args"]))
+                    except Exception as exc:  # noqa: BLE001 — surfaced to the sub-agent model
+                        content = f"Error: tool {call['name']!r} failed: {exc}"
+                messages.append(
+                    ToolMessage(content=content, tool_call_id=call["id"], name=call["name"])
+                )
+
+        return f"Error: {self.name} tool group exceeded its internal tool-call budget."
+
+
+class _GroupQuery(BaseModel):
+    query: str = Field(
+        description="A natural-language question for this tool group's sub-agent to answer "
+        "using its own tools. Include every number/value needed to compute the answer."
+    )
+
+
+def make_group_tool(name: str, description: str, agent: ToolGroupAgent) -> BaseTool:
+    """Wrap a `ToolGroupAgent` as a single model-invokable tool named `name`."""
+
+    async def _run(query: str) -> str:
+        return await agent.run(query)
+
+    return StructuredTool.from_function(
+        name=name,
+        description=description,
+        args_schema=_GroupQuery,
+        coroutine=_run,
+    )

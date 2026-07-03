@@ -13,7 +13,7 @@ Project skills in `.claude/skills/` cover the recurring workflows — invoke the
 
 ## What this is
 
-Multi-agent AI tutor backend built on **LangGraph**, with a **multi-provider AI gateway** (circuit breaker + fallback chains). OpenAI is the primary provider; Anthropic and Google are optional fallbacks; Ollama is a free no-key fallback for local dev.
+Multi-agent AI tutor backend built on **LangGraph**, with a **multi-provider AI gateway** (circuit breaker + fallback chains). Ollama (local, no key) is primary for every task that has a configured tier (`chat`/`hint`/`solution`); OpenAI, Anthropic, and Google are cloud fallbacks if the local model is unreachable or fails, and are also the primary chain for any task with no tier of its own (`Settings.default_model_chain`).
 
 ## Commands
 
@@ -40,7 +40,7 @@ For frontend work, run `just dev` and `just web-dev` side by side — the Vite s
 
 Run a single test: `uv run pytest tests/test_gateway.py::test_name -v`
 
-Tests stub LLM calls — no API keys are needed to run the suite. Tests cover the circuit breaker state machine (`test_circuit_breaker.py`), gateway fallback/retry/skip logic (`test_gateway.py`), graph routing (`test_graph.py`), the sample tools (`test_tools.py`), and the flow's tool loop (`test_tool_loop.py`).
+Tests stub LLM calls — no API keys are needed to run the suite. Tests cover the circuit breaker state machine (`test_circuit_breaker.py`), gateway fallback/retry/skip logic (`test_gateway.py`), the gateway's stub hooks (`test_gateway_hooks.py`), graph routing (`test_graph.py`), guardrails (`test_guardrails.py`), each tool domain (`test_math_tools.py`, `test_text_tools.py`, `test_measurement_tools.py`, `test_quant_tools.py`, `test_datetime_tools.py`, `test_physics_tools.py`), the tool-group agent (`test_group_agent.py`, `test_tool_groups.py`), and the flow's tool loop (`test_tool_loop.py`).
 
 ## Architecture
 
@@ -55,17 +55,18 @@ Flows (agents/ai_tutor/flows/)  ← multi-step LLM orchestration + bounded tool 
         │
 AI Gateway (src/ai_gateway/)  ← multi-provider, circuit breaker, retry, fallback, model tiers
         │
-LLM providers (OpenAI → Anthropic → Google → Ollama, in fallback order)
+LLM providers (Ollama first for known tasks, cloud fallback; cloud-first default chain for unconfigured tasks)
 ```
 
 `src/ai_gateway` is a separate top-level package from `src/ai_tutor` (both declared in `[tool.hatch.build.targets.wheel]` in `pyproject.toml`) — the gateway has no dependency on tutor-specific code, so it could be extracted/reused independently.
 
 Layer rules:
 
-- **Gateway** (`src/ai_gateway/`) — the only place that talks to provider SDKs (via LangChain `init_chat_model`). Model IDs are `"<provider>:<model>"` strings (e.g. `"openai:gpt-4o-mini"`, `"ollama:qwen3:0.6b"`). Every call gets: per-provider **circuit breaker** (CLOSED → OPEN → HALF_OPEN), bounded **retry with exponential backoff** for transient errors, and a **fallback chain** across providers. Providers without an API key in `.env` are skipped automatically — with an empty `.env`, the chain falls through to `ollama:qwen3:0.6b`, so the whole stack is runnable for free before adding any provider keys.
-- **Model tiers & task weights** — each task (`TaskType`: `chat` | `hint` | `solution`) maps to a weight tier (`ModelTier`: `light` | `standard` | `heavy`) via `TutorSettings.task_weights`; each tier owns its own fallback chain (`Settings.tier_model_chains`). `ai_gateway.weight_resolver.escalate_for_input_size` bumps a task one tier when its input exceeds `WEIGHT_ESCALATION_CHAR_THRESHOLD`. All env-configurable — routing changes are config, not code.
+- **Gateway** (`src/ai_gateway/`) — the only place that talks to provider SDKs (via LangChain `init_chat_model`). Model IDs are `"<provider>:<model>"` strings (e.g. `"openai:gpt-4o-mini"`, `"ollama:qwen3:4b"`). Every call gets: per-provider **circuit breaker** (CLOSED → OPEN → HALF_OPEN), bounded **retry with exponential backoff** for transient errors, and a **fallback chain** across providers. Providers without an API key in `.env` are skipped automatically — with an empty `.env`, the chain falls through to (or, for tier chains, starts at) `ollama:qwen3:4b`, so the whole stack is runnable for free before adding any provider keys.
+- **Model tiers & task weights** — each task (`TaskType`: `chat` | `hint` | `solution`) maps to a weight tier (`ModelTier`: `light` | `standard` | `heavy`) via `TutorSettings.task_weights`; each tier owns its own fallback chain (`Settings.tier_model_chains`), local Ollama first with cloud providers as fallback. A task with no tier of its own falls back to `Settings.default_model_chain` (cloud-first) instead. `ai_gateway.weight_resolver.escalate_for_input_size` bumps a task one tier when its input exceeds `WEIGHT_ESCALATION_CHAR_THRESHOLD`. All env-configurable — routing changes are config, not code.
 - **Modules** (`src/ai_tutor/modules/`) — smallest reusable LLM-call unit: a `BaseModule` subclass with typed Pydantic input/output and a `ModuleConfig` (model chain, temperature, system prompt). Modules never call a provider SDK directly, only `AIGateway.chat(...)` — no ad hoc `llm.invoke` anywhere else in the codebase.
-- **Tools** (`src/ai_tutor/tools/`) — LangChain `@tool`s the model may request (samples: `calculate` — safe AST arithmetic, `solve_equation` — linear/quadratic solver). Registered by name in `TOOL_REGISTRY` (the whitelist); which tools each task gets is config (`TutorSettings.task_tools`, env `TASK_TOOLS`). The model only requests calls — execution happens in `TutorFlow`'s tool loop, capped at `MAX_TOOL_ROUNDS`, with tool errors returned to the model as structured strings, never raised. When tools are passed, the gateway narrows the model chain to tool-capable models (`TOOL_INCAPABLE_MODELS`); if none is available the flow degrades to plain chat.
+- **Tools** (`src/ai_tutor/tools/`) — LangChain `@tool`s the model may request, one package per domain: `math` (`calculate` safe AST arithmetic, `solve_equation`, primality/factorization/gcd-lcm/factorial/fibonacci), `text` (string manipulation + base64/URL encoding), `measurement` (unit conversion + geometry), `quant` (descriptive statistics + finance), `datetime` (calendar arithmetic), `physics` (kinematics/energy/circuits) — ~50 raw tools total. Each domain package has `tools.py` (the raw tools), `agent.py` (its group tool, see below), and `__init__.py` (re-exports both plus `RAW_TOOLS`). All raw and group tools are registered by name in `TOOL_REGISTRY` (the whitelist); which tools each task gets is config (`TutorSettings.task_tools`, env `TASK_TOOLS`). The model only requests calls — execution happens in `TutorFlow`'s tool loop, capped at `MAX_TOOL_ROUNDS`, with tool errors returned to the model as structured strings, never raised. When tools are passed, the gateway narrows the model chain to tool-capable models (`TOOL_INCAPABLE_MODELS`); if none is available the flow degrades to plain chat.
+- **Tool groups** (`src/ai_tutor/tools/group_agent.py` + each domain's `agent.py`) — a `ToolGroupAgent` wraps one domain's raw tools behind a single `<domain>_tools_agent` tool with its own bounded Reason→Act→Observe loop and isolated message history (own `AIGateway.chat` calls, own tool-call transcript, never appended to the caller's history). `TutorSettings.task_tools` grants `chat` only the six group tools, not the ~50 raw ones they wrap — so the chat call's prompt carries one small schema per domain instead of every tool in every domain, and only the sub-agent's single-line answer crosses back into the main conversation. This is the fix for tool-schema/transcript bloat as the raw tool count grows; add a new domain by adding a package here and listing its group tool in `ai_tutor.tools.GROUP_TOOLS`.
 - **Flows** (`agents/*/flows/`) — compose modules and the tool loop into multi-step orchestration, keeping graph nodes thin.
 - **Graph** (`agents/ai_tutor/graph.py`) — a command router: the client sets `routing_command` (`chat` | `hint` | `solution`) and each invocation runs one capability node. With checkpointing (via `langgraph dev`/Platform), thread state persists across calls.
 - **Context** (`agents/ai_tutor/context.py`) — runtime-injectable config: model chains, temperatures, and **prompts as config** (tagged `langgraph_type: "prompt"` so they're editable in LangGraph Studio without redeploying).
@@ -97,9 +98,10 @@ When implementing one: keep the contract, replace the stub body with behavior + 
 
 ### Adding a tool
 
-1. Define it with `@tool` in `src/ai_tutor/tools/` — the docstring is the selection prompt: say exactly when to use it; validate args, return error *strings* (never raise)
-2. Register it in `TOOL_REGISTRY` (`src/ai_tutor/tools/__init__.py`)
-3. Grant it to a task in `TutorSettings.task_tools` (or env `TASK_TOOLS='{"chat": ["calculate"]}'`)
+1. Define it with `@tool` in the right domain's `tools.py` (`src/ai_tutor/tools/<domain>/tools.py`; new domain → new package with `tools.py` + `agent.py` + `__init__.py`) — the docstring is the selection prompt: say exactly when to use it; validate args, return error *strings* (never raise)
+2. Add it to that domain's `agent.py` tool list (so its `<domain>_tools_agent` sub-agent can call it) and to `RAW_TOOLS`/`__all__` in the domain's `__init__.py`
+3. It's picked up automatically in `TOOL_REGISTRY` (`src/ai_tutor/tools/__init__.py`) via the domain's `RAW_TOOLS` — no registry edit needed for tools in an existing domain
+4. Tasks are granted the domain's *group* tool, not raw tools directly — see `TutorSettings.task_tools` (or env `TASK_TOOLS='{"chat": ["math_tools_agent"]}'`)
 
 ## Endpoints
 
