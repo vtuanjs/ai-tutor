@@ -37,7 +37,7 @@ from ai_gateway.message_utils import (
     prompt_chars,
     usage_from_result,
 )
-from ai_gateway.model_selection import candidate_models
+from ai_gateway.model_selection import candidate_models, clamp_max_tokens
 from ai_gateway.models import estimate_tokens
 from ai_gateway.pricing import estimate_cost_usd
 from ai_gateway.settings import Settings, get_settings
@@ -88,10 +88,13 @@ class AIGateway:
         with no such mode ignore the flag. Not wired into any task/tier yet —
         pass it explicitly per call until routing policy is decided.
         `max_tokens` caps output length at the client (a universal LangChain
-        chat-model kwarg); `None` leaves the provider default in place. The
-        chain is also narrowed to models whose context window fits the
-        (character-estimated) prompt plus `max_tokens` reserved for output —
-        see `context_window.py`.
+        chat-model kwarg); `None` leaves the provider default in place, and
+        each attempt clamps it to that model's own completion ceiling
+        (`model_selection.clamp_max_tokens`) since a fallback chain can mix
+        models with very different ceilings. The chain is also narrowed to
+        models whose context window fits the (character-estimated) prompt
+        plus the output reserve — `max_tokens` if set, else the model's own
+        ceiling — see `models.py`.
         """
         chars = prompt_chars(messages)
         candidates = candidate_models(
@@ -100,7 +103,7 @@ class AIGateway:
             require_tools=bool(tools),
             require_vision=messages_have_image(messages),
             prompt_tokens=estimate_tokens(chars),
-            reserved_output_tokens=max_tokens or 0,
+            max_tokens=max_tokens,
         )
         logger.debug("chat(): candidate models=%s", candidates)
         # Only plain text completions with no extended reasoning are
@@ -139,7 +142,7 @@ class AIGateway:
                     invoke_kwargs,
                     thinking=thinking,
                     thinking_budget_tokens=thinking_budget_tokens,
-                    max_tokens=max_tokens,
+                    max_tokens=clamp_max_tokens(model_id, max_tokens),
                 )
             except Exception as exc:  # noqa: BLE001 — classified below
                 await breaker.record_failure()
@@ -198,8 +201,9 @@ class AIGateway:
         (time to first token) and `latency_ms` (time to last token / total
         call time) — no token/cost fields, since provider `astream` chunks
         don't reliably carry `usage_metadata` across providers. `max_tokens`
-        caps output length, same as `chat()`, and also narrows the chain to
-        models whose context window fits the estimated prompt — see `chat()`.
+        caps output length, same as `chat()` (clamped per model, same reason),
+        and also narrows the chain to models whose context window fits the
+        estimated prompt — see `chat()`.
         """
         chars = prompt_chars(messages)
         candidates = candidate_models(
@@ -207,7 +211,7 @@ class AIGateway:
             model_chain,
             require_tools=False,
             prompt_tokens=estimate_tokens(chars),
-            reserved_output_tokens=max_tokens or 0,
+            max_tokens=max_tokens,
         )
         logger.debug("stream(): candidate models=%s", candidates)
         self._tracer.on_call_start(candidates, prompt_chars=chars)
@@ -224,7 +228,9 @@ class AIGateway:
                 )
                 continue
 
-            client = self._client(model_id, temperature, max_tokens=max_tokens)
+            client = self._client(
+                model_id, temperature, max_tokens=clamp_max_tokens(model_id, max_tokens)
+            )
             cached_messages = apply_prompt_caching(messages, parse_provider(provider))
             start = time.monotonic()
             ttft_ms: float | None = None

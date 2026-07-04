@@ -1,7 +1,8 @@
 """Supported model names, one per provider in the default chain, plus every
 other per-model fact the gateway needs at call time — tool/vision support
-(`MODEL_CAPABILITIES`) and context window (`MODEL_CONTEXT_WINDOW`) — kept in
-one place instead of scattered sibling modules.
+(`MODEL_CAPABILITIES`), context window (`MODEL_CONTEXT_WINDOW`), and max
+completion tokens (`MODEL_MAX_COMPLETION_TOKENS`) — kept in one place instead
+of scattered sibling modules.
 
 `Model` is kept separate from `Provider` so a model id is always composed as
 `Provider.X.model_id(Model.Y)` — no raw model-name string typed into settings
@@ -105,3 +106,31 @@ MODEL_CONTEXT_WINDOW: dict[Model, int] = {
 
 def estimate_tokens(chars: int) -> int:
     return chars // CHARS_PER_TOKEN_ESTIMATE
+
+
+# Provider-published max completion (output) tokens per model — distinct from
+# MODEL_CONTEXT_WINDOW above, which bounds input. Used to clamp a caller's
+# `max_tokens` down to what the model can actually generate (a fallback chain
+# may mix models with very different ceilings behind one `max_tokens` value)
+# and, when a call leaves `max_tokens` unset, as the conservative output
+# reserve for the context-window fit check — see
+# model_selection.clamp_max_tokens/fits_context_window. A model with no entry
+# here is assumed unbounded (no clamp, no reserve beyond what the caller asks).
+MODEL_MAX_COMPLETION_TOKENS: dict[Model, int] = {
+    Model.GPT_4O_MINI: 16_384,
+    Model.GPT_4O: 16_384,
+    Model.CLAUDE_HAIKU_4_5: 64_000,
+    Model.CLAUDE_SONNET_4_5: 64_000,
+    Model.GEMINI_2_5_FLASH: 65_536,
+    Model.GEMINI_2_5_PRO: 65_536,
+    Model.GEMINI_2_5_FLASH_LITE: 65_536,
+    Model.QWEN3_4B: 8_192,
+    Model.QWEN_TURBO: 8_192,
+    Model.QWEN_PLUS: 8_192,
+    Model.QWEN_MAX: 8_192,
+    Model.ANYAPI_CLAUDE_HAIKU_4_5: 64_000,
+    Model.ANYAPI_CLAUDE_SONNET_5: 64_000,
+    Model.ANYAPI_GEMINI_2_5_FLASH: 65_536,
+    Model.ANYAPI_GEMINI_2_5_PRO: 65_536,
+    Model.ANYAPI_GEMMA_4_26B_FREE: 32_768,
+}

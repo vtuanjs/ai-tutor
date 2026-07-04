@@ -190,6 +190,27 @@ async def test_chat_raises_when_prompt_exceeds_every_context_window():
         await gateway.chat(_LARGE_PROMPT, model_chain=["ollama:qwen3:4b"])
 
 
+def test_clamp_max_tokens_caps_to_model_ceiling():
+    from ai_gateway.model_selection import clamp_max_tokens
+
+    assert clamp_max_tokens("openai:openai/gpt-4o-mini", 100_000) == 16_384
+
+
+def test_clamp_max_tokens_passes_through_under_ceiling_or_uncapped():
+    from ai_gateway.model_selection import clamp_max_tokens
+
+    assert clamp_max_tokens("openai:openai/gpt-4o-mini", 1_000) == 1_000
+    assert clamp_max_tokens("openai:openai/gpt-4o-mini", None) is None
+
+
+def test_fits_context_window_uses_model_ceiling_as_reserve_when_max_tokens_unset():
+    from ai_gateway.model_selection import fits_context_window
+
+    # qwen3:4b: 32,768-token window, 8,192-token completion ceiling.
+    assert fits_context_window("ollama:qwen3:4b", 25_000, None) is False
+    assert fits_context_window("ollama:qwen3:4b", 25_000, 0) is True
+
+
 async def test_chat_reserves_max_tokens_against_the_context_window():
     # ~30,000 estimated prompt tokens fits qwen3:4b's 32,768-token window
     # alone, but not with 5,000 more reserved for output on top.
