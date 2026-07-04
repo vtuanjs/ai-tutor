@@ -8,6 +8,7 @@ LangGraph Studio/Platform renders them as editable prompt fields.
 
 from pydantic import BaseModel, Field
 
+from ai_gateway.thinking import DEFAULT_THINKING_BUDGET_TOKENS
 from ai_tutor.modules.hint import DEFAULT_HINT_PROMPT
 from ai_tutor.modules.solution import DEFAULT_SOLUTION_PROMPT
 from ai_tutor.modules.summary import DEFAULT_SUMMARY_PROMPT
@@ -68,6 +69,20 @@ class TutorContext(BaseModel):
     hint_temperature: float = 0.3
     solution_temperature: float = 0.0
     memory_temperature: float = 0.0
+
+    # Output-length caps, per task. None -> provider default (uncapped).
+    chat_max_tokens: int | None = None
+    hint_max_tokens: int | None = None
+    solution_max_tokens: int | None = None
+    memory_max_tokens: int | None = None
+
+    # Extended/deliberate reasoning (ai_gateway.thinking) — worked solutions
+    # benefit from deliberate multi-step reasoning; a no-op on models with no
+    # known thinking mode, so on-by-default here is safe. Not enabled for
+    # chat/hint: chat is latency-sensitive and tool-driven, hints are meant
+    # to be quick nudges, not deep derivations.
+    solution_thinking: bool = True
+    solution_thinking_budget_tokens: int = DEFAULT_THINKING_BUDGET_TOKENS
 
     chat_system_prompt: str = _prompt_field(DEFAULT_CHAT_PROMPT, "Free-form tutoring chat")
     hint_system_prompt: str = _prompt_field(DEFAULT_HINT_PROMPT, "Progressive hint generation")

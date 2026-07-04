@@ -1,8 +1,21 @@
 """Unit tests for module `render_input` — pure content-shaping, no gateway
-call needed."""
+call needed — plus BaseModule's gateway-call wiring."""
 
-from ai_tutor.modules.hint import HintInput, HintModule, default_hint_config
+from ai_tutor.modules.base import ModuleConfig
+from ai_tutor.modules.hint import DEFAULT_HINT_PROMPT, HintInput, HintModule, default_hint_config
 from ai_tutor.modules.solution import SolutionInput, SolutionModule, default_solution_config
+
+
+class RecordingGateway:
+    """Records the kwargs BaseModule.run() calls chat() with."""
+
+    def __init__(self, reply):
+        self.reply = reply
+        self.calls = []
+
+    async def chat(self, messages, **kwargs):
+        self.calls.append({"messages": list(messages), **kwargs})
+        return self.reply
 
 
 def test_hint_render_input_is_plain_text_without_an_image():
@@ -37,3 +50,22 @@ def test_solution_render_input_is_multimodal_with_an_image():
         {"type": "text", "text": "Question:\n2+2"},
         {"type": "image_url", "image_url": {"url": "data:image/png;base64,Zm9v"}},
     ]
+
+
+async def test_base_module_forwards_configured_max_tokens_to_gateway():
+    from ai_tutor.modules.hint import HintOutput
+
+    gateway = RecordingGateway(reply=HintOutput(hints=["hint"]))
+    config = ModuleConfig(system_prompt=DEFAULT_HINT_PROMPT, max_tokens=300)
+    module = HintModule(config, gateway=gateway)
+    await module.run(HintInput(question="2+2"))
+    assert gateway.calls[0]["max_tokens"] == 300
+
+
+async def test_base_module_defaults_max_tokens_to_none():
+    from ai_tutor.modules.hint import HintOutput
+
+    gateway = RecordingGateway(reply=HintOutput(hints=["hint"]))
+    module = HintModule(default_hint_config(), gateway=gateway)
+    await module.run(HintInput(question="2+2"))
+    assert gateway.calls[0]["max_tokens"] is None

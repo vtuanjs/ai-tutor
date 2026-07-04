@@ -51,7 +51,7 @@ class CallEvent:
 class GatewayTracer(Protocol):
     """Contract for trace backends. Hooks must never raise into the call path."""
 
-    def on_call_start(self, model_chain: list[str]) -> None: ...
+    def on_call_start(self, model_chain: list[str], *, prompt_chars: int | None = None) -> None: ...
 
     def on_attempt(self, event: CallEvent) -> None: ...
 
@@ -63,7 +63,7 @@ class NullTracer:
     constructor arg (e.g. for tests); `get_gateway()` wires `LoggingTracer`
     instead so the app's real gateway calls are actually observable."""
 
-    def on_call_start(self, model_chain: list[str]) -> None:
+    def on_call_start(self, model_chain: list[str], *, prompt_chars: int | None = None) -> None:
         return None
 
     def on_attempt(self, event: CallEvent) -> None:
@@ -82,8 +82,12 @@ class LoggingTracer:
     the host app configured (console/file, request-id filter, level) without
     `ai_gateway` depending on `ai_tutor`'s app wiring at all."""
 
-    def on_call_start(self, model_chain: list[str]) -> None:
-        _tracing_logger.info(json.dumps({"event": "call_start", "model_chain": model_chain}))
+    def on_call_start(self, model_chain: list[str], *, prompt_chars: int | None = None) -> None:
+        _tracing_logger.info(
+            json.dumps(
+                {"event": "call_start", "model_chain": model_chain, "prompt_chars": prompt_chars}
+            )
+        )
 
     def on_attempt(self, event: CallEvent) -> None:
         error = redact_pii(event.error)[0] if event.error else None

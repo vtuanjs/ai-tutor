@@ -18,6 +18,7 @@ from langchain_core.messages import HumanMessage, SystemMessage
 from pydantic import BaseModel
 
 from ai_gateway import AIGateway, get_gateway
+from ai_gateway.thinking import DEFAULT_THINKING_BUDGET_TOKENS
 
 InputT = TypeVar("InputT", bound=BaseModel)
 OutputT = TypeVar("OutputT", bound=BaseModel)
@@ -29,6 +30,11 @@ class ModuleConfig(BaseModel):
     model_chain: list[str] | None = None  # None -> gateway default chain
     temperature: float = 0.0
     system_prompt: str
+    max_tokens: int | None = None  # None -> provider default output cap
+    # Extended/deliberate reasoning (see ai_gateway.thinking) — a no-op on
+    # models with no known thinking mode, so this is safe to enable broadly.
+    thinking: bool = False
+    thinking_budget_tokens: int = DEFAULT_THINKING_BUDGET_TOKENS
 
 
 class BaseModule(ABC, Generic[InputT, OutputT]):
@@ -54,5 +60,8 @@ class BaseModule(ABC, Generic[InputT, OutputT]):
             model_chain=self.config.model_chain,
             temperature=self.config.temperature,
             schema=self.output_schema,
+            max_tokens=self.config.max_tokens,
+            thinking=self.config.thinking,
+            thinking_budget_tokens=self.config.thinking_budget_tokens,
         )
         return result  # type: ignore[return-value] — gateway parsed into output_schema

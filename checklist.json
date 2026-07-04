@@ -95,11 +95,12 @@
         },
         {
           "topic": "chain-of-thought (CoT)",
-          "status": "partial",
-          "action": "implement_now",
-          "evidence": "AIGateway.chat(thinking=True, thinking_budget_tokens=...) implemented for Anthropic/Gemini.",
-          "gap": "Not wired into any task/tier — no routing policy decides when a call thinks.",
-          "reason": "Wire it for the 'solution' (heavy) task as config; measure with the eval runner."
+          "status": "have",
+          "action": "done",
+          "completed": "2026-07-04",
+          "evidence": "AIGateway.chat(thinking=True, thinking_budget_tokens=...) now threads through ModuleConfig.thinking/thinking_budget_tokens (BaseModule.run) to TutorContext.solution_thinking (default True) / solution_thinking_budget_tokens — the 'solution' task's routing decision the checklist called for. A no-op on models with no known thinking mode (e.g. the default Ollama fallback), so on-by-default is safe; chat/hint are deliberately left off (chat is latency/tool-driven, hints are quick nudges). Tests in test_tool_loop.py.",
+          "gap": "No eval-measured before/after comparison yet — `just eval`'s CI job (Ollama-only) can't observe the effect since qwen3:4b has no thinking mode; needs a run against a thinking-capable model (Anthropic/Gemini) to validate the quality delta the doc expects.",
+          "reason": "Measure once a cloud-provider secret is added to the CI eval job (see 'regression suites in CI')."
         },
         {
           "topic": "structured output (JSON mode / tool schema)",
@@ -119,9 +120,10 @@
           "topic": "prompt versioning & regression testing",
           "status": "partial",
           "action": "implement_now",
-          "evidence": "Prompts in git, code-reviewed; a real regression suite now exists (`just eval`, 2026-07-04).",
-          "gap": "Eval not yet wired as a gate on prompt changes; no prompt-version tag logged per request.",
-          "reason": "Unblocked: run `just eval` before/after any prompt edit; wire into CI next."
+          "completed": "2026-07-04",
+          "evidence": "Prompts in git, code-reviewed; regression suite (`just eval`) now runs in CI post-merge/nightly (.github/workflows/ci.yml), gated on per-criterion thresholds — a prompt-quality regression on main is caught automatically, not just when someone remembers to run `just eval` by hand.",
+          "gap": "No prompt-version tag logged per request (so a live regression can't be pinned to which prompt edit caused it); CI eval only exercises local Ollama, not the cloud models most users actually get.",
+          "reason": "Prompt-version tagging is a tracing-layer addition (stamp the resolved TutorContext prompt text's hash onto each CallEvent/Langfuse trace) — natural next increment once trace content itself is queryable."
         }
       ]
     },
@@ -264,11 +266,12 @@
         },
         {
           "topic": "regression suites in CI",
-          "status": "partial",
-          "action": "implement_now",
-          "evidence": "Runner is real: `just eval` exits non-zero on any failed case; summarize() provides per-criterion means for thresholds.",
-          "gap": "No CI pipeline runs it; no per-criterion threshold gates; eval needs a live model (Ollama) in CI.",
-          "reason": "Unblocked as of 2026-07-04 — wire `just eval` into CI with an Ollama service (or a cloud key) and gate on summarize() thresholds."
+          "status": "have",
+          "action": "done",
+          "completed": "2026-07-04",
+          "evidence": ".github/workflows/ci.yml: a `test` job (pytest/ruff check/ruff format --check, no keys/network) runs on every push+PR; a separate `eval` job (`just ollama-up` then `just eval`) runs post-merge to main, nightly (cron), and on manual dispatch. `ai_tutor/evals/runner.py`'s new `check_thresholds()` compares `summarize()`'s per-criterion means against `evals/__main__.py`'s `CRITERION_THRESHOLDS`; `main()` now exits non-zero on a threshold violation as well as a failed case. Tests in test_evals.py.",
+          "gap": "Eval job only ever runs against local Ollama (qwen3:4b) — no cloud-provider key configured as a CI secret, so it never exercises the cloud-first path in CI; thresholds are seeded conservatively from the current golden set, not yet validated against a longer run history.",
+          "reason": "Add a cloud-provider secret to the eval job once budget for CI-triggered API spend is decided; tighten thresholds as `just eval` accumulates a real history."
         },
         {
           "topic": "RAGAS (faithfulness, relevancy, context precision/recall)",
@@ -309,9 +312,10 @@
           "topic": "agentic metrics (task completion, tool-call accuracy, trajectory eval)",
           "status": "partial",
           "action": "implement_now",
-          "evidence": "Tool loop logs every round; golden set now scores tool usage per case ('tool_was_called' criterion, 4 chat cases, added 2026-07-04).",
-          "gap": "Criterion checks that A tool was called, not WHICH tool/args; no steps-per-task distribution metric.",
-          "reason": "Extend the criterion to expected-tool-name matching; add steps-per-task once tracing lands."
+          "completed": "2026-07-04",
+          "evidence": "Tool loop logs every round; golden set scores tool usage per case. New 'expected_tool_called' criterion (ai_tutor/evals/runner.py: EvalCase.expected_tool, _RunOutput.tools_called from ToolMessage.name) checks WHICH tool ran, not just that some tool did — the 4 chat cases in evals/__main__.py now assert their specific group tool (math/datetime/measurement/quant_tools_agent) alongside 'tool_was_called'; both gated in CRITERION_THRESHOLDS. Tests in test_evals.py.",
+          "gap": "Still no tool-*args* accuracy check (only the tool name), and no steps-per-task distribution metric.",
+          "reason": "Args-accuracy and steps-per-task are natural next increments once tracing captures full tool-call trajectories, not just names."
         }
       ]
     },
@@ -420,10 +424,12 @@
         },
         {
           "topic": "token budgeting",
-          "status": "missing",
+          "status": "partial",
           "action": "implement_now",
-          "gap": "No per-section budgets, no output caps (max_tokens) per task, no prompt-size logging.",
-          "reason": "Depends on token counting (section 1); then per-task max_tokens in ModuleConfig/TutorContext is a small config change consistent with routing-is-config."
+          "completed": "2026-07-04",
+          "evidence": "Output caps: AIGateway.chat()/stream() take max_tokens (forwarded to client_factory.build_chat_model's max_tokens kwarg, a universal LangChain chat-model param, same pattern as temperature); ModuleConfig.max_tokens threads it from module config; TutorContext.chat_max_tokens/hint_max_tokens/solution_max_tokens/memory_max_tokens are the per-task override points (all default None = provider default, not yet tuned). Prompt-size logging: message_utils.prompt_chars(messages) computed once per chat()/stream() call and passed to GatewayTracer.on_call_start(model_chain, prompt_chars=...), logged by LoggingTracer. Tests in test_gateway.py, test_gateway_hooks.py, test_modules.py, test_tool_loop.py.",
+          "gap": "No per-section budget (system / history / tool results / output reserve) — only a flat output cap; caps are all None by default (not tuned per task); prompt_chars is characters, not tokens, since the earlier 'tokens & tokenization' item still only covers usage_metadata on already-completed chat() calls.",
+          "reason": "Next: pick and set actual max_tokens values per task once cost/quality tradeoffs are measured via `just eval`; per-section budgeting is a further iteration if history growth becomes a real problem beyond what condense_history already bounds."
         },
         {
           "topic": "cost per request math",
@@ -572,8 +578,8 @@
   "summary": {
     "counts": {
       "total_items": 74,
-      "by_status": { "have": 18, "partial": 19, "missing": 31, "knowledge": 6 },
-      "by_action": { "done": 21, "implement_now": 15, "delay": 33, "not_applicable": 5 }
+      "by_status": { "have": 20, "partial": 18, "missing": 30, "knowledge": 6 },
+      "by_action": { "done": 23, "implement_now": 13, "delay": 33, "not_applicable": 5 }
     },
     "strengths": [
       "Gateway resilience (circuit breaker, retry, fallback chains, keyless-skip) and config-driven model routing are genuinely done and tested",
@@ -585,7 +591,11 @@
       "Short-term memory: condense_history now folds turns beyond the last 10 into a LIGHT-tier rolling summary (TaskType.MEMORY), checkpointed on TutorState.chat_summary (2026-07-04)",
       "Tracing persistence: LoggingTracer is now get_gateway()'s default, writing every CallEvent (tokens/cost/TTFT/outcome) as PII-redacted structured logs (ai_gateway/tracing.py, pkg.utils.redact_pii shared with ai_gateway.guardrails.PIIRedactor; tests in test_gateway_hooks.py) (2026-07-04)",
       "Guardrails relocated from ai_tutor.guardrails to ai_gateway.guardrails: PII redaction and prompt-injection filtering are generic text-in/text-out AI policy enforcement with no tutor domain knowledge, so they belong with the other AI-technology layers (gateway, tracing) rather than the tutoring-specific package (2026-07-04)",
-      "Prompt caching: AIGateway marks the static system-prompt prefix cache_control-eligible on Anthropic calls in chat() and stream() (ai_gateway/gateway.py _apply_prompt_caching; tests in test_gateway.py) (2026-07-04)"
+      "Prompt caching: AIGateway marks the static system-prompt prefix cache_control-eligible on Anthropic calls in chat() and stream() (ai_gateway/gateway.py _apply_prompt_caching; tests in test_gateway.py) (2026-07-04)",
+      "Token budgeting (output-cap half): AIGateway.chat()/stream() max_tokens threads through client_factory.build_chat_model to ModuleConfig.max_tokens to TutorContext.<task>_max_tokens (chat/hint/solution/memory), plus per-call prompt_chars logged via GatewayTracer.on_call_start (2026-07-04)",
+      "CI: .github/workflows/ci.yml runs the stubbed test/lint/format gate on every push+PR, plus a separate post-merge/nightly/manual eval job gated on evals/runner.py's new check_thresholds() against per-criterion CRITERION_THRESHOLDS (2026-07-04)",
+      "CoT wired for the solution task: TutorContext.solution_thinking (default True) threads AIGateway's thinking mode through ModuleConfig, a safe no-op on models without one (2026-07-04)",
+      "Agentic metrics sharpened: golden-set 'expected_tool_called' criterion checks WHICH tool ran, not just that some tool did (2026-07-04)"
     ],
     "biggest_gap": "The real chat endpoint doesn't call AIGateway.stream() yet (it generates the full reply, then chunks it for SSE), so production TTFT is still unmeasured even though the gateway primitive and its tracing both exist. Beyond that, structured logs are the only trace backend — no metrics store/dashboard aggregates across log lines yet.",
     "recommended_order": [
@@ -594,8 +604,11 @@
       "3. DONE 2026-07-04 — memory: rolling-summary condense_history (ai_tutor/agents/ai_tutor/memory.py, ai_tutor/modules/summary.py, TaskType.MEMORY; tests in test_memory.py)",
       "4. DONE 2026-07-04 — tracing exporter with PII-redacted persistence: LoggingTracer wired as get_gateway()'s default (ai_gateway/tracing.py, pkg.utils.redact_pii; tests in test_gateway_hooks.py). Langfuse exporter remains a later upgrade for queryable/dashboarded traces.",
       "5. DONE 2026-07-04 — prompt caching: static-prefix ordering audited (already system-prompt-first everywhere), cache_control ephemeral applied at the gateway for Anthropic (ai_gateway/gateway.py _apply_prompt_caching; tests in test_gateway.py)",
-      "6. Token budgeting: per-task max_tokens + prompt-size logging",
-      "7. Wire `just eval` into CI with per-criterion thresholds from summarize() (newly unblocked)",
+      "6. DONE 2026-07-04 — token budgeting: per-task max_tokens (gateway.py, client_factory.py, ModuleConfig, TutorContext) + prompt-size logging (message_utils.prompt_chars, GatewayTracer.on_call_start); tests in test_gateway.py, test_gateway_hooks.py, test_modules.py, test_tool_loop.py. Remaining: actual per-task max_tokens values are untuned (all None today), and this is a flat output cap, not the per-section (system/history/tools/output) budget ai.md describes.",
+      "7. DONE 2026-07-04 — CI: .github/workflows/ci.yml (test job on every push/PR; eval job with Ollama on push-to-main/nightly/dispatch, gated on evals/runner.py's check_thresholds() against CRITERION_THRESHOLDS); tests in test_evals.py. Remaining: no cloud-provider secret configured for the eval job (Ollama-only in CI), thresholds are a first-pass estimate pending a longer run history.",
+      "8. DONE 2026-07-04 — agentic metrics: golden-set 'expected_tool_called' criterion (EvalCase.expected_tool vs _RunOutput.tools_called) catches the model reaching for the wrong domain tool even when it still answers correctly; tests in test_evals.py.",
+      "9. DONE 2026-07-04 — chain-of-thought wired for the solution task: TutorContext.solution_thinking (default True) → ModuleConfig.thinking/thinking_budget_tokens → AIGateway.chat(thinking=...); tests in test_tool_loop.py. Needs a cloud-model eval run to measure the actual quality delta (Ollama's qwen3:4b has no thinking mode to exercise).",
+      "Next candidates: few-shot prompting (add worked examples to hint/solution prompts, measure via `just eval`); wiring AIGateway.stream() into the real /tutor/chat/stream endpoint for true production TTFT (the current biggest_gap — larger, riskier change touching the live SSE + tool-loop path); cost-per-request rollup once a metrics store exists.",
       "Defer as a block: all of RAG (section 3) until a course-material corpus is a product decision; all traffic-dependent ops (A/B, drift, canary, feedback, incident playbook) until real users; all fine-tuning (section 9) until volume + eval infrastructure exist"
     ]
   }

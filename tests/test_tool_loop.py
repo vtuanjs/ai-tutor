@@ -59,6 +59,36 @@ async def test_no_tools_granted_answers_directly():
     assert "tools" not in gateway.calls[0]
 
 
+async def test_chat_max_tokens_from_context_reaches_gateway_call():
+    gateway = ScriptedGateway([AIMessage(content="plain reply")])
+    state = TutorState(
+        routing_command=RoutingCommand.CHAT,
+        messages=[HumanMessage(content="hi")],
+    )
+    context = TutorContext(chat_tool_names=[], chat_max_tokens=256)
+    await TutorFlow(state, context, gateway=gateway).chat_reply()
+    assert gateway.calls[0]["max_tokens"] == 256
+
+
+async def test_generate_solution_enables_thinking_by_default():
+    from ai_tutor.modules.solution import SolutionOutput
+
+    gateway = ScriptedGateway([SolutionOutput(overview="o", steps=["s1"], final_answer="42")])
+    state = TutorState(routing_command=RoutingCommand.SOLUTION, question="2+2")
+    await TutorFlow(state, TutorContext(), gateway=gateway).generate_solution()
+    assert gateway.calls[0]["thinking"] is True
+
+
+async def test_generate_solution_thinking_can_be_disabled_via_context():
+    from ai_tutor.modules.solution import SolutionOutput
+
+    gateway = ScriptedGateway([SolutionOutput(overview="o", steps=["s1"], final_answer="42")])
+    state = TutorState(routing_command=RoutingCommand.SOLUTION, question="2+2")
+    context = TutorContext(solution_thinking=False)
+    await TutorFlow(state, context, gateway=gateway).generate_solution()
+    assert gateway.calls[0]["thinking"] is False
+
+
 async def test_unknown_tool_returns_error_observation():
     gateway = ScriptedGateway([tool_call_message(name="launch_rocket"), AIMessage(content="done")])
     replies = await make_flow(gateway).chat_reply()

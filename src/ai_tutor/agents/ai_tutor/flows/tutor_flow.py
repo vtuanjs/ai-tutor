@@ -52,6 +52,7 @@ class TutorFlow:
                 model_chain=self.context.hint_model_chain,
                 temperature=self.context.hint_temperature,
                 system_prompt=self.context.hint_system_prompt,
+                max_tokens=self.context.hint_max_tokens,
             ),
             gateway=self.gateway,
         )
@@ -69,6 +70,9 @@ class TutorFlow:
                 model_chain=self.context.solution_model_chain,
                 temperature=self.context.solution_temperature,
                 system_prompt=self.context.solution_system_prompt,
+                max_tokens=self.context.solution_max_tokens,
+                thinking=self.context.solution_thinking,
+                thinking_budget_tokens=self.context.solution_thinking_budget_tokens,
             ),
             gateway=self.gateway,
         )
@@ -111,6 +115,7 @@ class TutorFlow:
             model_chain=self.context.memory_model_chain,
             temperature=self.context.memory_temperature,
             system_prompt=self.context.memory_system_prompt,
+            max_tokens=self.context.memory_max_tokens,
         )
         self.state.chat_summary = summary
 
@@ -144,6 +149,7 @@ class TutorFlow:
                     model_chain=self.context.chat_model_chain,
                     temperature=self.context.chat_temperature,
                     tools=tools,
+                    max_tokens=self.context.chat_max_tokens,
                 )
             except GatewayError:
                 # No tool-capable model available (e.g. keyless local dev on
@@ -189,6 +195,7 @@ class TutorFlow:
                 messages,
                 model_chain=self.context.chat_model_chain,
                 temperature=self.context.chat_temperature,
+                max_tokens=self.context.chat_max_tokens,
             )
         except GatewayError:
             logger.warning("Final post-tool-loop gateway call failed; no model available")

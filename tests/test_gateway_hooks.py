@@ -34,8 +34,9 @@ class RecordingTracer:
         self.events = []
         self.attempt_events = []
 
-    def on_call_start(self, model_chain):
+    def on_call_start(self, model_chain, *, prompt_chars=None):
         self.events.append(("start", list(model_chain)))
+        self.start_prompt_chars = prompt_chars
 
     def on_attempt(self, event):
         self.events.append((event.outcome, event.model_id))
@@ -109,6 +110,16 @@ async def test_chat_without_usage_metadata_leaves_tokens_and_cost_none():
     assert event.input_tokens is None
     assert event.output_tokens is None
     assert event.cost_usd is None
+
+
+async def test_chat_records_prompt_chars_on_call_start():
+    tracer = RecordingTracer()
+    gateway = make_gateway({"openai:gpt-4o-mini": FakeClient(reply="hi")})
+    gateway._tracer = tracer
+
+    await gateway.chat("hello there", model_chain=["openai:gpt-4o-mini"])
+
+    assert tracer.start_prompt_chars == len("hello there")
 
 
 async def test_stream_records_ttft_and_latency():
@@ -185,6 +196,7 @@ async def test_logging_tracer_emits_structured_events(caplog):
         if record.name == "ai_gateway.tracing"
     ]
     assert [e["event"] for e in events] == ["call_start", "attempt", "call_end"]
+    assert events[0]["prompt_chars"] == len("hi")
     attempt = events[1]
     assert attempt["model_id"] == "openai:gpt-4o-mini"
     assert attempt["outcome"] == "success"

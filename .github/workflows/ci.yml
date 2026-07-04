@@ -1,0 +1,40 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "0 6 * * *"
+  workflow_dispatch: {}
+
+jobs:
+  # Fast gate: stubbed test suite + lint/format. No API keys, no network —
+  # runs on every push and PR (see .claude/rules/style-and-tests.md).
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v3
+      - run: uv sync
+      - run: uv run pytest -q
+      - run: uv run ruff check .
+      - run: uv run ruff format --check .
+
+  # Golden-set regression gate against the live stack. Only local Ollama is
+  # available in CI (no provider keys configured as secrets), which is the
+  # project's own free-tier fallback (see CLAUDE.md), so this exercises the
+  # same "empty .env" path any contributor gets locally. Kept off the PR
+  # critical path — a real model call is slower and noisier than the
+  # deterministic test suite above — and instead runs post-merge and
+  # nightly so a regression is caught within a day, not blocking every PR.
+  eval:
+    runs-on: ubuntu-latest
+    if: github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v3
+      - uses: jdx/mise-action@v2
+      - run: uv sync
+      - run: just ollama-up
+      - run: just eval

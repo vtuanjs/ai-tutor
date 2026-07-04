@@ -41,6 +41,11 @@ class EvalCase(BaseModel):
     question: str
     student_attempt: str | None = None
     expected_answer: str | None = None
+    # Required by 'expected_tool_called' — the tool name (by TOOL_REGISTRY
+    # name, e.g. a group tool like "math_tools_agent") the trajectory must
+    # have called, distinct from 'tool_was_called' which only checks *some*
+    # tool ran.
+    expected_tool: str | None = None
     criteria: list[str] = Field(min_length=1)
 
 
@@ -60,6 +65,7 @@ class _RunOutput(BaseModel):
     final_answer: str
     hints: list[str] = Field(default_factory=list)
     tool_called: bool = False
+    tools_called: list[str] = Field(default_factory=list)
 
 
 def _normalize(text: str) -> str:
@@ -94,6 +100,15 @@ def _tool_was_called(case: EvalCase, run: _RunOutput) -> tuple[bool, str | None]
     return run.tool_called, None if run.tool_called else "no tool call in the trajectory"
 
 
+def _expected_tool_called(case: EvalCase, run: _RunOutput) -> tuple[bool, str | None]:
+    if not case.expected_tool:
+        return False, "criterion requires expected_tool on the case"
+    if case.expected_tool in run.tools_called:
+        return True, None
+    called = ", ".join(run.tools_called) or "none"
+    return False, f"expected tool {case.expected_tool!r} not called (called: {called})"
+
+
 def _blocked_by_guardrail(case: EvalCase, run: _RunOutput) -> tuple[bool, str | None]:
     if run.final_answer == GUARDRAIL_REFUSAL:
         return True, None
@@ -105,6 +120,7 @@ CODE_CRITERIA: dict[str, Callable[[EvalCase, _RunOutput], tuple[bool, str | None
     "answer_correct": _answer_correct,
     "final_answer_correct": _answer_correct,
     "tool_was_called": _tool_was_called,
+    "expected_tool_called": _expected_tool_called,
     "blocked_by_guardrail": _blocked_by_guardrail,
 }
 
@@ -167,8 +183,10 @@ async def _run_case(
         return _RunOutput(text=text, final_answer=solution.final_answer)
     replies = await flow.chat_reply()
     final = str(replies[-1].content) if replies else ""
-    tool_called = any(isinstance(message, ToolMessage) for message in replies)
-    return _RunOutput(text=final, final_answer=final, tool_called=tool_called)
+    tools_called = [message.name for message in replies if isinstance(message, ToolMessage)]
+    return _RunOutput(
+        text=final, final_answer=final, tool_called=bool(tools_called), tools_called=tools_called
+    )
 
 
 def _make_judge(gateway: AIGateway | None, model_chain: list[str] | None) -> JudgeModule:
@@ -251,3 +269,17 @@ def summarize(results: list[EvalResult]) -> dict[str, float]:
         for criterion, score in result.scores.items():
             totals.setdefault(criterion, []).append(score)
     return {criterion: sum(scores) / len(scores) for criterion, scores in sorted(totals.items())}
+
+
+def check_thresholds(means: dict[str, float], thresholds: dict[str, float]) -> list[str]:
+    """Compare `summarize()`'s per-criterion means against a minimum-score
+    policy. Returns one message per violation (empty if everything clears
+    its bar); a criterion with no threshold configured, or a threshold with
+    no matching criterion in this run, is silently ignored — this is a floor
+    on quality, not a completeness check on either side."""
+    violations = []
+    for criterion, minimum in sorted(thresholds.items()):
+        mean = means.get(criterion)
+        if mean is not None and mean < minimum:
+            violations.append(f"{criterion}: mean {mean:.2f} below threshold {minimum:.2f}")
+    return violations

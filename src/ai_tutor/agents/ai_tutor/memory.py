@@ -38,6 +38,7 @@ async def condense_history(
     model_chain: list[str] | None = None,
     temperature: float = 0.0,
     system_prompt: str = DEFAULT_SUMMARY_PROMPT,
+    max_tokens: int | None = None,
 ) -> tuple[str | None, list[BaseMessage]]:
     """Return (rolling summary, recent messages to keep verbatim).
 
@@ -51,7 +52,12 @@ async def condense_history(
 
     to_condense, recent = messages[:-keep_recent_turns], messages[-keep_recent_turns:]
     module = SummaryModule(
-        ModuleConfig(model_chain=model_chain, temperature=temperature, system_prompt=system_prompt),
+        ModuleConfig(
+            model_chain=model_chain,
+            temperature=temperature,
+            system_prompt=system_prompt,
+            max_tokens=max_tokens,
+        ),
         gateway=gateway,
     )
     result = await module.run(

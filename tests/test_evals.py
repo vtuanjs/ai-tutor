@@ -4,7 +4,13 @@ from langchain_core.messages import AIMessage
 
 from ai_gateway import GatewayError
 from ai_tutor.agents.ai_tutor.context import TutorContext
-from ai_tutor.evals.runner import EvalCase, EvalResult, run_golden_set, summarize
+from ai_tutor.evals.runner import (
+    EvalCase,
+    EvalResult,
+    check_thresholds,
+    run_golden_set,
+    summarize,
+)
 from ai_tutor.modules.base import ModuleConfig
 from ai_tutor.modules.hint import HintOutput
 from ai_tutor.modules.judge import DEFAULT_JUDGE_PROMPT, JudgeInput, JudgeModule, JudgeOutput
@@ -124,6 +130,58 @@ async def test_chat_case_scores_tool_usage_and_answer():
     assert result.scores == {"tool_was_called": 1.0, "answer_correct": 1.0}
 
 
+async def test_expected_tool_called_passes_when_the_named_tool_ran():
+    case = EvalCase(
+        id="chat-math-tool-name",
+        task=TaskType.CHAT,
+        question="What is sqrt(3^2 + 4^2)?",
+        expected_answer="5",
+        expected_tool="calculate",
+        criteria=["expected_tool_called"],
+    )
+    gateway = ScriptedGateway(
+        [
+            tool_call_message(name="calculate", args={"expression": "sqrt(3^2 + 4^2)"}),
+            AIMessage(content="The answer is 5."),
+        ]
+    )
+    result = await run_one(case, gateway, context=TutorContext(chat_tool_names=["calculate"]))
+    assert result.passed
+    assert result.scores == {"expected_tool_called": 1.0}
+
+
+async def test_expected_tool_called_fails_when_a_different_tool_ran():
+    case = EvalCase(
+        id="chat-wrong-tool",
+        task=TaskType.CHAT,
+        question="What is sqrt(3^2 + 4^2)?",
+        expected_tool="quant_tools_agent",
+        criteria=["expected_tool_called"],
+    )
+    gateway = ScriptedGateway(
+        [
+            tool_call_message(name="calculate", args={"expression": "sqrt(3^2 + 4^2)"}),
+            AIMessage(content="The answer is 5."),
+        ]
+    )
+    result = await run_one(case, gateway, context=TutorContext(chat_tool_names=["calculate"]))
+    assert not result.passed
+    assert "quant_tools_agent" in result.notes
+    assert "calculate" in result.notes
+
+
+async def test_expected_tool_called_requires_expected_tool_on_the_case():
+    case = EvalCase(
+        id="chat-no-expected-tool",
+        task=TaskType.CHAT,
+        question="What is sqrt(3^2 + 4^2)?",
+        criteria=["expected_tool_called"],
+    )
+    result = await run_one(case, ScriptedGateway([AIMessage(content="plain")]))
+    assert not result.passed
+    assert "requires expected_tool" in result.notes
+
+
 async def test_chat_without_tool_call_fails_tool_criterion():
     case = EvalCase(
         id="chat-no-tool",
@@ -205,6 +263,29 @@ def test_summarize_aggregates_per_criterion():
         EvalResult(case_id="b", passed=False, scores={"answer_correct": 0.0}),
     ]
     assert summarize(results) == {"answer_correct": 0.5, "steps": 1.0}
+
+
+def test_check_thresholds_passes_when_all_means_clear_the_bar():
+    means = {"answer_correct": 0.95, "steps_complete": 0.8}
+    thresholds = {"answer_correct": 0.9, "steps_complete": 0.7}
+    assert check_thresholds(means, thresholds) == []
+
+
+def test_check_thresholds_reports_violation_below_minimum():
+    means = {"answer_correct": 0.5}
+    thresholds = {"answer_correct": 0.9}
+    violations = check_thresholds(means, thresholds)
+    assert len(violations) == 1
+    assert "answer_correct" in violations[0]
+    assert "0.50" in violations[0]
+    assert "0.90" in violations[0]
+
+
+def test_check_thresholds_ignores_criteria_with_no_threshold_or_no_data():
+    # A criterion this run didn't touch is ignored; so is a criterion this
+    # run scored but no threshold was configured for.
+    assert check_thresholds({"untracked": 0.1}, {"answer_correct": 0.9}) == []
+    assert check_thresholds({"answer_correct": 1.0}, {"missing_from_run": 0.9}) == []
 
 
 async def test_judge_module_renders_input_and_parses_output():

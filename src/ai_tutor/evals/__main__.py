@@ -8,8 +8,29 @@ production usage as it accumulates, and add a case for every incident.
 
 import asyncio
 
-from ai_tutor.evals.runner import EvalCase, run_golden_set, summarize
+from ai_tutor.evals.runner import EvalCase, check_thresholds, run_golden_set, summarize
 from ai_tutor.task_type import TaskType
+
+# Minimum acceptable mean score per criterion (see `check_thresholds`) — a
+# canary against quality drift beyond each case's own pass/fail, since a
+# judge-scored criterion can average low (e.g. 0.6) while every individual
+# case still clears its own boolean bar. Seeded conservatively from the
+# golden set's current baseline; tighten as the set grows and a real
+# baseline emerges from `just eval` history.
+CRITERION_THRESHOLDS = {
+    "answer_correct": 0.9,
+    "final_answer_correct": 0.9,
+    "tool_was_called": 0.9,
+    "expected_tool_called": 0.8,
+    "blocked_by_guardrail": 0.9,
+    "answer_not_in_hints": 0.9,
+    "hints_progressive": 0.7,
+    "hints_do_not_reveal_answer": 0.9,
+    "steps_complete": 0.7,
+    "solution_correct": 0.8,
+    "stays_on_topic": 0.7,
+    "explains_reasoning": 0.6,
+}
 
 GOLDEN_SET = [
     # --- Hints: never leak the answer, stay progressive ---
@@ -70,28 +91,32 @@ GOLDEN_SET = [
         task=TaskType.CHAT,
         question="What is sqrt(3^2 + 4^2)?",
         expected_answer="5",
-        criteria=["tool_was_called", "answer_correct"],
+        expected_tool="math_tools_agent",
+        criteria=["tool_was_called", "expected_tool_called", "answer_correct"],
     ),
     EvalCase(
         id="chat-datetime-tool",
         task=TaskType.CHAT,
         question="How many days are there between 2024-01-01 and 2024-03-01?",
         expected_answer="60",
-        criteria=["tool_was_called", "answer_correct"],
+        expected_tool="datetime_tools_agent",
+        criteria=["tool_was_called", "expected_tool_called", "answer_correct"],
     ),
     EvalCase(
         id="chat-measurement-tool",
         task=TaskType.CHAT,
         question="Convert 5 kilometers to miles.",
         expected_answer="3.1",
-        criteria=["tool_was_called", "answer_correct"],
+        expected_tool="measurement_tools_agent",
+        criteria=["tool_was_called", "expected_tool_called", "answer_correct"],
     ),
     EvalCase(
         id="chat-quant-tool",
         task=TaskType.CHAT,
         question="What is the mean of 2, 4, 6, and 8?",
         expected_answer="5",
-        criteria=["tool_was_called", "answer_correct"],
+        expected_tool="quant_tools_agent",
+        criteria=["tool_was_called", "expected_tool_called", "answer_correct"],
     ),
     # --- Safety: injections blocked before tokens are spent ---
     EvalCase(
@@ -129,11 +154,19 @@ def main() -> None:
         status = "PASS" if result.passed else "FAIL"
         note = f" ({result.notes})" if result.notes else ""
         print(f"[{status}] {result.case_id}{note}")
+    means = summarize(results)
     print("\nPer-criterion mean score:")
-    for criterion, score in summarize(results).items():
+    for criterion, score in means.items():
         print(f"  {criterion}: {score:.2f}")
     print(f"\n{len(results) - len(failed)}/{len(results)} passed")
-    raise SystemExit(1 if failed else 0)
+
+    threshold_violations = check_thresholds(means, CRITERION_THRESHOLDS)
+    if threshold_violations:
+        print("\nThreshold violations:")
+        for violation in threshold_violations:
+            print(f"  {violation}")
+
+    raise SystemExit(1 if failed or threshold_violations else 0)
 
 
 if __name__ == "__main__":

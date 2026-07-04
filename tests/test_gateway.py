@@ -2,9 +2,9 @@ import pytest
 from langchain_core.messages import AIMessage, AIMessageChunk, HumanMessage, SystemMessage
 
 from ai_gateway import AIGateway, AllProvidersFailedError, GatewayError, image_content_block
-from ai_gateway.gateway import _thinking_kwargs
 from ai_gateway.providers import Provider
 from ai_gateway.settings import Settings
+from ai_gateway.thinking import thinking_kwargs
 
 _IMAGE_MESSAGE = [
     HumanMessage(
@@ -170,6 +170,27 @@ async def test_chat_with_plain_text_does_not_require_vision():
     assert result.content == "plain text is fine"
 
 
+def test_prompt_chars_counts_string_prompt():
+    from ai_gateway.message_utils import prompt_chars
+
+    assert prompt_chars("hello world") == len("hello world")
+
+
+def test_prompt_chars_sums_text_across_messages_and_multimodal_blocks():
+    from ai_gateway.message_utils import prompt_chars
+
+    messages = [
+        SystemMessage(content="system prompt"),
+        HumanMessage(
+            content=[
+                {"type": "text", "text": "what is this?"},
+                {"type": "image_url", "image_url": {"url": "data:image/png;base64,Zm9v"}},
+            ]
+        ),
+    ]
+    assert prompt_chars(messages) == len("system prompt") + len("what is this?")
+
+
 def test_image_content_block_encodes_bytes_as_a_data_uri():
     block = image_content_block(b"fake png bytes", "image/png")
     assert block == {
@@ -179,18 +200,18 @@ def test_image_content_block_encodes_bytes_as_a_data_uri():
 
 
 def test_thinking_kwargs_anthropic_forces_temperature_one():
-    kwargs = _thinking_kwargs(Provider.ANTHROPIC, 1024)
+    kwargs = thinking_kwargs(Provider.ANTHROPIC, 1024)
     assert kwargs == {"thinking": {"type": "enabled", "budget_tokens": 1024}, "temperature": 1}
 
 
 def test_thinking_kwargs_google_genai_sets_budget():
-    assert _thinking_kwargs(Provider.GOOGLE_GENAI, 512) == {"thinking_budget": 512}
+    assert thinking_kwargs(Provider.GOOGLE_GENAI, 512) == {"thinking_budget": 512}
 
 
 def test_thinking_kwargs_no_known_mode_is_noop():
-    assert _thinking_kwargs(Provider.OPENAI, 512) == {}
-    assert _thinking_kwargs(Provider.OLLAMA, 512) == {}
-    assert _thinking_kwargs(None, 512) == {}
+    assert thinking_kwargs(Provider.OPENAI, 512) == {}
+    assert thinking_kwargs(Provider.OLLAMA, 512) == {}
+    assert thinking_kwargs(None, 512) == {}
 
 
 async def test_chat_forwards_thinking_to_client():
@@ -210,7 +231,54 @@ async def test_chat_forwards_thinking_to_client():
         thinking_budget_tokens=777,
     )
     assert result.content == "deliberate answer"
-    assert seen_kwargs == {"thinking": True, "thinking_budget_tokens": 777}
+    assert seen_kwargs == {"thinking": True, "thinking_budget_tokens": 777, "max_tokens": None}
+
+
+async def test_chat_forwards_max_tokens_to_client():
+    clients = {"openai:gpt-4o-mini": FakeClient(reply="capped")}
+    gateway = make_gateway(clients)
+    seen_kwargs = {}
+
+    def fake_client(model_id, temperature, **kwargs):
+        seen_kwargs.update(kwargs)
+        return clients[model_id]
+
+    gateway._client = fake_client  # type: ignore[method-assign]
+    result = await gateway.chat("hi", model_chain=["openai:gpt-4o-mini"], max_tokens=256)
+    assert result.content == "capped"
+    assert seen_kwargs["max_tokens"] == 256
+
+
+async def test_build_chat_model_sets_max_tokens_kwarg(monkeypatch):
+    from ai_gateway.client_factory import build_chat_model
+    from ai_gateway.settings import Settings
+
+    seen_kwargs = {}
+
+    def fake_init_chat_model(model, **kwargs):
+        seen_kwargs.update(kwargs)
+        return "client"
+
+    monkeypatch.setattr("ai_gateway.client_factory.init_chat_model", fake_init_chat_model)
+    settings = Settings(_env_file=None, openai_api_key="sk-test")
+    build_chat_model(settings, "openai:gpt-4o-mini", 0.0, max_tokens=128)
+    assert seen_kwargs["max_tokens"] == 128
+
+
+async def test_build_chat_model_omits_max_tokens_when_none(monkeypatch):
+    from ai_gateway.client_factory import build_chat_model
+    from ai_gateway.settings import Settings
+
+    seen_kwargs = {}
+
+    def fake_init_chat_model(model, **kwargs):
+        seen_kwargs.update(kwargs)
+        return "client"
+
+    monkeypatch.setattr("ai_gateway.client_factory.init_chat_model", fake_init_chat_model)
+    settings = Settings(_env_file=None, openai_api_key="sk-test")
+    build_chat_model(settings, "openai:gpt-4o-mini", 0.0)
+    assert "max_tokens" not in seen_kwargs
 
 
 async def test_thinking_call_is_not_cached():

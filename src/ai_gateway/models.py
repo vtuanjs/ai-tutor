@@ -29,7 +29,7 @@ class Model(str, Enum):
 
 # Models known not to support tool/function calling reliably (e.g. tiny local
 # models). Everything else is assumed tool-capable, including models not yet
-# in this enum — see AIGateway._supports_tools.
+# in this enum — see model_selection.supports_tools.
 TOOL_INCAPABLE_MODELS: frozenset[Model] = frozenset()
 
 # Models known to accept image content in a chat message — an allowlist,
@@ -38,7 +38,7 @@ TOOL_INCAPABLE_MODELS: frozenset[Model] = frozenset()
 # exception among today's configured models (Ollama's qwen3:4b and Alibaba's
 # qwen-turbo/plus/max are text-only chat models — only their separate
 # unlisted "-vl-" variants see images), so "assume incapable, list
-# exceptions" is the safe default — see AIGateway._supports_vision.
+# exceptions" is the safe default — see model_selection.supports_vision.
 VISION_CAPABLE_MODELS: frozenset[Model] = frozenset(
     {
         Model.GPT_4O_MINI,
