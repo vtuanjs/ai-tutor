@@ -21,6 +21,16 @@ if config.config_file_name is not None:
 
 target_metadata = SQLModel.metadata
 
+
+def include_object(object, name, type_, reflected, compare_to):
+    # goose_seed_revisions is goose's own tracking table for db/seed/*.sql
+    # (see `just seed`) — not part of the app's schema, so autogenerate
+    # must never propose dropping/altering it.
+    if type_ == "table" and name == "goose_seed_revisions":
+        return False
+    return True
+
+
 # Overrides alembic.ini's placeholder URL with the app's own settings (same
 # env/.env file the FastAPI app reads), so there's one source of truth for
 # the database location instead of keeping it in sync in two places.
@@ -57,7 +67,9 @@ def run_migrations_offline() -> None:
 
 
 def do_run_migrations(connection: Connection) -> None:
-    context.configure(connection=connection, target_metadata=target_metadata)
+    context.configure(
+        connection=connection, target_metadata=target_metadata, include_object=include_object
+    )
 
     with context.begin_transaction():
         context.run_migrations()

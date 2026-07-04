@@ -69,9 +69,11 @@ just ollama-down         # stop the local model server
 ```bash
 just up          # postgres only (just down to stop)
 just db-migrate  # apply Alembic migrations (user accounts, chat thread ownership)
+just seed        # apply seed data (db/seed/*.sql) via goose, e.g. a local demo user
 ```
 
 - **postgres** (`:5433`) — LangGraph checkpointer / app storage for self-hosted deployments (`langgraph dev` uses in-memory checkpointing and doesn't need it), and now also user accounts for auth. Run `just db-migrate` once after `just up` before the first register/login call.
+- Seed data lives in `db/seed/*.sql` and is applied with [goose](https://github.com/pressly/goose) (`mise`-managed), tracked in its own `goose_seed_revisions` table — separate from Alembic's schema migrations. `just db-makeseed name` scaffolds a new sequential seed file; `just seed-down` rolls back the most recent one.
 
 ## Run
 

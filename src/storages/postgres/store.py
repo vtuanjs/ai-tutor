@@ -23,8 +23,8 @@ class PostgresUserStore:
         result = await self._session.exec(select(User).where(User.email == email))
         return result.first()
 
-    async def create(self, *, email: str, hashed_password: str) -> User:
-        user = User(email=email, hashed_password=hashed_password)
+    async def create(self, *, email: str, password: str) -> User:
+        user = User(email=email, password=password)
         self._session.add(user)
         await self._session.commit()
         await self._session.refresh(user)

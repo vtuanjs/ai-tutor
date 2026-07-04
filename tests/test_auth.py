@@ -10,7 +10,7 @@ async def test_register_returns_public_user(client):
     body = response.json()
     assert body["email"] == "new@example.com"
     assert "id" in body
-    assert "hashed_password" not in body
+    assert "password" not in body
 
 
 async def test_register_duplicate_email_is_rejected(client):

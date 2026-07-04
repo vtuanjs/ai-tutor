@@ -3,6 +3,7 @@ python = "3.12"
 node = "22"
 ollama = "latest"
 just = "latest"
+"go:github.com/pressly/goose/v3/cmd/goose" = "latest"
 
 [env]
 _.python.venv = { path = ".venv", create = true }

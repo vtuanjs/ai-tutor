@@ -67,7 +67,7 @@ async def _issue_token_pair(
 async def register(body: RegisterRequest, user_store: UserStore = Depends(get_user_store)) -> User:
     if await user_store.get_by_email(body.email) is not None:
         raise HTTPException(status.HTTP_409_CONFLICT, detail="Email already registered")
-    return await user_store.create(email=body.email, hashed_password=hash_password(body.password))
+    return await user_store.create(email=body.email, password=hash_password(body.password))
 
 
 @router.post("/login", response_model=TokenResponse)
@@ -78,7 +78,7 @@ async def login(
     refresh_token_store: RefreshTokenStore = Depends(get_refresh_token_store),
 ) -> TokenResponse:
     user = await user_store.get_by_email(body.email)
-    if user is None or not verify_password(body.password, user.hashed_password):
+    if user is None or not verify_password(body.password, user.password):
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, detail="Invalid email or password")
     return await _issue_token_pair(response, user.id, refresh_token_store)
 

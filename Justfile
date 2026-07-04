@@ -25,6 +25,30 @@ db-migrate:
 db-makemigration message:
     uv run alembic revision --autogenerate -m "{{message}}"
 
+# Apply pending seed data (db/seed/*.sql) via goose, tracked in its own
+# goose_seed_revisions table — independent from Alembic's schema migrations,
+# same split as apps/*/sql/seed in the bazel monorepo.
+seed:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    url="${DATABASE_URL:-postgresql+asyncpg://ai_tutor:ai_tutor@localhost:5433/ai_tutor}"
+    dsn="postgres://${url#*://}"
+    [[ "$dsn" == *"?"* ]] || dsn="${dsn}?sslmode=disable"
+    GOOSE_TABLE=goose_seed_revisions goose -dir db/seed postgres "$dsn" up
+
+# Roll back the most recently applied seed file
+seed-down:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    url="${DATABASE_URL:-postgresql+asyncpg://ai_tutor:ai_tutor@localhost:5433/ai_tutor}"
+    dsn="postgres://${url#*://}"
+    [[ "$dsn" == *"?"* ]] || dsn="${dsn}?sslmode=disable"
+    GOOSE_TABLE=goose_seed_revisions goose -dir db/seed postgres "$dsn" down
+
+# Scaffold a new sequential seed file in db/seed/
+db-makeseed name:
+    goose -dir db/seed -s create {{name}} sql
+
 # Start the local ollama server in the background and pull the given model(s) (space-separated)
 ollama-up models="qwen3:4b":
     #!/usr/bin/env bash

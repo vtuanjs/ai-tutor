@@ -14,7 +14,10 @@ from passlib.context import CryptContext
 from auth.settings import get_auth_settings
 from pkg.utils import uuid7
 
-_pwd_context = CryptContext(schemes=["argon2"], deprecated="auto")
+# argon2 is the default for hash_password (first scheme wins); bcrypt is
+# accepted too since db/seed/*.sql hashes with pgcrypto's crypt(), which
+# can't produce argon2.
+_pwd_context = CryptContext(schemes=["argon2", "bcrypt"], deprecated="auto")
 
 _ACCESS_KIND = "access"
 _REFRESH_KIND = "refresh"
