@@ -10,15 +10,27 @@ report usage leave them `None` rather than guessing); `stream()` populates
 token / total call time), since only a streamed call has a meaningful gap
 between the two.
 
-Still planned: a real exporter backend. `NullTracer` (the default) drops
-every event; a Langfuse exporter (the project's tracing backend — see
+`LoggingTracer` is the first real backend: one JSON line per lifecycle event
+on a dedicated `ai_gateway.tracing` logger, so `get_gateway()` events are
+queryable in `logs/app.log` today (see ai_tutor.api.app's handler setup) with
+no import back into `ai_tutor` — the logger just inherits whatever
+handlers/formatters/context filters (request/thread/user id) the host app
+already attached to the root logger. `event.error` is redacted with
+`pkg.utils.redact_pii` (the same pattern set `ai_gateway.guardrails.PIIRedactor`
+uses) before it's logged, in case a provider ever echoes part of the input
+back in an error message — CallEvent otherwise carries no raw prompt/reply
+text. A Langfuse exporter (the project's richer tracing backend — see
 TutorFlow's @observe spans and the LangGraph callback handler in
-ai_tutor.api.app) is the natural next backend. PII policy: traces must store
-redacted text only (see ai_tutor.guardrails) once persistence exists.
+ai_tutor.api.app) is the natural next backend, for structured querying beyond
+grep/log-shipping.
 """
 
+import json
+import logging
 from dataclasses import dataclass
 from typing import Protocol
+
+from pkg.utils import redact_pii
 
 
 @dataclass(frozen=True)
@@ -47,7 +59,9 @@ class GatewayTracer(Protocol):
 
 
 class NullTracer:
-    """No-op tracer: the default until a real backend lands."""
+    """No-op tracer: drops every event. Still the default `AIGateway()`
+    constructor arg (e.g. for tests); `get_gateway()` wires `LoggingTracer`
+    instead so the app's real gateway calls are actually observable."""
 
     def on_call_start(self, model_chain: list[str]) -> None:
         return None
@@ -57,3 +71,39 @@ class NullTracer:
 
     def on_call_end(self, *, succeeded: bool, attempts: int) -> None:
         return None
+
+
+_tracing_logger = logging.getLogger("ai_gateway.tracing")
+
+
+class LoggingTracer:
+    """Structured-log exporter: one JSON line per lifecycle event, logged
+    through the standard `logging` module so it picks up whatever handlers
+    the host app configured (console/file, request-id filter, level) without
+    `ai_gateway` depending on `ai_tutor`'s app wiring at all."""
+
+    def on_call_start(self, model_chain: list[str]) -> None:
+        _tracing_logger.info(json.dumps({"event": "call_start", "model_chain": model_chain}))
+
+    def on_attempt(self, event: CallEvent) -> None:
+        error = redact_pii(event.error)[0] if event.error else None
+        payload = {
+            "event": "attempt",
+            "model_id": event.model_id,
+            "provider": event.provider,
+            "outcome": event.outcome,
+            "latency_ms": event.latency_ms,
+            "input_tokens": event.input_tokens,
+            "output_tokens": event.output_tokens,
+            "cost_usd": event.cost_usd,
+            "ttft_ms": event.ttft_ms,
+            "error": error,
+        }
+        level = logging.INFO if event.outcome == "success" else logging.WARNING
+        _tracing_logger.log(level, json.dumps(payload))
+
+    def on_call_end(self, *, succeeded: bool, attempts: int) -> None:
+        level = logging.INFO if succeeded else logging.WARNING
+        _tracing_logger.log(
+            level, json.dumps({"event": "call_end", "succeeded": succeeded, "attempts": attempts})
+        )

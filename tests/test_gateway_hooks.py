@@ -1,12 +1,16 @@
 """Tests for the gateway's cache and tracer hooks (stub layers, wired in)."""
 
+import json
+import logging
+
 import pytest
 from langchain_core.messages import AIMessage
 
 from ai_gateway.cache import NullCache, SemanticCache
+from ai_gateway.gateway import get_gateway
 from ai_gateway.models import Model
 from ai_gateway.providers import Provider
-from ai_gateway.tracing import NullTracer
+from ai_gateway.tracing import LoggingTracer, NullTracer
 
 from tests.test_gateway import FakeClient, make_gateway
 
@@ -157,3 +161,52 @@ async def test_default_stubs_are_behavior_neutral():
         gateway._tracer = NullTracer()
         result = await gateway.chat("hi", model_chain=["openai:gpt-4o-mini"])
         assert result.content == "ok"
+
+
+async def test_get_gateway_wires_logging_tracer():
+    get_gateway.cache_clear()
+    try:
+        assert isinstance(get_gateway()._tracer, LoggingTracer)
+    finally:
+        get_gateway.cache_clear()
+
+
+async def test_logging_tracer_emits_structured_events(caplog):
+    tracer = LoggingTracer()
+    gateway = make_gateway({"openai:gpt-4o-mini": FakeClient(reply="ok")})
+    gateway._tracer = tracer
+
+    with caplog.at_level(logging.INFO, logger="ai_gateway.tracing"):
+        await gateway.chat("hi", model_chain=["openai:gpt-4o-mini"])
+
+    events = [
+        json.loads(record.message)
+        for record in caplog.records
+        if record.name == "ai_gateway.tracing"
+    ]
+    assert [e["event"] for e in events] == ["call_start", "attempt", "call_end"]
+    attempt = events[1]
+    assert attempt["model_id"] == "openai:gpt-4o-mini"
+    assert attempt["outcome"] == "success"
+
+
+async def test_logging_tracer_redacts_pii_from_error(caplog):
+    tracer = LoggingTracer()
+    gateway = make_gateway(
+        {"openai:gpt-4o-mini": FakeClient(failures=99, exc=ValueError("contact a@x.com"))},
+        circuit_failure_threshold=99,
+    )
+    gateway._tracer = tracer
+
+    with caplog.at_level(logging.WARNING, logger="ai_gateway.tracing"):
+        with pytest.raises(Exception):
+            await gateway.chat("hi", model_chain=["openai:gpt-4o-mini"])
+
+    events = [
+        json.loads(record.message)
+        for record in caplog.records
+        if record.name == "ai_gateway.tracing"
+    ]
+    attempt = next(e for e in events if e["event"] == "attempt")
+    assert "a@x.com" not in attempt["error"]
+    assert "<EMAIL_1>" in attempt["error"]

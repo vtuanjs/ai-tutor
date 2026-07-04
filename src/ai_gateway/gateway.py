@@ -20,13 +20,13 @@ from typing import Any, AsyncIterator, Sequence
 
 from langchain.chat_models import init_chat_model
 from langchain_core.language_models.chat_models import BaseChatModel
-from langchain_core.messages import AIMessage, BaseMessage
+from langchain_core.messages import AIMessage, BaseMessage, SystemMessage
 from pydantic import BaseModel
 
 from ai_gateway.cache import ChatCache, NullCache
 from ai_gateway.circuit_breaker import CircuitBreaker, CircuitOpenError
 from ai_gateway.errors import AllProvidersFailedError, GatewayError
-from ai_gateway.tracing import CallEvent, GatewayTracer, NullTracer
+from ai_gateway.tracing import CallEvent, GatewayTracer, LoggingTracer, NullTracer
 from ai_gateway.models import TOOL_INCAPABLE_MODELS, VISION_CAPABLE_MODELS, Model
 from ai_gateway.pricing import estimate_cost_usd
 from ai_gateway.providers import Provider
@@ -91,6 +91,38 @@ def _thinking_kwargs(provider_enum: Provider | None, budget_tokens: int) -> dict
     if provider_enum == Provider.GOOGLE_GENAI:
         return {"thinking_budget": budget_tokens}
     return {}
+
+
+def _apply_prompt_caching(
+    messages: Sequence[BaseMessage] | str, provider_enum: Provider | None
+) -> Sequence[BaseMessage] | str:
+    """Mark the static system-prompt prefix cacheable for providers with
+    explicit prompt caching (Anthropic today; a silent no-op elsewhere).
+
+    Every caller builds messages with the system prompt first and dynamic
+    content (history, the newest user turn) after — see
+    `.claude/rules/architecture.md`'s flow/module layering — so the first
+    `SystemMessage` is the one block guaranteed byte-identical across repeat
+    calls, and the only one this marks. Returns a new list; never mutates
+    the caller's messages, since the same object is reused across fallback
+    attempts to other providers.
+    """
+    if provider_enum != Provider.ANTHROPIC or isinstance(messages, str):
+        return messages
+    result = list(messages)
+    for i, message in enumerate(result):
+        if not isinstance(message, SystemMessage):
+            continue
+        content = message.content
+        if isinstance(content, str):
+            blocks: list[Any] = [{"type": "text", "text": content}]
+        else:
+            blocks = [dict(block) if isinstance(block, dict) else block for block in content]
+        if blocks and isinstance(blocks[-1], dict):
+            blocks[-1] = {**blocks[-1], "cache_control": {"type": "ephemeral"}}
+        result[i] = SystemMessage(content=blocks)
+        break
+    return result
 
 
 class AIGateway:
@@ -249,11 +281,16 @@ class AIGateway:
                 continue
 
             client = self._client(model_id, temperature)
+            try:
+                provider_enum: Provider | None = Provider(provider)
+            except ValueError:
+                provider_enum = None
+            cached_messages = _apply_prompt_caching(messages, provider_enum)
             start = time.monotonic()
             ttft_ms: float | None = None
             emitted = False
             try:
-                async for chunk in client.astream(messages, **invoke_kwargs):
+                async for chunk in client.astream(cached_messages, **invoke_kwargs):
                     text = chunk.text() if callable(getattr(chunk, "text", None)) else chunk.text
                     if text:
                         if not emitted:
@@ -415,10 +452,17 @@ class AIGateway:
         if schema is not None:
             client = client.with_structured_output(schema)
 
+        provider, _ = parse_model_id(model_id)
+        try:
+            provider_enum: Provider | None = Provider(provider)
+        except ValueError:
+            provider_enum = None
+        cached_messages = _apply_prompt_caching(messages, provider_enum)
+
         last_exc: Exception | None = None
         for attempt in range(self._settings.llm_max_retries + 1):
             try:
-                return await client.ainvoke(messages, **invoke_kwargs)
+                return await client.ainvoke(cached_messages, **invoke_kwargs)
             except Exception as exc:  # noqa: BLE001 — classified below
                 last_exc = exc
                 if not is_transient(exc) or attempt == self._settings.llm_max_retries:
@@ -437,4 +481,7 @@ class AIGateway:
 
 @lru_cache
 def get_gateway() -> AIGateway:
-    return AIGateway()
+    # The app-wide singleton gets the real logging exporter; `AIGateway()`
+    # constructed directly (tests, ad hoc scripts) still defaults to
+    # `NullTracer` so nothing outside the app's own gateway logs anything.
+    return AIGateway(tracer=LoggingTracer())

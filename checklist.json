@@ -180,9 +180,10 @@
           "topic": "context window management / context engineering",
           "status": "partial",
           "action": "implement_now",
-          "evidence": "Group-tool architecture exists precisely to keep tool schemas/transcripts out of the main prompt; rolling-summary hook (condense_history) already called in chat_reply.",
-          "gap": "condense_history is a passthrough — history grows linearly per turn; no token budget enforcement.",
-          "reason": "Implement the memory stub: keep last N turns verbatim + LIGHT-tier rolling summary. Fully testable with ScriptedGateway, no keys needed."
+          "completed": "2026-07-04",
+          "evidence": "Group-tool architecture keeps tool schemas/transcripts out of the main prompt; condense_history now keeps the last 10 turns verbatim and folds everything older into a LIGHT-tier rolling summary (see section 6 'memory management').",
+          "gap": "Still no explicit per-section token budget (system / history / tool results / output reserve) or max_tokens output caps.",
+          "reason": "Pairs with section 7's token budgeting item — implement per-task max_tokens next."
         },
         {
           "topic": "GraphRAG",
@@ -300,9 +301,9 @@
           "status": "partial",
           "action": "implement_now",
           "completed": "2026-07-04",
-          "evidence": "Pillar-1 grown: CallEvent now carries latency, outcome, input/output tokens, cost_usd, and ttft_ms (streaming) per model attempt; /health exposes circuit state. Quality pillar exists separately via JudgeModule/just eval.",
-          "gap": "Events still go to NullTracer by default — no exporter/persistence, so pillar-1 data isn't queryable yet; no failure taxonomy, no agentic-metrics pillar beyond tool_was_called.",
-          "reason": "Wire a structured-logging exporter (recommended_order #4) so these fields are actually visible somewhere."
+          "evidence": "Pillar-1 grown: CallEvent now carries latency, outcome, input/output tokens, cost_usd, and ttft_ms (streaming) per model attempt; /health exposes circuit state. Quality pillar exists separately via JudgeModule/just eval. LoggingTracer (2026-07-04) now persists every event as structured logs, so this data is visible in logs/app.log.",
+          "gap": "Structured logs, not a queryable metrics store — no aggregation/dashboard yet; no failure taxonomy, no agentic-metrics pillar beyond tool_was_called.",
+          "reason": "A metrics store/dashboard is the next lever once there's real traffic to aggregate; log-grep is sufficient at current volume."
         },
         {
           "topic": "agentic metrics (task completion, tool-call accuracy, trajectory eval)",
@@ -344,11 +345,12 @@
         },
         {
           "topic": "memory management (short-term vs long-term, summarization)",
-          "status": "partial",
-          "action": "implement_now",
-          "evidence": "condense_history hook wired into chat_reply; summary injected as system message; thread state checkpointed.",
-          "gap": "Passthrough body — no rolling summary, cost grows linearly per turn; no long-term (per-student profile) memory.",
-          "reason": "Short-term rolling summary is the repo's most impactful remaining stub: LIGHT-tier module call, fully stub-testable. Long-term student profile: delay until product need."
+          "status": "have",
+          "action": "done",
+          "completed": "2026-07-04",
+          "evidence": "condense_history (ai_tutor/agents/ai_tutor/memory.py) now folds turns older than keep_recent_turns=10 into a running summary via SummaryModule (ai_tutor/modules/summary.py), routed through TaskType.MEMORY at ModelTier.LIGHT; below the threshold it's a no-op passthrough (no gateway call). TutorState.chat_summary persists the rolling summary across turns via the checkpointer; TutorContext carries memory_model_chain/memory_temperature/memory_system_prompt (Studio-editable prompt). Tests in test_memory.py cover passthrough, condensation, existing-summary folding, and flow-level persistence.",
+          "gap": "No long-term (per-student profile) memory.",
+          "reason": "Long-term student profile: delay until product need."
         },
         {
           "topic": "agent communication protocols (MCP, A2A)",
@@ -383,10 +385,9 @@
         },
         {
           "topic": "prompt caching",
-          "status": "missing",
-          "action": "implement_now",
-          "gap": "No cache_control on Anthropic calls; prompt assembly not audited for static-prefix-first ordering.",
-          "reason": "Gateway-level change: order system prompt/tools first, mark static prefix cacheable. Zero quality risk; pays off as soon as cloud traffic is real. Verify no dynamic content sits early in prompts."
+          "status": "have",
+          "action": "done",
+          "evidence": "Audited: every flow/module already builds messages system-prompt-first, dynamic-content-last (BaseModule.run, TutorFlow.chat_reply). AIGateway._apply_prompt_caching (gateway.py) marks the first SystemMessage's last content block cache_control: ephemeral on Anthropic calls, in both chat() and stream(); no-op on other providers and on plain-string prompts. Tests in test_gateway.py (2026-07-04)."
         },
         {
           "topic": "semantic caching",
@@ -430,8 +431,8 @@
           "action": "implement_now",
           "completed": "2026-07-04",
           "evidence": "ai_gateway/pricing.py: static USD-per-million-token price table keyed by Model; AIGateway.chat() computes cost_usd per successful call from usage_metadata and puts it on CallEvent.",
-          "gap": "Prices are hand-maintained estimates, not synced to provider billing; only chat() success is priced (schema/tool/stream calls are None); no per-thread/per-user cost rollup yet — needs a real tracer exporter to aggregate anywhere.",
-          "reason": "Rollup/dashboarding depends on the tracing exporter (recommended_order #4)."
+          "gap": "Prices are hand-maintained estimates, not synced to provider billing; only chat() success is priced (schema/tool/stream calls are None); no per-thread/per-user cost rollup yet — cost_usd now lands in structured logs (LoggingTracer, 2026-07-04) but nothing aggregates across log lines.",
+          "reason": "Rollup/dashboarding needs a metrics store to aggregate the now-persisted log lines, or a Langfuse exporter with built-in cost views."
         },
         {
           "topic": "rate limiting & fallback providers",
@@ -450,9 +451,10 @@
           "topic": "tracing (LangSmith/Langfuse/Phoenix)",
           "status": "partial",
           "action": "implement_now",
-          "evidence": "GatewayTracer protocol + CallEvent emitted around the fallback loop (start/attempt/end, latency, outcome); @traceable decorators on chat_reply and tool calls (LangSmith-ready, inert without env key).",
-          "gap": "Default NullTracer — events go nowhere; no exporter; PII redaction not applied before trace persistence.",
-          "reason": "Implement a structured-logging exporter now (zero infra), Langfuse later. The doc's strongest 'day one' item; guardrails now make redact-before-store possible."
+          "completed": "2026-07-04",
+          "evidence": "LoggingTracer (ai_gateway/tracing.py) is now get_gateway()'s default: one JSON line per lifecycle event (call_start/attempt/call_end) on the 'ai_gateway.tracing' logger, so it inherits ai_tutor.api.app's existing root-logger handlers (console + logs/app.log) with request/thread/user id stamping, no import back into ai_tutor. event.error is redacted with the pattern set in pkg.utils.redact_pii, shared with ai_gateway.guardrails.PIIRedactor (guardrails also moved from ai_tutor to ai_gateway in this change, since it's generic text policy enforcement with no tutor domain knowledge). Tests in test_gateway_hooks.py.",
+          "gap": "Plain-text/JSON log lines, not a queryable trace store; CallEvent still carries no prompt/completion text so redaction only covers error strings today; @traceable decorators remain LangSmith-ready but inert without an env key.",
+          "reason": "Langfuse exporter is the next step once trace content (not just per-attempt metadata) needs to be queried/dashboarded — see recommended_order."
         },
         {
           "topic": "drift detection (data & model)",
@@ -570,8 +572,8 @@
   "summary": {
     "counts": {
       "total_items": 74,
-      "by_status": { "have": 16, "partial": 20, "missing": 32, "knowledge": 6 },
-      "by_action": { "done": 19, "implement_now": 17, "delay": 33, "not_applicable": 5 }
+      "by_status": { "have": 18, "partial": 19, "missing": 31, "knowledge": 6 },
+      "by_action": { "done": 21, "implement_now": 15, "delay": 33, "not_applicable": 5 }
     },
     "strengths": [
       "Gateway resilience (circuit breaker, retry, fallback chains, keyless-skip) and config-driven model routing are genuinely done and tested",
@@ -579,15 +581,19 @@
       "Guardrails (PII redaction + injection filter) implemented with block-before-spend semantics (2026-07-03)",
       "Evaluation: golden-set runner + LLM-as-judge with fail-safe scoring, 15-case seed set, `just eval` exits non-zero on failure (2026-07-04)",
       "Prompts-as-config, typed Pydantic boundaries, keyless/networkless test suite",
-      "Gateway CallEvent now carries tokens, cost_usd, and ttft_ms (2026-07-04) — pillar-1 data exists at the source, even though it currently has nowhere to land"
+      "Gateway CallEvent now carries tokens, cost_usd, and ttft_ms (2026-07-04) — pillar-1 data exists at the source, even though it currently has nowhere to land",
+      "Short-term memory: condense_history now folds turns beyond the last 10 into a LIGHT-tier rolling summary (TaskType.MEMORY), checkpointed on TutorState.chat_summary (2026-07-04)",
+      "Tracing persistence: LoggingTracer is now get_gateway()'s default, writing every CallEvent (tokens/cost/TTFT/outcome) as PII-redacted structured logs (ai_gateway/tracing.py, pkg.utils.redact_pii shared with ai_gateway.guardrails.PIIRedactor; tests in test_gateway_hooks.py) (2026-07-04)",
+      "Guardrails relocated from ai_tutor.guardrails to ai_gateway.guardrails: PII redaction and prompt-injection filtering are generic text-in/text-out AI policy enforcement with no tutor domain knowledge, so they belong with the other AI-technology layers (gateway, tracing) rather than the tutoring-specific package (2026-07-04)",
+      "Prompt caching: AIGateway marks the static system-prompt prefix cache_control-eligible on Anthropic calls in chat() and stream() (ai_gateway/gateway.py _apply_prompt_caching; tests in test_gateway.py) (2026-07-04)"
     ],
-    "biggest_gap": "Observability persistence — CallEvent now carries tokens/cost/TTFT but still goes to a NullTracer by default, so none of it is queryable anywhere; the real chat endpoint also doesn't call AIGateway.stream() yet (it generates the full reply, then chunks it), so production TTFT is still unmeasured.",
+    "biggest_gap": "The real chat endpoint doesn't call AIGateway.stream() yet (it generates the full reply, then chunks it for SSE), so production TTFT is still unmeasured even though the gateway primitive and its tracing both exist. Beyond that, structured logs are the only trace backend — no metrics store/dashboard aggregates across log lines yet.",
     "recommended_order": [
       "1. DONE 2026-07-04 — eval runner + LLM-as-judge + 15-case golden set (`just eval`, tests in test_evals.py)",
       "2. DONE 2026-07-04 — token usage + cost per request + TTFT/TTLT in CallEvent (ai_gateway/pricing.py, gateway.py chat()/stream(); tests in test_gateway_hooks.py)",
-      "3. Memory: rolling-summary condense_history (last wired stub with unbounded-cost consequences)",
-      "4. Tracing exporter with PII-redacted persistence (structured logs now, Langfuse later) — the fields from #2 need this to be visible anywhere",
-      "5. Prompt caching (static-prefix ordering + cache_control at the gateway)",
+      "3. DONE 2026-07-04 — memory: rolling-summary condense_history (ai_tutor/agents/ai_tutor/memory.py, ai_tutor/modules/summary.py, TaskType.MEMORY; tests in test_memory.py)",
+      "4. DONE 2026-07-04 — tracing exporter with PII-redacted persistence: LoggingTracer wired as get_gateway()'s default (ai_gateway/tracing.py, pkg.utils.redact_pii; tests in test_gateway_hooks.py). Langfuse exporter remains a later upgrade for queryable/dashboarded traces.",
+      "5. DONE 2026-07-04 — prompt caching: static-prefix ordering audited (already system-prompt-first everywhere), cache_control ephemeral applied at the gateway for Anthropic (ai_gateway/gateway.py _apply_prompt_caching; tests in test_gateway.py)",
       "6. Token budgeting: per-task max_tokens + prompt-size logging",
       "7. Wire `just eval` into CI with per-criterion thresholds from summarize() (newly unblocked)",
       "Defer as a block: all of RAG (section 3) until a course-material corpus is a product decision; all traffic-dependent ops (A/B, drift, canary, feedback, incident playbook) until real users; all fine-tuning (section 9) until volume + eval infrastructure exist"

@@ -1,6 +1,7 @@
 """Small, dependency-free helpers shared across packages in this repo."""
 
 import os
+import re
 import time
 import uuid
 
@@ -50,3 +51,70 @@ def uuid7() -> str:
     byte8 = 0x80 | (rand[2] & 0x3F)
     uuid_bytes = ts_bytes + bytes([byte6, rand[1], byte8]) + rand[3:10]
     return uuid.UUID(bytes=uuid_bytes).hex
+
+
+def _luhn_valid(digits: str) -> bool:
+    total = 0
+    for i, char in enumerate(reversed(digits)):
+        digit = int(char)
+        if i % 2 == 1:
+            digit *= 2
+            if digit > 9:
+                digit -= 9
+        total += digit
+    return total % 10 == 0
+
+
+# Ordered most-specific first so e.g. an SSN is labeled SSN, not PHONE.
+# Numeric patterns all require separators (dashes/spaces/dots) or a leading
+# "+": pasted math problem data is almost always bare digit runs, so
+# precision beats recall for anything that could be arithmetic.
+_PII_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("EMAIL", re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}")),
+    ("SSN", re.compile(r"(?<!\d)\d{3}-\d{2}-\d{4}(?!\d)")),
+    ("CREDIT_CARD", re.compile(r"(?<!\d)\d{4}([ -])\d{4}\1\d{4}\1\d{2,4}(?!\d)")),
+    # Space-separated digit groups only count as a phone number behind a
+    # "+CC" or "(area)" prefix — bare groups like "1234 5678 9012" are more
+    # often pasted problem data than a phone number.
+    (
+        "PHONE",
+        re.compile(
+            r"(?<![\d.])"
+            r"(?:"
+            r"\+\d{1,3}(?:[ .-]?\d{2,4}){2,4}"
+            r"|\(\d{2,4}\)[ .-]?\d{3,4}[ .-]?\d{3,4}"
+            r"|\d{3,4}[.-]\d{3,4}[.-]\d{3,4}"
+            r")"
+            r"(?!\.?\d)"
+        ),
+    ),
+)
+
+
+def redact_pii(text: str) -> tuple[str, list[str]]:
+    """Replace PII substrings with typed, numbered placeholders (`<EMAIL_1>`).
+
+    Returns the redacted text and the list of PII types found (in the order
+    first encountered). Repeats of the same value reuse the same placeholder,
+    so downstream readers can still tell "the same email" apart from another.
+    Shared by `ai_gateway.guardrails.PIIRedactor` (rewrites text before a
+    provider sees it) and `ai_gateway.tracing.LoggingTracer` (redacts error
+    strings before they hit persisted logs) — one home for the pattern set
+    instead of two copies, per the `pkg` reuse rule.
+    """
+    redacted_types: list[str] = []
+    for label, pattern in _PII_PATTERNS:
+        placeholders: dict[str, str] = {}
+
+        def _replace(match: re.Match[str]) -> str:
+            value = match.group(0)
+            if label == "CREDIT_CARD" and not _luhn_valid(re.sub(r"\D", "", value)):
+                return value
+            if value not in placeholders:
+                placeholders[value] = f"<{label}_{len(placeholders) + 1}>"
+            return placeholders[value]
+
+        text = pattern.sub(_replace, text)
+        if placeholders:
+            redacted_types.append(label)
+    return text, redacted_types

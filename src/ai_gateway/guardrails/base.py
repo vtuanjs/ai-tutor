@@ -11,6 +11,8 @@ from abc import ABC, abstractmethod
 
 from pydantic import BaseModel
 
+from pkg.utils import redact_pii
+
 
 class GuardrailVerdict(BaseModel):
     """Result of one guardrail check.
@@ -36,72 +38,20 @@ class Guardrail(ABC):
     async def check(self, text: str) -> GuardrailVerdict: ...
 
 
-def _luhn_valid(digits: str) -> bool:
-    total = 0
-    for i, char in enumerate(reversed(digits)):
-        digit = int(char)
-        if i % 2 == 1:
-            digit *= 2
-            if digit > 9:
-                digit -= 9
-        total += digit
-    return total % 10 == 0
-
-
-# Ordered most-specific first so e.g. an SSN is labeled SSN, not PHONE.
-# Numeric patterns all require separators (dashes/spaces/dots) or a leading
-# "+": this is a math tutor, so bare digit runs are almost always problem
-# data, not PII — precision over recall for anything that could be arithmetic.
-_PII_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
-    ("EMAIL", re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}")),
-    ("SSN", re.compile(r"(?<!\d)\d{3}-\d{2}-\d{4}(?!\d)")),
-    ("CREDIT_CARD", re.compile(r"(?<!\d)\d{4}([ -])\d{4}\1\d{4}\1\d{2,4}(?!\d)")),
-    # Space-separated digit groups only count as a phone number behind a
-    # "+CC" or "(area)" prefix — bare groups like "1234 5678 9012" are more
-    # often pasted problem data than a phone number.
-    (
-        "PHONE",
-        re.compile(
-            r"(?<![\d.])"
-            r"(?:"
-            r"\+\d{1,3}(?:[ .-]?\d{2,4}){2,4}"
-            r"|\(\d{2,4}\)[ .-]?\d{3,4}[ .-]?\d{3,4}"
-            r"|\d{3,4}[.-]\d{3,4}[.-]\d{3,4}"
-            r")"
-            r"(?!\.?\d)"
-        ),
-    ),
-)
-
-
 class PIIRedactor(Guardrail):
     """Replace PII with typed, numbered placeholders (`<EMAIL_1>`) before
     the text reaches a provider or a trace. Pattern-based: emails, SSNs,
     separator-formatted card numbers (Luhn-checked, so a pasted math
-    problem's digit groups survive), and phone numbers. Repeats of the
-    same value reuse the same placeholder, so the model can still refer
-    to "the same email" coherently. Never blocks — always rewrites."""
+    problem's digit groups survive), and phone numbers. Never blocks —
+    always rewrites. Pattern set lives in `pkg.utils.redact_pii`, shared
+    with `ai_gateway.tracing.LoggingTracer` (redacts error strings)."""
 
     name = "pii_redactor"
 
     async def check(self, text: str) -> GuardrailVerdict:
-        redacted_types: list[str] = []
-        for label, pattern in _PII_PATTERNS:
-            placeholders: dict[str, str] = {}
-
-            def _replace(match: re.Match[str]) -> str:
-                value = match.group(0)
-                if label == "CREDIT_CARD" and not _luhn_valid(re.sub(r"\D", "", value)):
-                    return value
-                if value not in placeholders:
-                    placeholders[value] = f"<{label}_{len(placeholders) + 1}>"
-                return placeholders[value]
-
-            text = pattern.sub(_replace, text)
-            if placeholders:
-                redacted_types.append(label)
+        redacted, redacted_types = redact_pii(text)
         reason = f"redacted: {', '.join(redacted_types)}" if redacted_types else None
-        return GuardrailVerdict(allowed=True, text=text, reason=reason)
+        return GuardrailVerdict(allowed=True, text=redacted, reason=reason)
 
 
 # High-confidence override phrasings only: a tutor's users are students, and

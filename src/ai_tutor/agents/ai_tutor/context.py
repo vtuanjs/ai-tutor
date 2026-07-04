@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field
 
 from ai_tutor.modules.hint import DEFAULT_HINT_PROMPT
 from ai_tutor.modules.solution import DEFAULT_SOLUTION_PROMPT
+from ai_tutor.modules.summary import DEFAULT_SUMMARY_PROMPT
 
 DEFAULT_CHAT_PROMPT = """\
 You are a friendly, rigorous tutor.
@@ -44,12 +45,14 @@ class TutorContext(BaseModel):
     chat_model_chain: list[str] | None = None
     hint_model_chain: list[str] | None = None
     solution_model_chain: list[str] | None = None
+    # Rolling-summary memory (ai_tutor.agents.ai_tutor.memory.condense_history).
+    memory_model_chain: list[str] | None = None
 
     # Tools (by ai_tutor.tools.TOOL_REGISTRY name) the chat capability may
     # call. Empty -> plain chat, no tool loop.
     chat_tool_names: list[str] = Field(default_factory=list)
 
-    # Guardrails (by ai_tutor.guardrails.GUARDRAIL_REGISTRY name) run on the
+    # Guardrails (by ai_gateway.guardrails.GUARDRAIL_REGISTRY name) run on the
     # latest user message before the model is called. Empty -> no checks.
     chat_guardrail_names: list[str] = Field(default_factory=list)
 
@@ -64,7 +67,11 @@ class TutorContext(BaseModel):
     chat_temperature: float = 0.5
     hint_temperature: float = 0.3
     solution_temperature: float = 0.0
+    memory_temperature: float = 0.0
 
     chat_system_prompt: str = _prompt_field(DEFAULT_CHAT_PROMPT, "Free-form tutoring chat")
     hint_system_prompt: str = _prompt_field(DEFAULT_HINT_PROMPT, "Progressive hint generation")
     solution_system_prompt: str = _prompt_field(DEFAULT_SOLUTION_PROMPT, "Worked solution")
+    memory_system_prompt: str = _prompt_field(
+        DEFAULT_SUMMARY_PROMPT, "Rolling chat-history summary for long threads"
+    )

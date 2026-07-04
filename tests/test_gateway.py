@@ -1,5 +1,5 @@
 import pytest
-from langchain_core.messages import AIMessage, AIMessageChunk, HumanMessage
+from langchain_core.messages import AIMessage, AIMessageChunk, HumanMessage, SystemMessage
 
 from ai_gateway import AIGateway, AllProvidersFailedError, GatewayError, image_content_block
 from ai_gateway.gateway import _thinking_kwargs
@@ -37,15 +37,18 @@ class FakeClient:
         self.usage_metadata = usage_metadata
         self.stream_chunks = stream_chunks
         self.calls = 0
+        self.last_messages = None
 
     async def ainvoke(self, messages, **kwargs):
         self.calls += 1
+        self.last_messages = messages
         if self.calls <= self.failures:
             raise self.exc
         return AIMessage(content=self.reply, usage_metadata=self.usage_metadata)
 
     async def astream(self, messages, **kwargs):
         self.calls += 1
+        self.last_messages = messages
         if self.calls <= self.failures:
             raise self.exc
         for chunk in self.stream_chunks or [self.reply]:
@@ -229,3 +232,43 @@ async def test_thinking_call_is_not_cached():
     gateway._cache = cache
     await gateway.chat("hi", model_chain=["openai:gpt-4o-mini"], thinking=True)
     assert cache.set_calls == 0
+
+
+async def test_anthropic_call_marks_system_prompt_cacheable():
+    client = FakeClient(reply="hi")
+    clients = {"anthropic:claude-haiku-4-5": client}
+    gateway = make_gateway(clients)
+    messages = [SystemMessage(content="you are a tutor"), HumanMessage(content="hi")]
+    await gateway.chat(messages, model_chain=["anthropic:claude-haiku-4-5"])
+
+    sent_system = client.last_messages[0]
+    assert sent_system.content == [
+        {"type": "text", "text": "you are a tutor", "cache_control": {"type": "ephemeral"}}
+    ]
+    # The caller's original list/messages must be untouched — the same
+    # `messages` object is reused across fallback attempts to other providers.
+    assert messages[0].content == "you are a tutor"
+
+
+async def test_non_anthropic_call_leaves_messages_untouched():
+    client = FakeClient(reply="hi")
+    clients = {"openai:gpt-4o-mini": client}
+    gateway = make_gateway(clients)
+    messages = [SystemMessage(content="you are a tutor"), HumanMessage(content="hi")]
+    await gateway.chat(messages, model_chain=["openai:gpt-4o-mini"])
+
+    assert client.last_messages[0].content == "you are a tutor"
+
+
+async def test_anthropic_stream_marks_system_prompt_cacheable():
+    client = FakeClient(reply="hi")
+    gateway = make_gateway({"anthropic:claude-haiku-4-5": client})
+    gateway._client = lambda model_id, temperature, **_: client  # type: ignore[method-assign]
+    messages = [SystemMessage(content="you are a tutor"), HumanMessage(content="hi")]
+
+    chunks = [c async for c in gateway.stream(messages, model_chain=["anthropic:claude-haiku-4-5"])]
+
+    assert chunks == ["hi"]
+    assert client.last_messages[0].content == [
+        {"type": "text", "text": "you are a tutor", "cache_control": {"type": "ephemeral"}}
+    ]

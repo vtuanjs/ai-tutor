@@ -4,16 +4,16 @@ implementations themselves (PII redaction, prompt-injection heuristics)."""
 import pytest
 from langchain_core.messages import AIMessage, HumanMessage
 
-from ai_tutor.agents.ai_tutor.context import TutorContext
-from ai_tutor.agents.ai_tutor.flows.tutor_flow import TutorFlow
-from ai_tutor.agents.ai_tutor.state import RoutingCommand, TutorState
-from ai_tutor.guardrails import (
+from ai_gateway.guardrails import (
     GUARDRAIL_REGISTRY,
     GuardrailVerdict,
     PIIRedactor,
     PromptInjectionFilter,
     resolve_guardrails,
 )
+from ai_tutor.agents.ai_tutor.context import TutorContext
+from ai_tutor.agents.ai_tutor.flows.tutor_flow import TutorFlow
+from ai_tutor.agents.ai_tutor.state import RoutingCommand, TutorState
 
 from tests.test_tool_loop import ScriptedGateway
 

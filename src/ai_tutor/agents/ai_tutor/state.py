@@ -37,6 +37,11 @@ class TutorState(BaseModel):
 
     # Free-form tutoring conversation (used by the "chat" command).
     messages: Annotated[list[Any], add_messages] = Field(default_factory=list)
+    # Rolling summary of turns condensed out of `messages` (see
+    # ai_tutor.agents.ai_tutor.memory.condense_history). Plain overwrite
+    # (no reducer) — each turn's summary replaces the last, persisted by the
+    # checkpointer like everything else on this state.
+    chat_summary: str | None = None
 
     # Outputs, persisted on the thread by the checkpointer.
     hints: HintOutput | None = None

@@ -39,6 +39,9 @@ class TutorSettings(BaseSettings):
             # family than the task under evaluation, e.g.
             # TASK_MODEL_CHAINS='{"judge": ["anthropic:claude-sonnet-5"]}'.
             TaskType.JUDGE: ModelTier.STANDARD,
+            # Summarizing already-generated conversation is a compression
+            # task, not a generation one: LIGHT is plenty.
+            TaskType.MEMORY: ModelTier.LIGHT,
         }
     )
 
@@ -70,7 +73,7 @@ class TutorSettings(BaseSettings):
         }
     )
 
-    # Which guardrails (by ai_tutor.guardrails.GUARDRAIL_REGISTRY name) run
+    # Which guardrails (by ai_gateway.guardrails.GUARDRAIL_REGISTRY name) run
     # on each task's input; tasks not listed get none. Configurable via
     # env, e.g.
     # TASK_GUARDRAILS='{"chat": ["pii_redactor"]}'.

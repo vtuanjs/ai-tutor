@@ -44,6 +44,7 @@ def default_context(state: TutorState) -> TutorContext:
         solution_model_chain=settings.model_chain_for(
             TaskType.SOLUTION, input_chars=question_chars
         ),
+        memory_model_chain=settings.model_chain_for(TaskType.MEMORY, input_chars=chat_chars),
         chat_tool_names=settings.tools_for(TaskType.CHAT),
         chat_guardrail_names=settings.guardrails_for(TaskType.CHAT),
     )
@@ -52,7 +53,7 @@ def default_context(state: TutorState) -> TutorContext:
 async def chat(state: TutorState, runtime: Runtime[TutorContext]) -> dict:
     flow = TutorFlow(state, runtime.context or default_context(state))
     replies = await flow.chat_reply()
-    return {"messages": replies}
+    return {"messages": replies, "chat_summary": flow.state.chat_summary}
 
 
 async def generate_hints(state: TutorState, runtime: Runtime[TutorContext]) -> dict:

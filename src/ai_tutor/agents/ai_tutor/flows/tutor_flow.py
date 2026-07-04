@@ -18,7 +18,7 @@ from ai_tutor.agents.ai_tutor.memory import condense_history
 from ai_tutor.agents.ai_tutor.state import TutorState
 from ai_tutor.status import emit_status
 from ai_gateway import AIGateway, GatewayError, get_gateway
-from ai_tutor.guardrails import resolve_guardrails
+from ai_gateway.guardrails import resolve_guardrails
 from ai_tutor.modules.base import ModuleConfig
 from ai_tutor.modules.hint import HintInput, HintModule, HintOutput
 from ai_tutor.modules.solution import SolutionInput, SolutionModule, SolutionOutput
@@ -101,9 +101,18 @@ class TutorFlow:
         if blocked is not None:
             return [blocked]
 
-        # Rolling-summary memory (currently a passthrough): condense old
-        # turns so long threads stop growing the prompt linearly.
-        summary, recent = await condense_history(history)
+        # Rolling-summary memory: condense old turns so long threads stop
+        # growing the prompt linearly. Persisted back onto self.state so the
+        # caller (graph.py's chat node) can checkpoint it for next turn.
+        summary, recent = await condense_history(
+            history,
+            existing_summary=self.state.chat_summary,
+            gateway=self.gateway,
+            model_chain=self.context.memory_model_chain,
+            temperature=self.context.memory_temperature,
+            system_prompt=self.context.memory_system_prompt,
+        )
+        self.state.chat_summary = summary
 
         tools = resolve_tools(self.context.chat_tool_names)
         tools_by_name = {tool.name: tool for tool in tools}

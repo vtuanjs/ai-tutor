@@ -17,3 +17,6 @@ class TaskType(str, Enum):
     # (ai_tutor.modules.judge). Registered here so its model chain routes
     # through the same config as everything else.
     JUDGE = "judge"
+    # Not a user-facing capability: rolling chat-history summarization
+    # (ai_tutor.modules.summary), called from TutorFlow.chat_reply.
+    MEMORY = "memory"
