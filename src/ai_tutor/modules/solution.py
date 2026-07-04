@@ -16,6 +16,8 @@ Never use \\[...\\] or bare [...] / (...) as math delimiters."""
 
 class SolutionInput(BaseModel):
     question: str
+    # A `data:` URI for an image of the question, if one was attached.
+    image_url: str | None = None
 
 
 class SolutionOutput(BaseModel):
@@ -27,8 +29,14 @@ class SolutionOutput(BaseModel):
 class SolutionModule(BaseModule[SolutionInput, SolutionOutput]):
     output_schema = SolutionOutput
 
-    def render_input(self, data: SolutionInput) -> str:
-        return f"Question:\n{data.question}"
+    def render_input(self, data: SolutionInput) -> str | list[dict]:
+        text = f"Question:\n{data.question}"
+        if not data.image_url:
+            return text
+        return [
+            {"type": "text", "text": text},
+            {"type": "image_url", "image_url": {"url": data.image_url}},
+        ]
 
 
 def default_solution_config() -> ModuleConfig:

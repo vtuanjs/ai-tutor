@@ -17,6 +17,8 @@ Never use \\[...\\] or bare [...] / (...) as math delimiters."""
 class HintInput(BaseModel):
     question: str
     student_attempt: str | None = None
+    # A `data:` URI for an image of the question, if the student attached one.
+    image_url: str | None = None
 
 
 class HintOutput(BaseModel):
@@ -26,11 +28,17 @@ class HintOutput(BaseModel):
 class HintModule(BaseModule[HintInput, HintOutput]):
     output_schema = HintOutput
 
-    def render_input(self, data: HintInput) -> str:
+    def render_input(self, data: HintInput) -> str | list[dict]:
         parts = [f"Question:\n{data.question}"]
         if data.student_attempt:
             parts.append(f"Student's attempt so far:\n{data.student_attempt}")
-        return "\n\n".join(parts)
+        text = "\n\n".join(parts)
+        if not data.image_url:
+            return text
+        return [
+            {"type": "text", "text": text},
+            {"type": "image_url", "image_url": {"url": data.image_url}},
+        ]
 
 
 def default_hint_config() -> ModuleConfig:

@@ -1,13 +1,21 @@
 import { Alert, Button, Flex, Form, Input, List, Typography } from "antd";
 import Markdown from "../../../../components/common/Markdown.jsx";
+import ImageAttachmentField from "../../../../components/common/ImageAttachmentField.jsx";
+import { useImageAttachment } from "../../../../hooks/useImageAttachment.js";
 import { useHints } from "../_logic/useHints.js";
 
 export default function HintsPanel() {
   const { submit, loading, error, hints } = useHints();
+  const image = useImageAttachment();
+
+  function handleFinish(values) {
+    submit({ ...values, image_path: image.path });
+    image.clear();
+  }
 
   return (
     <Flex vertical gap={16} className="panel-body">
-      <Form layout="vertical" name="hints" onFinish={submit}>
+      <Form layout="vertical" name="hints" onFinish={handleFinish}>
         <Form.Item
           name="question"
           label="Question"
@@ -18,6 +26,7 @@ export default function HintsPanel() {
         <Form.Item name="student_attempt" label="Your attempt so far (optional)">
           <Input.TextArea rows={2} placeholder="What have you tried?" />
         </Form.Item>
+        <ImageAttachmentField image={image} />
         <Form.Item>
           <Button type="primary" htmlType="submit" loading={loading}>
             Get hints

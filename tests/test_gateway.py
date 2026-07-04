@@ -1,10 +1,19 @@
 import pytest
-from langchain_core.messages import AIMessage
+from langchain_core.messages import AIMessage, HumanMessage
 
-from ai_gateway import AIGateway, AllProvidersFailedError, GatewayError
+from ai_gateway import AIGateway, AllProvidersFailedError, GatewayError, image_content_block
 from ai_gateway.gateway import _thinking_kwargs
 from ai_gateway.providers import Provider
 from ai_gateway.settings import Settings
+
+_IMAGE_MESSAGE = [
+    HumanMessage(
+        content=[
+            {"type": "text", "text": "what is this?"},
+            {"type": "image_url", "image_url": {"url": "data:image/png;base64,Zm9v"}},
+        ]
+    )
+]
 
 
 class RateLimitError(Exception):
@@ -114,6 +123,40 @@ async def test_no_credentials_at_all_raises():
     gateway = make_gateway({}, openai_api_key="", anthropic_api_key="")
     with pytest.raises(GatewayError, match="credentials"):
         await gateway.chat("hi", model_chain=["openai:gpt-4o-mini"])
+
+
+async def test_chat_narrows_to_vision_capable_model_when_message_has_an_image():
+    clients = {
+        "openai:openai/gpt-4o-mini": FakeClient(reply="I see a picture"),
+        "ollama:qwen3:4b": FakeClient(reply="should never be called"),
+    }
+    gateway = make_gateway(clients)
+    result = await gateway.chat(
+        _IMAGE_MESSAGE, model_chain=["ollama:qwen3:4b", "openai:openai/gpt-4o-mini"]
+    )
+    assert result.content == "I see a picture"
+    assert clients["ollama:qwen3:4b"].calls == 0
+
+
+async def test_chat_raises_when_no_model_in_chain_supports_images():
+    gateway = make_gateway({})
+    with pytest.raises(GatewayError, match="image input"):
+        await gateway.chat(_IMAGE_MESSAGE, model_chain=["ollama:qwen3:4b"])
+
+
+async def test_chat_with_plain_text_does_not_require_vision():
+    clients = {"ollama:qwen3:4b": FakeClient(reply="plain text is fine")}
+    gateway = make_gateway(clients)
+    result = await gateway.chat("hi", model_chain=["ollama:qwen3:4b"])
+    assert result.content == "plain text is fine"
+
+
+def test_image_content_block_encodes_bytes_as_a_data_uri():
+    block = image_content_block(b"fake png bytes", "image/png")
+    assert block == {
+        "type": "image_url",
+        "image_url": {"url": "data:image/png;base64,ZmFrZSBwbmcgYnl0ZXM="},
+    }
 
 
 def test_thinking_kwargs_anthropic_forces_temperature_one():

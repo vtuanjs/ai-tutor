@@ -15,7 +15,22 @@ from sqlmodel.ext.asyncio.session import AsyncSession
 
 from ai_tutor.api import app as app_module
 from auth.settings import get_auth_settings
-from storages import get_session
+from storages import get_object_store, get_session
+
+
+class FakeObjectStore:
+    """In-memory stand-in for `storages.interface.ObjectStore` — no real
+    RustFS/network in tests, same rule the LLM-stubbing tests already
+    follow."""
+
+    def __init__(self) -> None:
+        self._blobs: dict[str, tuple[bytes, str]] = {}
+
+    async def put(self, key: str, data: bytes, *, content_type: str) -> None:
+        self._blobs[key] = (data, content_type)
+
+    async def get(self, key: str) -> tuple[bytes, str]:
+        return self._blobs[key]
 
 
 @pytest.fixture(autouse=True)
@@ -54,7 +69,15 @@ async def db_session_factory():
 
 
 @pytest.fixture
-async def client(db_session_factory):
+def fake_object_store():
+    store = FakeObjectStore()
+    app_module.app.dependency_overrides[get_object_store] = lambda: store
+    yield store
+    app_module.app.dependency_overrides.pop(get_object_store, None)
+
+
+@pytest.fixture
+async def client(db_session_factory, fake_object_store):
     transport = httpx.ASGITransport(app=app_module.app)
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as c:
         yield c

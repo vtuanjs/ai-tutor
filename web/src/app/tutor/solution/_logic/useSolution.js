@@ -6,12 +6,14 @@ export function useSolution() {
   const [error, setError] = useState(null);
   const [solution, setSolution] = useState(null);
 
-  async function submit({ question }) {
+  async function submit({ question, image_path }) {
     setLoading(true);
     setError(null);
     setSolution(null);
     try {
-      setSolution(await postJSON("/tutor/solution", { question }));
+      setSolution(
+        await postJSON("/tutor/solution", { question, image_path: image_path || null })
+      );
     } catch (err) {
       setError(String(err));
     } finally {

@@ -33,5 +33,23 @@ services:
       timeout: 5s
       retries: 10
 
+  # RustFS — S3-compatible object store for uploaded images (chat/hints/
+  # solution attachments). Console at :9001 (login rustfsadmin/rustfsadmin),
+  # S3 API at :9000 — see src/storages/rustfs/settings.py for client config.
+  rustfs:
+    image: rustfs/rustfs:latest
+    restart: unless-stopped
+    environment:
+      RUSTFS_ACCESS_KEY: rustfsadmin
+      RUSTFS_SECRET_KEY: rustfsadmin
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    volumes:
+      - rustfsdata:/data
+      - rustfslogs:/logs
+
 volumes:
   pgdata:
+  rustfsdata:
+  rustfslogs:

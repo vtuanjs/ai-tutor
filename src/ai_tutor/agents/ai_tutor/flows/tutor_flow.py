@@ -59,6 +59,7 @@ class TutorFlow:
             HintInput(
                 question=self.state.question or "",
                 student_attempt=self.state.student_attempt,
+                image_url=self.state.question_image_url,
             )
         )
 
@@ -71,7 +72,11 @@ class TutorFlow:
             ),
             gateway=self.gateway,
         )
-        return await module.run(SolutionInput(question=self.state.question or ""))
+        return await module.run(
+            SolutionInput(
+                question=self.state.question or "", image_url=self.state.question_image_url
+            )
+        )
 
     @observe(name="chat_reply")
     async def chat_reply(self) -> list[BaseMessage]:
@@ -106,6 +111,7 @@ class TutorFlow:
         if summary:
             messages.append(SystemMessage(content=f"Conversation so far (summary):\n{summary}"))
         messages.extend(recent)
+        self._attach_image_for_this_call(messages)
         produced: list[BaseMessage] = []
 
         for round_num in range(MAX_TOOL_ROUNDS if tools else 0):
@@ -179,6 +185,22 @@ class TutorFlow:
             logger.warning("Final post-tool-loop gateway call failed; no model available")
             raise
         return [*produced, reply]
+
+    def _attach_image_for_this_call(self, messages: list) -> None:
+        """Swap the newest human turn's content for a multimodal list
+        (text + `context.chat_image_block`) — for this gateway call only.
+        `messages` is a fresh list built by `chat_reply` from `self.state`'s
+        objects by reference, so replacing an element here never mutates
+        `self.state.messages` (what the checkpointer persists)."""
+        if not self.context.chat_image_block:
+            return
+        for i in range(len(messages) - 1, -1, -1):
+            if isinstance(messages[i], HumanMessage):
+                text = messages[i].content
+                messages[i] = HumanMessage(
+                    content=[{"type": "text", "text": text}, self.context.chat_image_block]
+                )
+                return
 
     @observe(name="tool_call", as_type="tool")
     async def _execute_tool(self, tools_by_name: dict[str, BaseTool], name: str, args: dict) -> str:

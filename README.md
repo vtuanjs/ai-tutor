@@ -31,7 +31,7 @@ Layer rules:
 - **Graph** (`agents/ai_tutor/graph.py`) — a command router: the client sets `routing_command` (`chat` | `hint` | `solution`) and each invocation runs one capability node. With checkpointing (via `langgraph dev`/Platform), thread state persists across calls.
 - **Context** (`agents/ai_tutor/context.py`) — runtime-injectable config: model chains, temperatures, and **prompts as config** (tagged `langgraph_type: "prompt"` so they're editable in LangGraph Studio without redeploying).
 - **Guardrails** (`src/ai_tutor/guardrails/`) — `Guardrail` ABC + `GuardrailVerdict` + `GUARDRAIL_REGISTRY`; `TutorFlow.chat_reply` runs the configured pipeline on the latest user message before any tokens are spent, granted per task via `TutorSettings.task_guardrails` (env `TASK_GUARDRAILS`). `PIIRedactor` rewrites emails/phones/SSNs/Luhn-valid card numbers to typed numbered placeholders (`<EMAIL_1>`), tuned for precision so pasted math data survives; `PromptInjectionFilter` blocks high-confidence instruction-override/system-prompt-exfiltration phrasings and returns a refusal without calling the model.
-- **Storages** (`src/storages/`) — the persistence dependency-injection seam: `Protocol` interfaces (`UserStore`, `ChatThreadStore` in `interface.py`) that callers depend on, a Postgres/`SQLModel` implementation under `postgres/` (Alembic-migrated), and `providers.py` as the one place a `Protocol` is wired to a concrete backend via FastAPI `Depends`.
+- **Storages** (`src/storages/`) — the persistence dependency-injection seam: `Protocol` interfaces (`UserStore`, `ChatThreadStore`, `ObjectStore` in `interface.py`) that callers depend on, a Postgres/`SQLModel` implementation under `postgres/` (Alembic-migrated) plus a RustFS (S3-compatible) implementation under `rustfs/` for uploaded images, and `providers.py` as the one place a `Protocol` is wired to a concrete backend via FastAPI `Depends`.
 - **Auth** (`src/auth/`) — argon2 password hashing, short-lived JWT access tokens plus a rotating refresh token (HttpOnly cookie, tracked by `jti` in the `RefreshToken` table so it can be revoked/rotated), depends only on `storages`'s `Protocol` types (never a session or the `storages.postgres.*` classes directly). `get_current_user` is required on every `/tutor/*` route; `ChatThreadOwner` scopes chat threads to the user that started them.
 
 - **Evals** (`src/ai_tutor/evals/`) — golden-set runner: cases run through the live flows and score against named criteria, via deterministic code checks (answer correctness, hint leakage, tool usage, guardrail blocks) plus an LLM-as-judge module (one criterion per call, reasoning-before-verdict) for pedagogy qualities. `just eval` runs the seed set against real models; per-criterion means feed future CI thresholds.
@@ -67,12 +67,13 @@ just ollama-down         # stop the local model server
 ### Infrastructure (docker compose)
 
 ```bash
-just up          # postgres only (just down to stop)
-just db-migrate  # apply Alembic migrations (user accounts, chat thread ownership)
+just up          # postgres + rustfs (just down to stop)
+just db-migrate  # apply Alembic migrations (user accounts, chat thread ownership, uploaded files)
 just seed        # apply seed data (db/seed/*.sql) via goose, e.g. a local demo user
 ```
 
 - **postgres** (`:5433`) — backs the custom FastAPI app's `chat_graph` checkpointer (conversation history, via `langgraph-checkpoint-postgres`, tables created automatically on startup) plus user accounts for auth (`langgraph dev`'s own graph API uses in-memory checkpointing and doesn't need it). Run `just db-migrate` once after `just up` before the first register/login call.
+- **rustfs** (`:9000` S3 API, `:9001` console) — self-hosted S3-compatible object store backing `POST /tutor/files` (uploaded images for chat/hints/solution). Bucket is created automatically on startup, same "no manual setup" pattern as the checkpointer tables.
 - Seed data lives in `db/seed/*.sql` and is applied with [goose](https://github.com/pressly/goose) (`mise`-managed), tracked in its own `goose_seed_revisions` table — separate from Alembic's schema migrations. `just db-makeseed name` scaffolds a new sequential seed file; `just seed-down` rolls back the most recent one.
 
 ## Run
@@ -84,16 +85,18 @@ just start  # or just the FastAPI app
 
 Endpoints:
 
-- `GET /` — web UI (`web/`): chat with token streaming, hints, worked solutions, circuit-state health badge
+- `GET /` — web UI (`web/`): chat with token streaming, image paste/upload attachments, hints, worked solutions, circuit-state health badge
 - `GET /health` — liveness + circuit breaker state per provider
 - `POST /auth/register` — `{"email": "...", "password": "..."}` → created user
 - `POST /auth/login` — `{"email": "...", "password": "..."}` → `{"access_token": "...", "token_type": "bearer"}`; also sets an HttpOnly refresh-token cookie (scoped to `/auth`)
 - `POST /auth/refresh` — exchanges the refresh-token cookie for a new access token, rotating the cookie in the same call
 - `POST /auth/logout` — revokes the refresh token and clears its cookie
 - `GET /auth/me` — the authenticated user
-- `POST /tutor/hints` — *(requires `Authorization: Bearer <token>`)* `{"question": "...", "student_attempt": "..."}` → progressive hints (no answer)
-- `POST /tutor/solution` — *(requires auth)* `{"question": "..."}` → overview, steps, final answer
-- `POST /tutor/chat/stream` — *(requires auth)* `{"message": "..."}` → SSE token stream, scoped to the caller's own threads
+- `POST /tutor/files` — *(requires auth)* multipart image upload → `{"path": "/tutor/files/<key>"}`, to attach via `image_path` below
+- `GET /tutor/files/{key}` — *(requires auth)* streams a previously uploaded image (404 if not owned by the caller)
+- `POST /tutor/hints` — *(requires `Authorization: Bearer <token>`)* `{"question": "...", "student_attempt": "...", "image_path": "..."}` → progressive hints (no answer)
+- `POST /tutor/solution` — *(requires auth)* `{"question": "...", "image_path": "..."}` → overview, steps, final answer
+- `POST /tutor/chat/stream` — *(requires auth)* `{"message": "...", "image_path": "..."}` → SSE token stream, scoped to the caller's own threads
 
 ## Test
 
@@ -104,7 +107,7 @@ just lint   # uv run ruff check .
 just fmt    # ruff check --fix + ruff format
 ```
 
-Tests stub LLM calls — no API keys are needed to run the suite. Auth/DB tests run against an in-memory SQLite engine (`tests/conftest.py`), never a real Postgres. Tests cover the circuit breaker state machine (`test_circuit_breaker.py`), gateway fallback/retry/skip logic (`test_gateway.py`), the gateway's stub hooks (`test_gateway_hooks.py`), graph routing (`test_graph.py`), guardrails (`test_guardrails.py`), auth (`test_auth.py`), the API layer including chat-thread ownership (`test_app.py`), the sample tools (`test_tools.py`), and the flow's tool loop (`test_tool_loop.py`).
+Tests stub LLM calls — no API keys are needed to run the suite. Auth/DB tests run against an in-memory SQLite engine (`tests/conftest.py`), never a real Postgres; uploaded-image tests use an in-memory `FakeObjectStore` (also in `tests/conftest.py`), never a real RustFS. Tests cover the circuit breaker state machine (`test_circuit_breaker.py`), gateway fallback/retry/skip logic including vision-model routing (`test_gateway.py`), the gateway's stub hooks (`test_gateway_hooks.py`), graph routing (`test_graph.py`), guardrails (`test_guardrails.py`), module content rendering (`test_modules.py`), auth (`test_auth.py`), the API layer including chat-thread ownership and uploaded-file endpoints (`test_app.py`), the sample tools (`test_tools.py`), and the flow's tool loop including image-attachment hydration (`test_tool_loop.py`).
 
 Run a single test: `uv run pytest tests/test_gateway.py::test_name -v`
 

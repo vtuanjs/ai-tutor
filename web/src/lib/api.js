@@ -48,6 +48,31 @@ export async function postJSON(url, body) {
   return res.json();
 }
 
+// Uploads a File/Blob as multipart form data — no explicit Content-Type, the
+// browser sets the multipart boundary itself. Same auth/401-retry behavior
+// as getJSON/postJSON since it goes through authedFetch too.
+export async function uploadFile(url, file) {
+  const formData = new FormData();
+  formData.append("file", file);
+  const res = await authedFetch(url, { method: "POST", body: formData });
+  if (!res.ok) {
+    const detail = await res.json().catch(() => null);
+    throw new Error(detail?.detail || `HTTP ${res.status}`);
+  }
+  return res.json();
+}
+
+// Fetches an authenticated resource (e.g. /tutor/files/{key}) and returns a
+// local blob URL — plain <img src> can't carry our Bearer header, so
+// Markdown.jsx swaps attached-image tags to this instead of the raw path.
+// Caller must URL.revokeObjectURL it when done.
+export async function fetchBlobUrl(url) {
+  const res = await authedFetch(url);
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const blob = await res.blob();
+  return URL.createObjectURL(blob);
+}
+
 // Consumes an SSE response from /tutor/chat/stream, invoking `onEvent(event,
 // data)` per frame. sse-starlette emits CRLF frame separators.
 export async function streamChat(body, onEvent) {

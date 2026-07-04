@@ -95,3 +95,32 @@ async def test_no_tool_capable_model_degrades_to_plain_chat():
     replies = await make_flow(gateway).chat_reply()
     assert replies[-1].content == "plain"
     assert "tools" not in gateway.calls[-1]
+
+
+async def test_chat_image_block_is_attached_to_the_newest_message_only_for_the_call():
+    image_block = {"type": "image_url", "image_url": {"url": "data:image/png;base64,Zm9v"}}
+    gateway = ScriptedGateway([AIMessage(content="I see a picture")])
+    state = TutorState(
+        routing_command=RoutingCommand.CHAT,
+        messages=[HumanMessage(content="what is this?\n\n![attached image](/tutor/files/abc.png)")],
+    )
+    context = TutorContext(chat_image_block=image_block)
+    flow = TutorFlow(state, context, gateway=gateway)
+
+    await flow.chat_reply()
+
+    sent_messages = gateway.calls[0]["messages"]
+    newest = sent_messages[-1]
+    assert newest.content == [
+        {"type": "text", "text": "what is this?\n\n![attached image](/tutor/files/abc.png)"},
+        image_block,
+    ]
+    # The persisted state must never be mutated by the hydration step.
+    assert state.messages[0].content == "what is this?\n\n![attached image](/tutor/files/abc.png)"
+
+
+async def test_no_chat_image_block_leaves_message_content_as_plain_text():
+    gateway = ScriptedGateway([AIMessage(content="plain reply")])
+    replies = await make_flow(gateway, tool_names=()).chat_reply()
+    assert replies[-1].content == "plain reply"
+    assert isinstance(gateway.calls[0]["messages"][-1].content, str)

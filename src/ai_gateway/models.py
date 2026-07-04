@@ -31,3 +31,22 @@ class Model(str, Enum):
 # models). Everything else is assumed tool-capable, including models not yet
 # in this enum — see AIGateway._supports_tools.
 TOOL_INCAPABLE_MODELS: frozenset[Model] = frozenset()
+
+# Models known to accept image content in a chat message — an allowlist,
+# opposite polarity from TOOL_INCAPABLE_MODELS above. Tool-calling is broadly
+# supported so "assume capable, list exceptions" is safe; vision is the
+# exception among today's configured models (Ollama's qwen3:4b and Alibaba's
+# qwen-turbo/plus/max are text-only chat models — only their separate
+# unlisted "-vl-" variants see images), so "assume incapable, list
+# exceptions" is the safe default — see AIGateway._supports_vision.
+VISION_CAPABLE_MODELS: frozenset[Model] = frozenset(
+    {
+        Model.GPT_4O_MINI,
+        Model.GPT_4O,
+        Model.CLAUDE_HAIKU_4_5,
+        Model.CLAUDE_SONNET_4_5,
+        Model.GEMINI_2_5_FLASH,
+        Model.GEMINI_2_5_PRO,
+        Model.GEMINI_2_5_FLASH_LITE,
+    }
+)

@@ -43,6 +43,14 @@ class TutorContext(BaseModel):
     # latest user message before the model is called. Empty -> no checks.
     chat_guardrail_names: list[str] = Field(default_factory=list)
 
+    # A LangChain image content block (see ai_gateway.multimodal.
+    # image_content_block) for an image attached to the newest chat turn.
+    # Set per-invocation by api/app.py, which is the only layer allowed to
+    # touch storages.ObjectStore — never persisted, since context (unlike
+    # state.messages) isn't checkpointed. TutorFlow.chat_reply attaches it
+    # to the newest message for the gateway call only.
+    chat_image_block: dict | None = None
+
     chat_temperature: float = 0.5
     hint_temperature: float = 0.3
     solution_temperature: float = 0.0

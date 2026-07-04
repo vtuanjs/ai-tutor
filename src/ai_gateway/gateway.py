@@ -27,7 +27,7 @@ from ai_gateway.cache import ChatCache, NullCache
 from ai_gateway.circuit_breaker import CircuitBreaker, CircuitOpenError
 from ai_gateway.errors import AllProvidersFailedError, GatewayError
 from ai_gateway.tracing import CallEvent, GatewayTracer, NullTracer
-from ai_gateway.models import TOOL_INCAPABLE_MODELS, Model
+from ai_gateway.models import TOOL_INCAPABLE_MODELS, VISION_CAPABLE_MODELS, Model
 from ai_gateway.providers import Provider
 from ai_gateway.settings import Settings, get_settings
 from pkg.utils import exponential_backoff_delay, is_transient, parse_model_id
@@ -42,6 +42,22 @@ _PROVIDER_KEY_FIELDS = {
 }
 
 DEFAULT_THINKING_BUDGET_TOKENS = 2048
+
+
+def _messages_have_image(messages: Sequence[BaseMessage] | str) -> bool:
+    """True if any message's content is a multimodal block list containing
+    an image part — the same implicit-trigger style as `tools=` already
+    uses to narrow the chain, so callers don't need a separate flag."""
+    if isinstance(messages, str):
+        return False
+    for message in messages:
+        content = getattr(message, "content", None)
+        if not isinstance(content, list):
+            continue
+        for block in content:
+            if isinstance(block, dict) and block.get("type") in ("image_url", "image"):
+                return True
+    return False
 
 
 def _thinking_kwargs(provider_enum: Provider | None, budget_tokens: int) -> dict[str, Any]:
@@ -105,7 +121,11 @@ class AIGateway:
         with no such mode ignore the flag. Not wired into any task/tier yet —
         pass it explicitly per call until routing policy is decided.
         """
-        candidates = self._candidate_models(model_chain, require_tools=bool(tools))
+        candidates = self._candidate_models(
+            model_chain,
+            require_tools=bool(tools),
+            require_vision=_messages_have_image(messages),
+        )
         logger.debug("chat(): candidate models=%s", candidates)
         # Only plain text completions with no extended reasoning are
         # cacheable — schema/tool/thinking calls carry state the cache key
@@ -229,17 +249,24 @@ class AIGateway:
     # -- internals -----------------------------------------------------------
 
     def _candidate_models(
-        self, model_chain: Sequence[str] | None, *, require_tools: bool = False
+        self,
+        model_chain: Sequence[str] | None,
+        *,
+        require_tools: bool = False,
+        require_vision: bool = False,
     ) -> list[str]:
         chain = list(model_chain or self._settings.default_model_chain)
         available = [m for m in chain if self._has_credentials(parse_model_id(m)[0])]
         if not available:
             raise GatewayError(f"No model in chain {chain} has credentials configured; check .env")
         if require_tools:
-            tool_capable = [m for m in available if self._supports_tools(m)]
-            if not tool_capable:
+            available = [m for m in available if self._supports_tools(m)]
+            if not available:
                 raise GatewayError(f"No model in chain {chain} supports tool-calling")
-            return tool_capable
+        if require_vision:
+            available = [m for m in available if self._supports_vision(m)]
+            if not available:
+                raise GatewayError(f"No model in chain {chain} supports image input")
         return available
 
     def _supports_tools(self, model_id: str) -> bool:
@@ -250,6 +277,16 @@ class AIGateway:
             # Unrecognized model: assume tool-capable, let the call fail naturally if not.
             return True
         return model_enum not in TOOL_INCAPABLE_MODELS
+
+    def _supports_vision(self, model_id: str) -> bool:
+        _, model = parse_model_id(model_id)
+        try:
+            model_enum = Model(model)
+        except ValueError:
+            # Unrecognized model: assume vision-incapable — unlike tool-calling,
+            # most configured models can't see images, so this is an allowlist.
+            return False
+        return model_enum in VISION_CAPABLE_MODELS
 
     def _has_credentials(self, provider: str) -> bool:
         try:

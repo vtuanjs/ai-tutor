@@ -8,7 +8,7 @@ touching call sites. `storages.postgres` is the only implementation today.
 from datetime import datetime
 from typing import Protocol
 
-from storages.postgres.models import ChatThreadOwner, RefreshToken, User
+from storages.postgres.models import ChatThreadOwner, RefreshToken, UploadedFile, User
 
 
 class UserStore(Protocol):
@@ -46,3 +46,26 @@ class RefreshTokenStore(Protocol):
     ) -> RefreshToken: ...
 
     async def revoke(self, token: RefreshToken) -> None: ...
+
+
+class ObjectStore(Protocol):
+    """Contract for binary blob storage (uploaded images today). Backed by
+    RustFS, an S3-compatible self-hosted object store — see
+    `storages.rustfs`, the sibling package to `storages.postgres`."""
+
+    async def put(self, key: str, data: bytes, *, content_type: str) -> None: ...
+
+    async def get(self, key: str) -> tuple[bytes, str]: ...
+
+
+class UploadedFileStore(Protocol):
+    """Contract for uploaded-file ownership metadata — which user uploaded
+    a given object key, so `GET /tutor/files/{key}` can 404 (not 403) on a
+    key the caller doesn't own, same existence-hiding pattern as
+    `ChatThreadStore.get_owner`."""
+
+    async def create(
+        self, *, user_id: int, object_key: str, content_type: str, size_bytes: int
+    ) -> UploadedFile: ...
+
+    async def get_by_key(self, object_key: str) -> UploadedFile | None: ...

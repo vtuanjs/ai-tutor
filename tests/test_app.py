@@ -34,7 +34,7 @@ async def _stream_chat_body(client, auth_headers, monkeypatch, fake_astream) -> 
 async def test_chat_stream_emits_error_event_on_gateway_error(
     client, auth_headers, monkeypatch, exc
 ):
-    async def fake_astream(state, config, stream_mode):
+    async def fake_astream(state, config, context=None, stream_mode=None):
         raise exc
         yield  # pragma: no cover — makes this an async generator
 
@@ -56,7 +56,7 @@ async def test_chat_stream_emits_status_events_from_the_flow(client, auth_header
     `status` events, in the order the flow emits them; the final reply then
     arrives as `token` events."""
 
-    async def fake_astream(state, config, stream_mode):
+    async def fake_astream(state, config, context=None, stream_mode=None):
         yield ("custom", {"status": "thinking"})
         yield ("custom", {"status": "delegating", "agent": "math_tools_agent"})
         yield ("custom", {"status": "calling_tool", "tool": "calculate"})
@@ -159,7 +159,7 @@ async def test_a_user_cannot_read_another_users_chat_thread(client, monkeypatch)
     owner_headers = await _register_and_login(client, "owner@example.com")
     other_headers = await _register_and_login(client, "other@example.com")
 
-    async def fake_astream(state, config, stream_mode):
+    async def fake_astream(state, config, context=None, stream_mode=None):
         yield ("updates", {"chat": {"messages": [AIMessage(content="the answer is 42")]}})
 
     class FakeSnapshot:
@@ -184,3 +184,108 @@ async def test_a_user_cannot_read_another_users_chat_thread(client, monkeypatch)
 
     assert owner_response.status_code == 200
     assert other_response.status_code == 404
+
+
+async def test_upload_file_round_trip(client, auth_headers):
+    response = await client.post(
+        "/tutor/files",
+        files={"file": ("q.png", b"fake png bytes", "image/png")},
+        headers=auth_headers,
+    )
+    assert response.status_code == 200
+    path = response.json()["path"]
+    assert path.startswith("/tutor/files/")
+
+    get_response = await client.get(path, headers=auth_headers)
+    assert get_response.status_code == 200
+    assert get_response.content == b"fake png bytes"
+    assert get_response.headers["content-type"] == "image/png"
+
+
+async def test_upload_file_rejects_unsupported_content_type(client, auth_headers):
+    response = await client.post(
+        "/tutor/files",
+        files={"file": ("q.txt", b"not an image", "text/plain")},
+        headers=auth_headers,
+    )
+    assert response.status_code == 415
+
+
+async def test_get_file_404s_for_a_key_uploaded_by_another_user(client):
+    owner_headers = await _register_and_login(client, "file-owner@example.com")
+    other_headers = await _register_and_login(client, "file-other@example.com")
+
+    upload = await client.post(
+        "/tutor/files",
+        files={"file": ("q.png", b"bytes", "image/png")},
+        headers=owner_headers,
+    )
+    path = upload.json()["path"]
+
+    owner_get = await client.get(path, headers=owner_headers)
+    other_get = await client.get(path, headers=other_headers)
+
+    assert owner_get.status_code == 200
+    assert other_get.status_code == 404
+
+
+async def test_chat_stream_persists_image_path_not_base64(client, auth_headers, monkeypatch):
+    """The checkpointed message must carry the markdown-embedded path, never
+    the uploaded bytes — that's what keeps the checkpointer table small."""
+    upload = await client.post(
+        "/tutor/files",
+        files={"file": ("q.png", b"fake png bytes", "image/png")},
+        headers=auth_headers,
+    )
+    path = upload.json()["path"]
+
+    captured_state = {}
+
+    async def fake_astream(state, config, context=None, stream_mode=None):
+        captured_state["state"] = state
+        captured_state["context"] = context
+        yield ("updates", {"chat": {"messages": [AIMessage(content="I see a picture")]}})
+
+    monkeypatch.setattr(app_module.chat_graph, "astream", fake_astream)
+    async with client.stream(
+        "POST",
+        "/tutor/chat/stream",
+        json={"message": "what is this?", "image_path": path},
+        headers=auth_headers,
+    ) as response:
+        async for _ in response.aiter_bytes():
+            pass
+
+    persisted_content = captured_state["state"].messages[0].content
+    assert persisted_content == f"what is this?\n\n![attached image]({path})"
+    assert "fake png bytes".encode().hex() not in persisted_content
+    assert captured_state["context"].chat_image_block == {
+        "type": "image_url",
+        "image_url": {"url": "data:image/png;base64,ZmFrZSBwbmcgYnl0ZXM="},
+    }
+
+
+async def test_hints_hydrates_image_path_into_a_data_url(client, auth_headers, monkeypatch):
+    upload = await client.post(
+        "/tutor/files",
+        files={"file": ("q.png", b"fake png bytes", "image/png")},
+        headers=auth_headers,
+    )
+    path = upload.json()["path"]
+
+    captured_state = {}
+
+    async def fake_ainvoke(state, config=None):
+        captured_state["state"] = state
+        return {"hints": type("Hints", (), {"hints": ["hint 1"]})()}
+
+    monkeypatch.setattr(app_module.graph, "ainvoke", fake_ainvoke)
+    response = await client.post(
+        "/tutor/hints",
+        json={"question": "solve for x", "image_path": path},
+        headers=auth_headers,
+    )
+    assert response.status_code == 200
+    assert (
+        captured_state["state"].question_image_url == "data:image/png;base64,ZmFrZSBwbmcgYnl0ZXM="
+    )

@@ -25,6 +25,8 @@ dependencies = [
     "greenlet>=3.1",
     "langfuse>=4.13.0",
     "langgraph-checkpoint-postgres>=3.1.0",
+    "aioboto3>=13.0",
+    "python-multipart>=0.0.20",
 ]
 
 [project.optional-dependencies]

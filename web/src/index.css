@@ -72,6 +72,7 @@ body {
 }
 
 .chat-log {
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: 0.7rem;
@@ -83,6 +84,31 @@ body {
   border: 1px solid rgba(255, 255, 255, 0.08);
   border-radius: 10px;
   margin-bottom: 0.9rem;
+}
+
+.chat-main.drag-active .chat-log {
+  border-color: #5b8def;
+  border-style: dashed;
+}
+
+.drop-overlay {
+  position: sticky;
+  top: 0;
+  left: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  min-height: 200px;
+  color: #5b8def;
+  font-weight: 500;
+  pointer-events: none;
+}
+
+.image-attachment-field.drag-active {
+  outline: 2px dashed #5b8def;
+  outline-offset: 4px;
+  border-radius: 8px;
 }
 
 .msg {
@@ -150,6 +176,23 @@ body {
 .markdown-body .katex-display {
   overflow-x: auto;
   overflow-y: hidden;
+}
+.markdown-body img {
+  max-width: 100%;
+  border-radius: 6px;
+}
+
+.chat-image-preview {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px;
+}
+.chat-image-preview img {
+  max-height: 64px;
+  max-width: 96px;
+  border-radius: 6px;
+  object-fit: cover;
 }
 
 /* Cards (hints, solution steps) */

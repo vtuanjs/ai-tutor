@@ -22,33 +22,44 @@ export function useChatStream({ threadId, setActiveThreadId, messages, setMessag
   const [sending, setSending] = useState(false);
   const [status, setStatus] = useState(null);
 
-  async function send(text) {
+  async function send(text, imagePath) {
     if (!text || sending) return;
     setSending(true);
     setStatus(statusText({ status: "thinking" }));
     const assistantIndex = messages.length + 1;
-    setMessages((prev) => [...prev, { role: "user", content: text }, { role: "assistant", content: "" }]);
+    // Mirror what the server persists (message text + a markdown image
+    // link) in the locally-appended bubble too, so an attached image
+    // renders inline immediately instead of only after a thread reload.
+    const displayText = imagePath ? `${text}\n\n![attached image](${imagePath})` : text;
+    setMessages((prev) => [
+      ...prev,
+      { role: "user", content: displayText },
+      { role: "assistant", content: "" },
+    ]);
 
     let replyText = "";
     try {
-      await streamChat({ message: text, thread_id: threadId }, (event, data) => {
-        if (event === "thread") {
-          setActiveThreadId(data);
-        } else if (event === "status") {
-          setStatus(statusText(JSON.parse(data)));
-        } else if (event === "token") {
-          setStatus(null);
-          replyText += data;
-          const snapshot = replyText;
-          setMessages((prev) => {
-            const next = [...prev];
-            next[assistantIndex] = { role: "assistant", content: snapshot };
-            return next;
-          });
-        } else if (event === "error") {
-          setMessages((prev) => [...prev, { role: "error", content: data }]);
+      await streamChat(
+        { message: text, thread_id: threadId, image_path: imagePath || null },
+        (event, data) => {
+          if (event === "thread") {
+            setActiveThreadId(data);
+          } else if (event === "status") {
+            setStatus(statusText(JSON.parse(data)));
+          } else if (event === "token") {
+            setStatus(null);
+            replyText += data;
+            const snapshot = replyText;
+            setMessages((prev) => {
+              const next = [...prev];
+              next[assistantIndex] = { role: "assistant", content: snapshot };
+              return next;
+            });
+          } else if (event === "error") {
+            setMessages((prev) => [...prev, { role: "error", content: data }]);
+          }
         }
-      });
+      );
     } catch (err) {
       setMessages((prev) => [...prev, { role: "error", content: String(err) }]);
     } finally {

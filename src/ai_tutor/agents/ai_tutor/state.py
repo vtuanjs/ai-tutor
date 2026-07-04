@@ -29,6 +29,11 @@ class TutorState(BaseModel):
     # Set by the client.
     question: str | None = None
     student_attempt: str | None = None
+    # A `data:` URI for an image of the question (hint/solution commands
+    # only). Hydrated by api/app.py from storages.ObjectStore before
+    # invocation — safe to carry here since hint/solution state, unlike
+    # chat's `messages`, is never checkpointed.
+    question_image_url: str | None = None
 
     # Free-form tutoring conversation (used by the "chat" command).
     messages: Annotated[list[Any], add_messages] = Field(default_factory=list)

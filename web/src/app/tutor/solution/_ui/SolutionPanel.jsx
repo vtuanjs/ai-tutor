@@ -1,5 +1,7 @@
 import { Alert, Button, Flex, Form, Input, Typography } from "antd";
 import Markdown from "../../../../components/common/Markdown.jsx";
+import ImageAttachmentField from "../../../../components/common/ImageAttachmentField.jsx";
+import { useImageAttachment } from "../../../../hooks/useImageAttachment.js";
 import { useSolution } from "../_logic/useSolution.js";
 
 function Card({ label, content, variant }) {
@@ -13,10 +15,16 @@ function Card({ label, content, variant }) {
 
 export default function SolutionPanel() {
   const { submit, loading, error, solution } = useSolution();
+  const image = useImageAttachment();
+
+  function handleFinish(values) {
+    submit({ ...values, image_path: image.path });
+    image.clear();
+  }
 
   return (
     <Flex vertical gap={16} className="panel-body">
-      <Form layout="vertical" name="solution" onFinish={submit}>
+      <Form layout="vertical" name="solution" onFinish={handleFinish}>
         <Form.Item
           name="question"
           label="Question"
@@ -24,6 +32,7 @@ export default function SolutionPanel() {
         >
           <Input.TextArea rows={3} placeholder="e.g. Solve x² − 5x + 6 = 0" />
         </Form.Item>
+        <ImageAttachmentField image={image} />
         <Form.Item>
           <Button type="primary" htmlType="submit" loading={loading}>
             Get worked solution

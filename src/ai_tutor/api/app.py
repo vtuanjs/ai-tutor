@@ -16,7 +16,8 @@ import re
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import Depends, FastAPI, HTTPException
+from fastapi import Depends, FastAPI, File, HTTPException, UploadFile
+from fastapi.responses import Response
 from fastapi.staticfiles import StaticFiles
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage
 from langfuse import propagate_attributes
@@ -28,9 +29,9 @@ from psycopg_pool import AsyncConnectionPool
 from pydantic import BaseModel
 from sse_starlette.sse import EventSourceResponse
 
-from ai_tutor.agents.ai_tutor.graph import graph, graph_builder
+from ai_tutor.agents.ai_tutor.graph import default_context, graph, graph_builder
 from ai_tutor.agents.ai_tutor.state import RoutingCommand, TutorState
-from ai_gateway import GatewayError, get_gateway
+from ai_gateway import GatewayError, get_gateway, image_content_block
 from ai_gateway.settings import get_settings
 from auth import get_current_user
 from auth.router import router as auth_router
@@ -44,7 +45,16 @@ from middlewares import (
 from ai_tutor.modules.hint import HintOutput
 from ai_tutor.modules.solution import SolutionOutput
 from pkg.utils import uuid7
-from storages import ChatThreadStore, User, get_chat_thread_store
+from storages import (
+    ChatThreadStore,
+    ObjectStore,
+    UploadedFileStore,
+    User,
+    get_chat_thread_store,
+    get_object_store,
+    get_uploaded_file_store,
+)
+from storages.rustfs import ensure_bucket
 
 _LOG_DIR = Path(__file__).resolve().parents[3] / "logs"
 _LOG_DIR.mkdir(exist_ok=True)
@@ -110,6 +120,28 @@ _CHUNK_RE = re.compile(r"\S+\s*")
 # short enough to fit a single line in the list.
 _THREAD_TITLE_MAX_LEN = 60
 
+# Uploaded-image constraints for POST /tutor/files.
+_ALLOWED_IMAGE_CONTENT_TYPES = {"image/png", "image/jpeg", "image/webp", "image/gif"}
+_MAX_UPLOAD_BYTES = 8 * 1024 * 1024
+_FILES_PATH_PREFIX = "/tutor/files/"
+
+
+def _object_key_from_path(path: str) -> str:
+    if not path.startswith(_FILES_PATH_PREFIX):
+        raise HTTPException(status_code=400, detail=f"Invalid file path {path!r}")
+    return path.removeprefix(_FILES_PATH_PREFIX)
+
+
+async def _hydrate_image_url(image_path: str | None, object_store: ObjectStore) -> str | None:
+    """Fetch an uploaded image and return it as a `data:` URI, for the
+    checkpointer-free hint/solution flows only — safe to hydrate eagerly
+    since that state is never persisted (unlike chat, see chat_stream)."""
+    if not image_path:
+        return None
+    data, content_type = await object_store.get(_object_key_from_path(image_path))
+    return image_content_block(data, content_type)["image_url"]["url"]
+
+
 # Plain psycopg DSN for the checkpoint tables (langgraph-checkpoint-postgres
 # uses psycopg directly, not SQLAlchemy) — separate from storages'
 # DATABASE_URL (an SQLAlchemy "+asyncpg" DSN for the ORM-backed User/
@@ -130,6 +162,7 @@ chat_graph = graph_builder.compile(checkpointer=InMemorySaver())
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     global chat_graph
+    await ensure_bucket()
     pool = AsyncConnectionPool(
         conninfo=_CHECKPOINT_DATABASE_URL,
         kwargs={"autocommit": True, "row_factory": dict_row, "prepare_threshold": 0},
@@ -170,11 +203,20 @@ def _langfuse_callbacks() -> list:
 class QuestionRequest(BaseModel):
     question: str
     student_attempt: str | None = None
+    # Path returned by POST /tutor/files, e.g. "/tutor/files/<key>" — a photo
+    # of the question, not of the student's attempt.
+    image_path: str | None = None
 
 
 class ChatRequest(BaseModel):
     message: str
     thread_id: str | None = None
+    # Path returned by POST /tutor/files, e.g. "/tutor/files/<key>".
+    image_path: str | None = None
+
+
+class UploadedFileResponse(BaseModel):
+    path: str
 
 
 class ChatMessage(BaseModel):
@@ -199,15 +241,65 @@ async def health() -> dict:
     return {"status": "ok", "circuits": get_gateway().breaker_states()}
 
 
+@app.post("/tutor/files", response_model=UploadedFileResponse)
+async def upload_file(
+    file: UploadFile = File(...),
+    current_user: User = Depends(get_current_user),
+    object_store: ObjectStore = Depends(get_object_store),
+    uploaded_file_store: UploadedFileStore = Depends(get_uploaded_file_store),
+) -> UploadedFileResponse:
+    """Upload an image (paste or file picker) for later attachment to a chat
+    message, hint, or solution request. Returns a relative path — never a
+    full URL — the client prepends its own API host to load it."""
+    user_id_var.set(str(current_user.id))
+    if file.content_type not in _ALLOWED_IMAGE_CONTENT_TYPES:
+        raise HTTPException(
+            status_code=415, detail=f"Unsupported content type {file.content_type!r}"
+        )
+    data = await file.read()
+    if len(data) > _MAX_UPLOAD_BYTES:
+        raise HTTPException(status_code=413, detail="Image exceeds the 8 MB upload limit")
+    extension = file.content_type.split("/")[-1]
+    key = f"{uuid7()}.{extension}"
+    await object_store.put(key, data, content_type=file.content_type)
+    await uploaded_file_store.create(
+        user_id=current_user.id,
+        object_key=key,
+        content_type=file.content_type,
+        size_bytes=len(data),
+    )
+    return UploadedFileResponse(path=f"{_FILES_PATH_PREFIX}{key}")
+
+
+@app.get("/tutor/files/{key}")
+async def get_file(
+    key: str,
+    current_user: User = Depends(get_current_user),
+    object_store: ObjectStore = Depends(get_object_store),
+    uploaded_file_store: UploadedFileStore = Depends(get_uploaded_file_store),
+) -> Response:
+    """Serves a previously uploaded image. 404s (not 403) for a key the
+    caller didn't upload, same existence-hiding pattern as `get_chat_thread`."""
+    user_id_var.set(str(current_user.id))
+    uploaded = await uploaded_file_store.get_by_key(key)
+    if uploaded is None or uploaded.user_id != current_user.id:
+        raise HTTPException(status_code=404, detail=f"File {key!r} not found")
+    data, content_type = await object_store.get(key)
+    return Response(content=data, media_type=content_type)
+
+
 @app.post("/tutor/hints", response_model=HintOutput)
 async def hints(
-    body: QuestionRequest, current_user: User = Depends(get_current_user)
+    body: QuestionRequest,
+    current_user: User = Depends(get_current_user),
+    object_store: ObjectStore = Depends(get_object_store),
 ) -> HintOutput:
     user_id_var.set(str(current_user.id))
     state = TutorState(
         routing_command=RoutingCommand.HINT,
         question=body.question,
         student_attempt=body.student_attempt,
+        question_image_url=await _hydrate_image_url(body.image_path, object_store),
     )
     result = await _invoke(state, user_id=current_user.id)
     return result["hints"]
@@ -215,10 +307,16 @@ async def hints(
 
 @app.post("/tutor/solution", response_model=SolutionOutput)
 async def solution(
-    body: QuestionRequest, current_user: User = Depends(get_current_user)
+    body: QuestionRequest,
+    current_user: User = Depends(get_current_user),
+    object_store: ObjectStore = Depends(get_object_store),
 ) -> SolutionOutput:
     user_id_var.set(str(current_user.id))
-    state = TutorState(routing_command=RoutingCommand.SOLUTION, question=body.question)
+    state = TutorState(
+        routing_command=RoutingCommand.SOLUTION,
+        question=body.question,
+        question_image_url=await _hydrate_image_url(body.image_path, object_store),
+    )
     result = await _invoke(state, user_id=current_user.id)
     return result["solution"]
 
@@ -228,6 +326,7 @@ async def chat_stream(
     body: ChatRequest,
     current_user: User = Depends(get_current_user),
     chat_thread_store: ChatThreadStore = Depends(get_chat_thread_store),
+    object_store: ObjectStore = Depends(get_object_store),
 ) -> EventSourceResponse:
     """Stream a chat reply over SSE.
 
@@ -255,9 +354,24 @@ async def chat_stream(
         await chat_thread_store.create_owner(thread_id=thread_id, user_id=current_user.id)
     thread_id_var.set(thread_id)
     config = {"configurable": {"thread_id": thread_id}, "callbacks": _langfuse_callbacks()}
+
+    message_text = body.message
+    if body.image_path:
+        # Persisted history only ever gets the path (a few dozen bytes) —
+        # never the base64 bytes, which would bloat the checkpointer table
+        # linearly with every image ever sent in this thread. The actual
+        # image is hydrated below and passed via `context` (never
+        # checkpointed) so TutorFlow can attach it for this call only.
+        message_text = f"{body.message}\n\n![attached image]({body.image_path})"
     state = TutorState(
-        routing_command=RoutingCommand.CHAT, messages=[HumanMessage(content=body.message)]
+        routing_command=RoutingCommand.CHAT, messages=[HumanMessage(content=message_text)]
     )
+    context = default_context(state)
+    if body.image_path:
+        data, content_type = await object_store.get(_object_key_from_path(body.image_path))
+        context = context.model_copy(
+            update={"chat_image_block": image_content_block(data, content_type)}
+        )
 
     async def event_source():
         logger.debug("chat_stream: emitting thread event thread_id=%s", thread_id)
@@ -269,7 +383,7 @@ async def chat_stream(
             # instead of one disconnected trace per turn.
             with propagate_attributes(session_id=thread_id, user_id=str(current_user.id)):
                 async for mode, payload in chat_graph.astream(
-                    state, config, stream_mode=["custom", "updates"]
+                    state, config, context=context, stream_mode=["custom", "updates"]
                 ):
                     if mode == "custom":
                         yield {"event": "status", "data": json.dumps(payload)}

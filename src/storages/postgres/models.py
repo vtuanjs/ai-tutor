@@ -53,3 +53,19 @@ class RefreshToken(SQLModel, table=True):
     revoked_at: datetime | None = None
     created_at: datetime = Field(default_factory=_utcnow)
     updated_at: datetime = Field(default_factory=_utcnow)
+
+
+class UploadedFile(SQLModel, table=True):
+    """Ownership metadata for a blob in the `ObjectStore` (RustFS today).
+    The bytes themselves never touch Postgres — only who uploaded which
+    object key, so `GET /tutor/files/{key}` can scope access to the
+    uploader."""
+
+    __tablename__ = "uploadedfiles"
+
+    id: int | None = Field(default=None, primary_key=True)
+    user_id: int = Field(foreign_key="users.id", index=True)
+    object_key: str = Field(unique=True, index=True)
+    content_type: str
+    size_bytes: int
+    created_at: datetime = Field(default_factory=_utcnow)

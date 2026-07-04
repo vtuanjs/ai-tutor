@@ -9,13 +9,21 @@ means overriding these functions, not touching every call site.
 from fastapi import Depends
 from sqlmodel.ext.asyncio.session import AsyncSession
 
-from storages.interface import ChatThreadStore, RefreshTokenStore, UserStore
+from storages.interface import (
+    ChatThreadStore,
+    ObjectStore,
+    RefreshTokenStore,
+    UploadedFileStore,
+    UserStore,
+)
 from storages.postgres import (
     PostgresChatThreadStore,
     PostgresRefreshTokenStore,
+    PostgresUploadedFileStore,
     PostgresUserStore,
     get_session,
 )
+from storages.rustfs import RustfsObjectStore, get_boto_session
 
 
 async def get_user_store(session: AsyncSession = Depends(get_session)) -> UserStore:
@@ -30,3 +38,13 @@ async def get_refresh_token_store(
     session: AsyncSession = Depends(get_session),
 ) -> RefreshTokenStore:
     return PostgresRefreshTokenStore(session)
+
+
+async def get_uploaded_file_store(
+    session: AsyncSession = Depends(get_session),
+) -> UploadedFileStore:
+    return PostgresUploadedFileStore(session)
+
+
+async def get_object_store() -> ObjectStore:
+    return RustfsObjectStore(get_boto_session())

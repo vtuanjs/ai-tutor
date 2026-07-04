@@ -9,7 +9,7 @@ from datetime import UTC, datetime
 from sqlmodel import select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
-from storages.postgres.models import ChatThreadOwner, RefreshToken, User
+from storages.postgres.models import ChatThreadOwner, RefreshToken, UploadedFile, User
 
 
 class PostgresUserStore:
@@ -79,3 +79,25 @@ class PostgresRefreshTokenStore:
         token.revoked_at = datetime.now(UTC).replace(tzinfo=None)
         self._session.add(token)
         await self._session.commit()
+
+
+class PostgresUploadedFileStore:
+    def __init__(self, session: AsyncSession) -> None:
+        self._session = session
+
+    async def create(
+        self, *, user_id: int, object_key: str, content_type: str, size_bytes: int
+    ) -> UploadedFile:
+        uploaded = UploadedFile(
+            user_id=user_id, object_key=object_key, content_type=content_type, size_bytes=size_bytes
+        )
+        self._session.add(uploaded)
+        await self._session.commit()
+        await self._session.refresh(uploaded)
+        return uploaded
+
+    async def get_by_key(self, object_key: str) -> UploadedFile | None:
+        result = await self._session.exec(
+            select(UploadedFile).where(UploadedFile.object_key == object_key)
+        )
+        return result.first()

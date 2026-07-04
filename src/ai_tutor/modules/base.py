@@ -39,8 +39,11 @@ class BaseModule(ABC, Generic[InputT, OutputT]):
         self.gateway = gateway or get_gateway()
 
     @abstractmethod
-    def render_input(self, data: InputT) -> str:
-        """Render the typed input into the human-turn prompt text."""
+    def render_input(self, data: InputT) -> str | list[dict]:
+        """Render the typed input into the human-turn prompt content: plain
+        text, or a multimodal content-block list (see
+        `ai_gateway.multimodal.image_content_block`) when the input carries
+        an image."""
 
     async def run(self, data: InputT) -> OutputT:
         result = await self.gateway.chat(

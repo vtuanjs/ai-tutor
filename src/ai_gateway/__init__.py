@@ -2,6 +2,7 @@ from ai_gateway.circuit_breaker import CircuitBreaker, CircuitOpenError, Circuit
 from ai_gateway.errors import AllProvidersFailedError, GatewayError
 from ai_gateway.gateway import AIGateway, get_gateway
 from ai_gateway.model_tier import ModelTier
+from ai_gateway.multimodal import image_content_block
 
 __all__ = [
     "AIGateway",
@@ -12,4 +13,5 @@ __all__ = [
     "GatewayError",
     "ModelTier",
     "get_gateway",
+    "image_content_block",
 ]
