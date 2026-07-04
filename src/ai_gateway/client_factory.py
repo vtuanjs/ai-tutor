@@ -12,7 +12,7 @@ from langchain.chat_models import init_chat_model
 from langchain_core.language_models.chat_models import BaseChatModel
 
 from ai_gateway.providers import Provider
-from ai_gateway.settings import Settings
+from ai_gateway.settings import OLLAMA_CLOUD_BASE_URL, Settings
 from ai_gateway.thinking import DEFAULT_THINKING_BUDGET_TOKENS, thinking_kwargs
 from pkg.utils import parse_model_id
 
@@ -23,6 +23,7 @@ PROVIDER_KEY_FIELDS = {
     Provider.ALIBABA: "alibaba_api_key",
     Provider.ANYAPI: "anyapi_api_key",
     Provider.GROQ: "groq_api_key",
+    Provider.OLLAMA: "ollama_api_key",
 }
 
 
@@ -40,6 +41,10 @@ def has_credentials(settings: Settings, provider: str) -> bool:
     provider_enum = parse_provider(provider)
     if provider_enum is None:
         return True
+    if provider_enum == Provider.OLLAMA:
+        # Ollama Cloud needs OLLAMA_API_KEY; pointed anywhere else (a
+        # self-hosted/local server) needs no auth at all.
+        return bool(settings.ollama_api_key) or settings.ollama_base_url != OLLAMA_CLOUD_BASE_URL
     key_field = PROVIDER_KEY_FIELDS.get(provider_enum)
     if key_field is None:
         return True
@@ -61,10 +66,18 @@ def build_chat_model(
     if max_tokens is not None:
         kwargs["max_tokens"] = max_tokens
     key_field = PROVIDER_KEY_FIELDS.get(provider_enum) if provider_enum else None
-    if key_field and getattr(settings, key_field):
+    if key_field and getattr(settings, key_field) and provider_enum != Provider.OLLAMA:
         kwargs["api_key"] = getattr(settings, key_field)
-    if provider_enum == Provider.OLLAMA and settings.ollama_base_url:
-        kwargs["base_url"] = settings.ollama_base_url
+    if provider_enum == Provider.OLLAMA:
+        # langchain_ollama.ChatOllama (and the underlying `ollama` SDK) take
+        # no `api_key` constructor kwarg — auth is a bearer token header
+        # instead, passed through `client_kwargs` to the SDK's httpx client.
+        if settings.ollama_base_url:
+            kwargs["base_url"] = settings.ollama_base_url
+        if settings.ollama_api_key:
+            kwargs["client_kwargs"] = {
+                "headers": {"Authorization": f"Bearer {settings.ollama_api_key}"}
+            }
     if provider_enum == Provider.OPENAI and settings.openai_base_url:
         kwargs["base_url"] = settings.openai_base_url
     if provider_enum == Provider.ALIBABA:

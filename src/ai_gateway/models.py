@@ -28,6 +28,15 @@ class Model(str, Enum):
     QWEN_PLUS = "qwen-plus"
     QWEN_MAX = "qwen-max"
 
+    # Ollama Cloud (https://ollama.com) — hosted models too large to run on
+    # local hardware, reached via Provider.OLLAMA with Settings.ollama_base_url
+    # pointed at ollama.com and an OLLAMA_API_KEY (see client_factory.py's
+    # Ollama-specific auth). The last-resort fallback for every chain now that
+    # local Ollama has been dropped. Text-only, tool-calling supported — both
+    # match MODEL_CAPABILITIES' defaults, so no explicit entry needed there.
+    OLLAMA_GPT_OSS_20B_CLOUD = "gpt-oss:20b-cloud"
+    OLLAMA_GPT_OSS_120B_CLOUD = "gpt-oss:120b-cloud"
+
     # AnyAPI (https://anyapi.ai) vendor slugs — an OpenAI-wire-format
     # aggregator (see Provider.ANYAPI), used to fill the Anthropic/Google
     # slots in the fallback chains with one key when native ANTHROPIC_API_KEY/
@@ -112,6 +121,8 @@ MODEL_CONTEXT_WINDOW: dict[Model, int] = {
     Model.GROQ_LLAMA_3_1_8B: 131_072,
     Model.GROQ_LLAMA_3_3_70B: 131_072,
     Model.GROQ_GPT_OSS_120B: 131_072,
+    Model.OLLAMA_GPT_OSS_20B_CLOUD: 131_072,
+    Model.OLLAMA_GPT_OSS_120B_CLOUD: 131_072,
 }
 
 
@@ -147,4 +158,6 @@ MODEL_MAX_COMPLETION_TOKENS: dict[Model, int] = {
     Model.GROQ_LLAMA_3_1_8B: 8_192,
     Model.GROQ_LLAMA_3_3_70B: 8_192,
     Model.GROQ_GPT_OSS_120B: 8_192,
+    Model.OLLAMA_GPT_OSS_20B_CLOUD: 8_192,
+    Model.OLLAMA_GPT_OSS_120B_CLOUD: 8_192,
 }

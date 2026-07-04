@@ -13,7 +13,7 @@ Project skills in `.claude/skills/` cover the recurring workflows — invoke the
 
 ## What this is
 
-Multi-agent AI tutor backend built on **LangGraph**, with a **multi-provider AI gateway** (circuit breaker + fallback chains). Every task, tiered or not, is cloud-first — OpenAI, Anthropic, Google, Alibaba (DashScope/Qwen), and Groq (fast open-weight models) are tried in order — with local Ollama (no key) as the free last-resort fallback if every cloud provider is unreachable, fails, or has no key configured, so the whole stack still runs for free with an empty `.env`.
+Multi-agent AI tutor backend built on **LangGraph**, with a **multi-provider AI gateway** (circuit breaker + fallback chains). Every task, tiered or not, is cloud-first — OpenAI, Anthropic, Google, Alibaba (DashScope/Qwen), and Groq (fast open-weight models) are tried in order — with Ollama Cloud (`OLLAMA_API_KEY`, free tier available) as the last-resort fallback if every other cloud provider is unreachable, fails, or has no key configured. Local Ollama is no longer in any default chain — dropped as too weak a fallback model; `just ollama-up` + overriding `OLLAMA_API_URL` back to `http://localhost:11434` still lets a developer run fully offline if they want to.
 
 ## Commands
 
@@ -27,7 +27,7 @@ just web-dev                # Vite dev server for the web UI (hot reload, proxie
 just web-build              # build the web UI into web/dist
 just web-test                # Playwright browser tests for the web UI (all backend calls mocked)
 just test                  # uv run pytest
-just eval                  # golden-set evals against the live stack (real models; empty .env = local Ollama)
+just eval                  # golden-set evals against the live stack (real models; empty .env = Ollama Cloud, needs OLLAMA_API_KEY)
 just lint                  # uv run ruff check .
 just fmt                   # ruff check --fix + ruff format
 just up / just down        # postgres + rustfs via docker compose (checkpointing, user accounts, uploaded images)
@@ -35,7 +35,10 @@ just db-migrate             # apply pending Alembic migrations (user accounts, c
 just db-makemigration message="..."  # autogenerate a migration from storages.postgres.models changes
 just seed / just seed-down   # apply/roll back seed data (db/seed/*.sql) via goose
 just db-makeseed name="..."   # scaffold a new sequential seed file in db/seed/
-just ollama-up / ollama-down  # local ollama server (native via mise, not docker)
+just ollama-up / ollama-down  # local ollama server (native via mise, not docker) — optional, no default chain uses it anymore
+just decrypt-env / encrypt-env  # sops+age: .env.enc <-> .env (secrets/age.txt, gitignored, holds the private key)
+just edit-env                   # edit .env.enc in $EDITOR via sops, then re-decrypt to .env
+just update-sops-keys           # re-encrypt .env.enc after changing recipients in .sops.yaml
 ```
 
 For frontend work, run `just dev` and `just web-dev` side by side — the Vite server serves the app with hot reload on its own port and proxies `/health` and `/tutor/*` to `just dev`'s FastAPI mount on :2024 (`just dev` never serves the built UI at `/`, even if `web/dist` exists — it keeps `/` free for LangGraph Studio's own API routes). For a production-style check, `just web-build` then `just start` serves the built app directly from FastAPI at `/`.

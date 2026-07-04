@@ -9,6 +9,11 @@ from ai_gateway.model_tier import ModelTier
 from ai_gateway.models import Model
 from ai_gateway.providers import Provider
 
+# Ollama Cloud's own host — the default ollama_base_url below, and also the
+# marker client_factory.has_credentials uses to tell "cloud" (needs
+# OLLAMA_API_KEY) apart from "self-hosted" (needs nothing) Ollama.
+OLLAMA_CLOUD_BASE_URL = "https://ollama.com"
+
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
@@ -60,11 +65,15 @@ class Settings(BaseSettings):
         validation_alias="GROQ_API_URL",
     )
 
-    # Local Ollama server. Needs no API key, so it doubles as the free
-    # last-resort fallback and the no-keys dev setup. Empty = let the Ollama
-    # client fall back to its own default (http://localhost:11434); only set
-    # when pointing at a non-default host.
-    ollama_base_url: str = Field(default="", validation_alias="OLLAMA_BASE_URL")
+    # Ollama Cloud (https://ollama.com) — the free/paid hosted last-resort
+    # fallback (see Ollama Cloud pricing: a free tier exists, rate-limited).
+    # Requires OLLAMA_API_KEY below; client_factory.build_chat_model sends it
+    # as an `Authorization: Bearer` header (langchain_ollama/the ollama SDK
+    # take no `api_key` constructor kwarg, unlike the other providers here).
+    # Overriding OLLAMA_API_URL to point at a self-hosted server instead needs
+    # no key at all — see client_factory.has_credentials.
+    ollama_base_url: str = Field(default=OLLAMA_CLOUD_BASE_URL, validation_alias="OLLAMA_API_URL")
+    ollama_api_key: str = Field(default="", validation_alias="OLLAMA_API_KEY")
 
     # Default model chain: used for any task with no tier/task chain of its
     # own (see TutorSettings.model_chain_for) — i.e. tasks not yet given a
@@ -80,7 +89,7 @@ class Settings(BaseSettings):
             Provider.ALIBABA.model_id(Model.QWEN_PLUS),
             Provider.ANYAPI.model_id(Model.ANYAPI_GEMMA_4_26B_FREE),
             Provider.GROQ.model_id(Model.GROQ_LLAMA_3_3_70B),
-            Provider.OLLAMA.model_id(Model.QWEN3_4B),
+            Provider.OLLAMA.model_id(Model.OLLAMA_GPT_OSS_120B_CLOUD),
         ]
     )
 
@@ -89,10 +98,11 @@ class Settings(BaseSettings):
     # TutorSettings.task_weights) tries the OpenAI (via OpenRouter) model
     # first, then Anthropic/Google models via AnyAPI (no native
     # ANTHROPIC_API_KEY/GOOGLE_API_KEY configured); the free AnyAPI vision
-    # model is the last-resort fallback for image-bearing calls (Ollama's
-    # qwen3:4b is text-only), with local Ollama as the final free fallback for
-    # everything else. Configurable via env, e.g.
-    # TIER_MODEL_CHAINS='{"heavy": ["openai:openai/gpt-4o"]}'.
+    # model is the last-resort fallback for image-bearing calls (the Ollama
+    # Cloud gpt-oss models below are text-only), with Ollama Cloud as the
+    # final fallback for everything else — no local Ollama in the chain
+    # anymore, it's too weak a model to be worth the extra hop. Configurable
+    # via env, e.g. TIER_MODEL_CHAINS='{"heavy": ["openai:openai/gpt-4o"]}'.
     tier_model_chains: dict[ModelTier, list[str]] = Field(
         default_factory=lambda: {
             ModelTier.LIGHT: [
@@ -102,7 +112,7 @@ class Settings(BaseSettings):
                 Provider.ALIBABA.model_id(Model.QWEN_TURBO),
                 Provider.ANYAPI.model_id(Model.ANYAPI_GEMMA_4_26B_FREE),
                 Provider.GROQ.model_id(Model.GROQ_LLAMA_3_1_8B),
-                Provider.OLLAMA.model_id(Model.QWEN3_4B),
+                Provider.OLLAMA.model_id(Model.OLLAMA_GPT_OSS_20B_CLOUD),
             ],
             ModelTier.STANDARD: [
                 Provider.OPENAI.model_id(Model.GPT_4O_MINI),
@@ -111,7 +121,7 @@ class Settings(BaseSettings):
                 Provider.ALIBABA.model_id(Model.QWEN_PLUS),
                 Provider.ANYAPI.model_id(Model.ANYAPI_GEMMA_4_26B_FREE),
                 Provider.GROQ.model_id(Model.GROQ_LLAMA_3_3_70B),
-                Provider.OLLAMA.model_id(Model.QWEN3_4B),
+                Provider.OLLAMA.model_id(Model.OLLAMA_GPT_OSS_20B_CLOUD),
             ],
             ModelTier.HEAVY: [
                 Provider.OPENAI.model_id(Model.GPT_4O),
@@ -120,7 +130,7 @@ class Settings(BaseSettings):
                 Provider.ALIBABA.model_id(Model.QWEN_MAX),
                 Provider.ANYAPI.model_id(Model.ANYAPI_GEMMA_4_26B_FREE),
                 Provider.GROQ.model_id(Model.GROQ_GPT_OSS_120B),
-                Provider.OLLAMA.model_id(Model.QWEN3_4B),
+                Provider.OLLAMA.model_id(Model.OLLAMA_GPT_OSS_120B_CLOUD),
             ],
         }
     )

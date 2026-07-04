@@ -21,20 +21,21 @@ jobs:
       - run: uv run ruff check .
       - run: uv run ruff format --check .
 
-  # Golden-set regression gate against the live stack. Only local Ollama is
-  # available in CI (no provider keys configured as secrets), which is the
-  # project's own free-tier fallback (see CLAUDE.md), so this exercises the
-  # same "empty .env" path any contributor gets locally. Kept off the PR
-  # critical path — a real model call is slower and noisier than the
-  # deterministic test suite above — and instead runs post-merge and
+  # Golden-set regression gate against the live stack. No cloud provider keys
+  # are configured as secrets, so every cloud provider is skipped and every
+  # chain falls through to Ollama Cloud — the project's own last-resort
+  # fallback (see CLAUDE.md) — using OLLAMA_API_KEY from repo secrets. Kept
+  # off the PR critical path — a real model call is slower and noisier than
+  # the deterministic test suite above — and instead runs post-merge and
   # nightly so a regression is caught within a day, not blocking every PR.
   eval:
     runs-on: ubuntu-latest
     if: github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    env:
+      OLLAMA_API_KEY: ${{ secrets.OLLAMA_API_KEY }}
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v3
       - uses: jdx/mise-action@v2
       - run: uv sync
-      - run: just ollama-up
       - run: just eval

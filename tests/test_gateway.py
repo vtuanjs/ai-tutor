@@ -66,6 +66,7 @@ def make_gateway(clients: dict[str, FakeClient], **settings_overrides) -> AIGate
         "openai_api_key": "sk-test",
         "anthropic_api_key": "sk-ant-test",
         "google_api_key": "",
+        "OLLAMA_API_KEY": "ollama-test",
         "llm_retry_base_seconds": 0.0,
         "circuit_failure_threshold": 2,
         **settings_overrides,
@@ -355,6 +356,57 @@ async def test_build_chat_model_rides_openai_wire_format_for_groq(monkeypatch):
     assert seen_kwargs["model_provider"] == "openai"
     assert seen_kwargs["base_url"] == "https://api.groq.com/openai/v1"
     assert seen_kwargs["api_key"] == "gsk-test"
+
+
+async def test_build_chat_model_sends_ollama_cloud_key_as_bearer_header(monkeypatch):
+    from ai_gateway.client_factory import build_chat_model
+    from ai_gateway.settings import Settings
+
+    seen_kwargs = {}
+
+    def fake_init_chat_model(model, **kwargs):
+        seen_kwargs.update(kwargs)
+        return "client"
+
+    monkeypatch.setattr("ai_gateway.client_factory.init_chat_model", fake_init_chat_model)
+    settings = Settings(_env_file=None, OLLAMA_API_KEY="ollama-test")
+    build_chat_model(settings, "ollama:gpt-oss:120b-cloud", 0.0)
+    assert settings.ollama_base_url == "https://ollama.com"
+    assert seen_kwargs["base_url"] == "https://ollama.com"
+    assert seen_kwargs["client_kwargs"] == {"headers": {"Authorization": "Bearer ollama-test"}}
+    assert "api_key" not in seen_kwargs
+
+
+async def test_build_chat_model_omits_ollama_auth_when_no_key(monkeypatch):
+    from ai_gateway.client_factory import build_chat_model
+    from ai_gateway.settings import Settings
+
+    seen_kwargs = {}
+
+    def fake_init_chat_model(model, **kwargs):
+        seen_kwargs.update(kwargs)
+        return "client"
+
+    monkeypatch.setattr("ai_gateway.client_factory.init_chat_model", fake_init_chat_model)
+    settings = Settings(_env_file=None)
+    build_chat_model(settings, "ollama:gpt-oss:120b-cloud", 0.0)
+    assert "client_kwargs" not in seen_kwargs
+    assert "api_key" not in seen_kwargs
+
+
+def test_has_credentials_requires_key_for_ollama_cloud_but_not_self_hosted():
+    from ai_gateway.client_factory import has_credentials
+    from ai_gateway.settings import Settings
+
+    cloud_no_key = Settings(_env_file=None)
+    assert cloud_no_key.ollama_base_url == "https://ollama.com"
+    assert has_credentials(cloud_no_key, "ollama") is False
+
+    cloud_with_key = Settings(_env_file=None, OLLAMA_API_KEY="ollama-test")
+    assert has_credentials(cloud_with_key, "ollama") is True
+
+    self_hosted = Settings(_env_file=None, OLLAMA_API_URL="http://localhost:11434")
+    assert has_credentials(self_hosted, "ollama") is True
 
 
 async def test_thinking_call_is_not_cached():

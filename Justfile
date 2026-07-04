@@ -123,3 +123,33 @@ lint:
 fmt:
     uv run ruff check --fix .
     uv run ruff format .
+
+# ─── Secrets (SOPS) ───────────────────────────────────────────────────────────
+
+# Decrypt .env.enc -> .env
+decrypt-env:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    [[ -f .env.enc ]] || { echo "Error: .env.enc not found"; exit 1; }
+    mise exec -- sops --decrypt --input-type dotenv --output-type dotenv .env.enc > .env
+    echo "Generated .env"
+
+# Encrypt .env -> .env.enc (uses .sops.yaml for key selection)
+encrypt-env:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    [[ -f .env ]] || { echo "Error: .env not found"; exit 1; }
+    cp .env .env.enc
+    mise exec -- sops --encrypt --in-place --input-type dotenv --output-type dotenv .env.enc
+    echo "Generated .env.enc"
+
+# Edit .env.enc in $EDITOR and re-decrypt to .env afterwards
+edit-env:
+    mise exec -- sops --input-type dotenv --output-type dotenv .env.enc
+    just decrypt-env
+
+# Re-encrypt .env.enc with the current recipients in .sops.yaml.
+# Run this after adding or removing an age key from .sops.yaml.
+# Requires a private key that can decrypt the file today.
+update-sops-keys:
+    mise exec -- sops updatekeys --yes --input-type dotenv .env.enc
