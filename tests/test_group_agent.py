@@ -4,7 +4,10 @@ from langchain_core.messages import AIMessage, ToolMessage
 from langchain_core.tools import tool
 
 from ai_gateway import GatewayError
-from ai_tutor.tools.group_agent import MAX_GROUP_TOOL_ROUNDS, ToolGroupAgent, make_group_tool
+from ai_tutor.settings import TutorSettings
+from ai_tutor.tools.group_agent import ToolGroupAgent, make_group_tool
+
+MAX_GROUP_TOOL_ROUNDS = TutorSettings(_env_file=None).max_group_tool_rounds
 
 
 class ScriptedGateway:

@@ -86,6 +86,43 @@ class TutorSettings(BaseSettings):
     # STANDARD instead). Configurable via env: WEIGHT_ESCALATION_CHAR_THRESHOLD.
     weight_escalation_char_threshold: int = 4000
 
+    # Hard budget on the main chat loop's Reason -> Act -> Observe rounds
+    # (ai_tutor.agents.ai_tutor.flows.tutor_flow.TutorFlow.chat_reply); past
+    # it, the model must answer from what it already has. Prevents runaway
+    # tool loops. Configurable via env: MAX_TOOL_ROUNDS.
+    max_tool_rounds: int = 3
+
+    # Same budget, but for a tool group's own isolated sub-agent loop
+    # (ai_tutor.tools.group_agent.ToolGroupAgent) — independent of, and
+    # typically smaller than or equal to, max_tool_rounds above. Configurable
+    # via env: MAX_GROUP_TOOL_ROUNDS.
+    max_group_tool_rounds: int = 3
+
+    # Once a chat thread's message count passes this, older messages are
+    # folded into a rolling summary instead of kept verbatim (see
+    # ai_tutor.agents.ai_tutor.memory.condense_history). Configurable via
+    # env: KEEP_RECENT_TURNS.
+    keep_recent_turns: int = 10
+
+    # Content types POST /tutor/files will accept for an uploaded image.
+    # Configurable via env, e.g.
+    # ALLOWED_IMAGE_CONTENT_TYPES='["image/png", "image/heic"]'.
+    allowed_image_content_types: frozenset[str] = frozenset(
+        {"image/png", "image/jpeg", "image/webp", "image/gif"}
+    )
+
+    # Max accepted size (bytes) for an image posted to POST /tutor/files.
+    # Configurable via env: MAX_UPLOAD_BYTES.
+    max_upload_bytes: int = 8 * 1024 * 1024
+
+    # Plain psycopg DSN for the LangGraph checkpoint tables
+    # (langgraph-checkpoint-postgres uses psycopg directly, not SQLAlchemy) —
+    # separate from storages' DATABASE_URL (an SQLAlchemy "+asyncpg" DSN for
+    # the ORM-backed User/ChatThreadOwner tables) even though both point at
+    # the same Postgres instance by default. Defaults to the docker-compose
+    # Postgres from `just up`. Configurable via env: CHECKPOINT_DATABASE_URL.
+    checkpoint_database_url: str = "postgresql://ai_tutor:ai_tutor@localhost:5433/ai_tutor"
+
     def model_chain_for(self, task: TaskType, input_chars: int = 0) -> list[str] | None:
         if task in self.task_model_chains:
             return self.task_model_chains[task]

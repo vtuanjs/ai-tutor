@@ -19,6 +19,7 @@ from langchain_core.messages import BaseMessage
 from ai_gateway import AIGateway
 from ai_tutor.modules.base import ModuleConfig
 from ai_tutor.modules.summary import DEFAULT_SUMMARY_PROMPT, SummaryInput, SummaryModule
+from ai_tutor.settings import get_settings as get_tutor_settings
 
 
 def _format_message(message: Any) -> str:
@@ -32,7 +33,7 @@ def _format_message(message: Any) -> str:
 async def condense_history(
     messages: list[Any],
     *,
-    keep_recent_turns: int = 10,
+    keep_recent_turns: int | None = None,
     existing_summary: str | None = None,
     gateway: AIGateway | None = None,
     model_chain: list[str] | None = None,
@@ -45,8 +46,11 @@ async def condense_history(
     Below `keep_recent_turns` messages this is a no-op passthrough — no
     gateway call at all. Past it, everything older than the most recent
     `keep_recent_turns` is folded into `existing_summary` via one
-    `SummaryModule` call.
+    `SummaryModule` call. `keep_recent_turns=None` (the default) resolves to
+    `TutorSettings.keep_recent_turns`.
     """
+    if keep_recent_turns is None:
+        keep_recent_turns = get_tutor_settings().keep_recent_turns
     if len(messages) <= keep_recent_turns:
         return existing_summary, list(messages)
 

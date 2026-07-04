@@ -21,14 +21,10 @@ from pydantic import BaseModel, Field
 
 from ai_gateway import AIGateway, GatewayError, get_gateway
 from ai_gateway.settings import get_settings as get_gateway_settings
+from ai_tutor.settings import get_settings as get_tutor_settings
 from ai_tutor.status import emit_status
 
 logger = logging.getLogger(__name__)
-
-# Hard budget on the sub-agent's own Reason -> Act -> Observe rounds —
-# independent of, and typically smaller than, the orchestrator's own
-# MAX_TOOL_ROUNDS (ai_tutor.agents.ai_tutor.flows.tutor_flow).
-MAX_GROUP_TOOL_ROUNDS = 3
 
 
 class ToolGroupAgent:
@@ -56,7 +52,8 @@ class ToolGroupAgent:
             SystemMessage(content=self.system_prompt),
             HumanMessage(content=query),
         ]
-        for round_num in range(MAX_GROUP_TOOL_ROUNDS):
+        max_group_tool_rounds = get_tutor_settings().max_group_tool_rounds
+        for round_num in range(max_group_tool_rounds):
             try:
                 reply = await self.gateway.chat(
                     messages, model_chain=self.model_chain, temperature=0.0, tools=self.tools
@@ -99,7 +96,7 @@ class ToolGroupAgent:
             "group agent %s: round budget exhausted, forcing a final answer from %d rounds "
             "of tool observations",
             self.name,
-            MAX_GROUP_TOOL_ROUNDS,
+            max_group_tool_rounds,
         )
         try:
             reply = await self.gateway.chat(messages, model_chain=self.model_chain, temperature=0.0)

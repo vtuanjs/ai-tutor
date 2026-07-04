@@ -22,13 +22,10 @@ from ai_gateway.guardrails import resolve_guardrails
 from ai_tutor.modules.base import ModuleConfig
 from ai_tutor.modules.hint import HintInput, HintModule, HintOutput
 from ai_tutor.modules.solution import SolutionInput, SolutionModule, SolutionOutput
+from ai_tutor.settings import get_settings as get_tutor_settings
 from ai_tutor.tools import GROUP_TOOLS, resolve_tools
 
 logger = logging.getLogger(__name__)
-
-# Hard budget on Reason -> Act -> Observe rounds; past it, the model must
-# answer from what it already has. Prevents runaway tool loops.
-MAX_TOOL_ROUNDS = 3
 
 # Fixed refusal for guardrail-blocked input — a constant so evals and tests
 # can detect the block deterministically instead of pattern-matching prose.
@@ -128,7 +125,8 @@ class TutorFlow:
         self._attach_image_for_this_call(messages)
         produced: list[BaseMessage] = []
 
-        for round_num in range(MAX_TOOL_ROUNDS if tools else 0):
+        max_tool_rounds = get_tutor_settings().max_tool_rounds
+        for round_num in range(max_tool_rounds if tools else 0):
             logger.debug(
                 "tool-loop round %d: model_chain=%s", round_num, self.context.chat_model_chain
             )

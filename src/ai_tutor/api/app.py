@@ -32,7 +32,7 @@ from sse_starlette.sse import EventSourceResponse
 from ai_tutor.agents.ai_tutor.graph import default_context, graph, graph_builder
 from ai_tutor.agents.ai_tutor.state import RoutingCommand, TutorState
 from ai_gateway import GatewayError, get_gateway, image_content_block
-from ai_gateway.settings import get_settings
+from ai_gateway.settings import get_settings as get_gateway_settings
 from auth import get_current_user
 from auth.router import router as auth_router
 from middlewares import (
@@ -44,6 +44,8 @@ from middlewares import (
 )
 from ai_tutor.modules.hint import HintOutput
 from ai_tutor.modules.solution import SolutionOutput
+from ai_tutor.settings import get_settings as get_tutor_settings
+from pkg.logging_utils import configure_rotating_file_logging
 from pkg.utils import uuid7
 from storages import (
     ChatThreadStore,
@@ -84,30 +86,22 @@ _NOISY_LOGGERS = (
 )
 
 
-def _configure_handler(handler: logging.Handler) -> None:
-    handler.setFormatter(logging.Formatter(_LOG_FORMAT))
-    handler.addFilter(RequestContextFilter())
-    _root_logger.addHandler(handler)
-
-
-# `langgraph dev` configures the root logger (via uvicorn's log_config) before
-# importing this module, so plain logging.basicConfig() here is a silent
-# no-op — it only applies handlers when the root logger has none yet. Attach
-# our handler/level directly instead so file logging works under both
-# `just dev` (langgraph dev) and `just start` (uvicorn on this app alone).
-_root_logger = logging.getLogger()
-_root_logger.setLevel(get_settings().log_level.upper())
-for _name in _NOISY_LOGGERS:
-    logging.getLogger(_name).setLevel(logging.WARNING)
-if not any(
-    isinstance(h, logging.FileHandler) and h.baseFilename == str(_LOG_FILE.resolve())
-    for h in _root_logger.handlers
-):
-    if not _root_logger.handlers:
-        # No pre-existing console handler (e.g. `just start`) — add one so
-        # console output isn't lost, stamped with the same request/thread ids.
-        _configure_handler(logging.StreamHandler())
-    _configure_handler(logging.FileHandler(_LOG_FILE, mode="a", encoding="utf-8"))
+# `langgraph dev` configures the root logger (via uvicorn's log_config)
+# before importing this module, so plain logging.basicConfig() here would be
+# a silent no-op — it only applies handlers when the root logger has none
+# yet. Attach our handler/level directly instead so file logging works
+# under both `just dev` (langgraph dev) and `just start` (uvicorn on this
+# app alone).
+_settings = get_gateway_settings()
+configure_rotating_file_logging(
+    log_file=_LOG_FILE,
+    log_format=_LOG_FORMAT,
+    level=_settings.log_level,
+    noisy_loggers=_NOISY_LOGGERS,
+    max_bytes=_settings.log_max_bytes,
+    backup_count=_settings.log_backup_count,
+    filters=[RequestContextFilter()],
+)
 
 logger = logging.getLogger(__name__)
 
@@ -120,9 +114,6 @@ _CHUNK_RE = re.compile(r"\S+\s*")
 # short enough to fit a single line in the list.
 _THREAD_TITLE_MAX_LEN = 60
 
-# Uploaded-image constraints for POST /tutor/files.
-_ALLOWED_IMAGE_CONTENT_TYPES = {"image/png", "image/jpeg", "image/webp", "image/gif"}
-_MAX_UPLOAD_BYTES = 8 * 1024 * 1024
 _FILES_PATH_PREFIX = "/tutor/files/"
 
 
@@ -142,15 +133,6 @@ async def _hydrate_image_url(image_path: str | None, object_store: ObjectStore) 
     return image_content_block(data, content_type)["image_url"]["url"]
 
 
-# Plain psycopg DSN for the checkpoint tables (langgraph-checkpoint-postgres
-# uses psycopg directly, not SQLAlchemy) — separate from storages'
-# DATABASE_URL (an SQLAlchemy "+asyncpg" DSN for the ORM-backed User/
-# ChatThreadOwner tables) even though both point at the same Postgres
-# instance by default. Defaults to the docker-compose Postgres from `just up`.
-_CHECKPOINT_DATABASE_URL = os.environ.get(
-    "CHECKPOINT_DATABASE_URL", "postgresql://ai_tutor:ai_tutor@localhost:5433/ai_tutor"
-)
-
 # Compiled eagerly with an in-memory checkpointer so the module stays
 # importable (and testable via httpx.ASGITransport, which never runs
 # `lifespan`) without a live Postgres connection. `lifespan` below recompiles
@@ -164,7 +146,7 @@ async def lifespan(app: FastAPI):
     global chat_graph
     await ensure_bucket()
     pool = AsyncConnectionPool(
-        conninfo=_CHECKPOINT_DATABASE_URL,
+        conninfo=get_tutor_settings().checkpoint_database_url,
         kwargs={"autocommit": True, "row_factory": dict_row, "prepare_threshold": 0},
         open=False,
     )
@@ -252,13 +234,15 @@ async def upload_file(
     message, hint, or solution request. Returns a relative path — never a
     full URL — the client prepends its own API host to load it."""
     user_id_var.set(str(current_user.id))
-    if file.content_type not in _ALLOWED_IMAGE_CONTENT_TYPES:
+    tutor_settings = get_tutor_settings()
+    if file.content_type not in tutor_settings.allowed_image_content_types:
         raise HTTPException(
             status_code=415, detail=f"Unsupported content type {file.content_type!r}"
         )
     data = await file.read()
-    if len(data) > _MAX_UPLOAD_BYTES:
-        raise HTTPException(status_code=413, detail="Image exceeds the 8 MB upload limit")
+    if len(data) > tutor_settings.max_upload_bytes:
+        max_mb = tutor_settings.max_upload_bytes / (1024 * 1024)
+        raise HTTPException(status_code=413, detail=f"Image exceeds the {max_mb:g} MB upload limit")
     extension = file.content_type.split("/")[-1]
     key = f"{uuid7()}.{extension}"
     await object_store.put(key, data, content_type=file.content_type)

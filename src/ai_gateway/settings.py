@@ -209,6 +209,12 @@ class Settings(BaseSettings):
     # always capped at WARNING regardless of this setting.
     log_level: str = "INFO"
 
+    # logs/app.log rotation: rotate once it hits log_max_bytes, keep up to
+    # log_backup_count rotated files (app.log.1, .2, ...) before deleting the
+    # oldest, so disk usage stays bounded without external logrotate setup.
+    log_max_bytes: int = 10 * 1024 * 1024
+    log_backup_count: int = 5
+
 
 @lru_cache
 def get_settings() -> Settings:

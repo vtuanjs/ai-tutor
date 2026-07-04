@@ -4,8 +4,11 @@ from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 
 from ai_gateway import GatewayError
 from ai_tutor.agents.ai_tutor.context import TutorContext
-from ai_tutor.agents.ai_tutor.flows.tutor_flow import MAX_TOOL_ROUNDS, TutorFlow
+from ai_tutor.agents.ai_tutor.flows.tutor_flow import TutorFlow
 from ai_tutor.agents.ai_tutor.state import RoutingCommand, TutorState
+from ai_tutor.settings import TutorSettings
+
+MAX_TOOL_ROUNDS = TutorSettings(_env_file=None).max_tool_rounds
 
 
 class ScriptedGateway:
