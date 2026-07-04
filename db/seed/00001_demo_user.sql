@@ -4,7 +4,7 @@
 -- (bcrypt), which auth.security's CryptContext accepts alongside argon2
 -- precisely so seed files don't need a hash precomputed in Python. Not for
 -- anything beyond a local box.
-INSERT INTO "user" (email, password, is_active, created_at)
+INSERT INTO "users" (email, password, is_active, created_at)
 VALUES (
     'demo@example.com',
     crypt('password123', gen_salt('bf')),
@@ -14,4 +14,4 @@ VALUES (
 ON CONFLICT (email) DO NOTHING;
 
 -- +goose Down
-DELETE FROM "user" WHERE email = 'demo@example.com';
+DELETE FROM "users" WHERE email = 'demo@example.com';

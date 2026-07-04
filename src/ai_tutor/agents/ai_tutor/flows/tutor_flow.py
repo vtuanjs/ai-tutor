@@ -11,7 +11,7 @@ from langchain_core.messages import (
     ToolMessage,
 )
 from langchain_core.tools import BaseTool
-from langsmith import traceable
+from langfuse import observe
 
 from ai_tutor.agents.ai_tutor.context import TutorContext
 from ai_tutor.agents.ai_tutor.memory import condense_history
@@ -73,7 +73,7 @@ class TutorFlow:
         )
         return await module.run(SolutionInput(question=self.state.question or ""))
 
-    @traceable(name="chat_reply", run_type="chain")
+    @observe(name="chat_reply")
     async def chat_reply(self) -> list[BaseMessage]:
         """One conversational turn over the accumulated message history.
 
@@ -180,7 +180,7 @@ class TutorFlow:
             raise
         return [*produced, reply]
 
-    @traceable(name="tool_call", run_type="tool")
+    @observe(name="tool_call", as_type="tool")
     async def _execute_tool(self, tools_by_name: dict[str, BaseTool], name: str, args: dict) -> str:
         tool = tools_by_name.get(name)
         if tool is None:

@@ -16,6 +16,8 @@ def _utcnow() -> datetime:
 
 
 class User(SQLModel, table=True):
+    __tablename__ = "users"
+
     id: int | None = Field(default=None, primary_key=True)
     email: str = Field(unique=True, index=True)
     password: str
@@ -28,8 +30,10 @@ class ChatThreadOwner(SQLModel, table=True):
     `/tutor/chat/*` can scope listing/reading to the caller — the
     checkpointer itself has no notion of ownership."""
 
+    __tablename__ = "chatthreadowners"
+
     thread_id: str = Field(primary_key=True)
-    user_id: int = Field(foreign_key="user.id", index=True)
+    user_id: int = Field(foreign_key="users.id", index=True)
     created_at: datetime = Field(default_factory=_utcnow)
 
 
@@ -40,8 +44,10 @@ class RefreshToken(SQLModel, table=True):
     rotated in place on `/auth/refresh` — one live row per issuance, not an
     audit trail of every past token."""
 
+    __tablename__ = "refreshtokens"
+
     id: int | None = Field(default=None, primary_key=True)
-    user_id: int = Field(foreign_key="user.id", index=True)
+    user_id: int = Field(foreign_key="users.id", index=True)
     jti: str = Field(index=True)
     expires_at: datetime
     revoked_at: datetime | None = None

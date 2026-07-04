@@ -14,7 +14,6 @@ dependencies = [
     "pydantic-settings>=2.8",
     "sse-starlette>=2.2",
     "tenacity>=9.0",
-    "langsmith>=0.3",
     "sqlmodel>=0.0.22",
     "asyncpg>=0.30",
     "alembic>=1.14",
@@ -24,6 +23,8 @@ dependencies = [
     "pyjwt>=2.10",
     "email-validator>=2.2",
     "greenlet>=3.1",
+    "langfuse>=4.13.0",
+    "langgraph-checkpoint-postgres>=3.1.0",
 ]
 
 [project.optional-dependencies]

@@ -5,9 +5,10 @@ Planned (ai.md §8: tracing, dashboards & alerting):
   fallback, circuit-open) with model id, latency, token usage, and error
   class — enough to answer "which provider is slow/failing and what did it
   cost" without reading logs.
-- Backends: start with structured logging, then a Langfuse/LangSmith
-  exporter. PII policy: traces store redacted text only (see
-  ai_tutor.guardrails).
+- Backends: start with structured logging, then a Langfuse exporter (the
+  project's tracing backend — see TutorFlow's @observe spans and the
+  LangGraph callback handler in ai_tutor.api.app). PII policy: traces store
+  redacted text only (see ai_tutor.guardrails).
 
 Integration point: `AIGateway` will take a `GatewayTracer` (default
 `NullTracer`) and call these hooks inside `chat()`/`stream()` around the

@@ -19,9 +19,9 @@ depends_on: Union[str, Sequence[str], None] = None
 
 def upgrade() -> None:
     """Upgrade schema."""
-    op.alter_column("user", "hashed_password", new_column_name="password")
+    op.alter_column("users", "hashed_password", new_column_name="password")
 
 
 def downgrade() -> None:
     """Downgrade schema."""
-    op.alter_column("user", "password", new_column_name="hashed_password")
+    op.alter_column("users", "password", new_column_name="hashed_password")

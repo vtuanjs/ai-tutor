@@ -6,6 +6,7 @@ created them."""
 
 import pytest
 from langchain_core.messages import AIMessage
+from langgraph.checkpoint.memory import InMemorySaver
 
 from ai_gateway import GatewayError
 from ai_tutor.api import app as app_module
@@ -81,7 +82,7 @@ def test_emit_status_is_a_no_op_outside_a_graph_run():
 
 
 async def test_hints_returns_503_on_gateway_error(client, auth_headers, monkeypatch):
-    async def fake_ainvoke(state):
+    async def fake_ainvoke(state, config=None):
         raise GatewayError("no model in chain has credentials configured")
 
     monkeypatch.setattr(app_module.graph, "ainvoke", fake_ainvoke)
@@ -98,6 +99,53 @@ async def test_hints_returns_503_on_gateway_error(client, auth_headers, monkeypa
 async def test_hints_requires_authentication(client):
     response = await client.post("/tutor/hints", json={"question": "solve 2x^2 - 5x + 3 = 0"})
     assert response.status_code == 401
+
+
+async def test_lifespan_swaps_chat_graph_to_a_postgres_checkpointer(monkeypatch):
+    """`chat_graph` starts life on an in-memory checkpointer (so the module
+    stays importable with no live Postgres — see the ASGITransport-based
+    `client` fixture, which never runs `lifespan`); a real server run must
+    swap it for a Postgres-backed one so history survives restarts."""
+    calls = []
+
+    class FakePool:
+        def __init__(self, **kwargs):
+            calls.append(("pool_init", kwargs))
+
+        async def open(self):
+            calls.append(("pool_open",))
+
+        async def close(self):
+            calls.append(("pool_close",))
+
+    class FakeSaver(InMemorySaver):
+        """Subclasses a real `BaseCheckpointSaver` — `StateGraph.compile`
+        rejects a duck-typed stand-in (`ensure_valid_checkpointer` does an
+        `isinstance` check) — and adds the `setup()` `AsyncPostgresSaver`
+        has but `InMemorySaver` doesn't, so `lifespan` can call it."""
+
+        def __init__(self, pool):
+            super().__init__()
+            calls.append(("saver_init", pool))
+
+        async def setup(self):
+            calls.append(("saver_setup",))
+
+    monkeypatch.setattr(app_module, "AsyncConnectionPool", FakePool)
+    monkeypatch.setattr(app_module, "AsyncPostgresSaver", FakeSaver)
+    original_chat_graph = app_module.chat_graph
+
+    async with app_module.lifespan(app_module.app):
+        assert isinstance(app_module.chat_graph.checkpointer, FakeSaver)
+        assert app_module.chat_graph is not original_chat_graph
+
+    assert [c[0] for c in calls] == [
+        "pool_init",
+        "pool_open",
+        "saver_init",
+        "saver_setup",
+        "pool_close",
+    ]
 
 
 async def _register_and_login(client, email: str) -> dict:

@@ -3,6 +3,17 @@
 concerns without them living inside the API layer itself."""
 
 from middlewares.jwt_auth import JWTAuthMiddleware
-from middlewares.request_id import RequestContextFilter, RequestIDMiddleware, thread_id_var
+from middlewares.request_id import (
+    RequestContextFilter,
+    RequestIDMiddleware,
+    thread_id_var,
+    user_id_var,
+)
 
-__all__ = ["JWTAuthMiddleware", "RequestContextFilter", "RequestIDMiddleware", "thread_id_var"]
+__all__ = [
+    "JWTAuthMiddleware",
+    "RequestContextFilter",
+    "RequestIDMiddleware",
+    "thread_id_var",
+    "user_id_var",
+]
