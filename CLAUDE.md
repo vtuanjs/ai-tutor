@@ -13,7 +13,7 @@ Project skills in `.claude/skills/` cover the recurring workflows — invoke the
 
 ## What this is
 
-Multi-agent AI tutor backend built on **LangGraph**, with a **multi-provider AI gateway** (circuit breaker + fallback chains). Every task, tiered or not, is cloud-first — OpenAI, Anthropic, Google, and Alibaba (DashScope/Qwen) are tried in order — with local Ollama (no key) as the free last-resort fallback if every cloud provider is unreachable, fails, or has no key configured, so the whole stack still runs for free with an empty `.env`.
+Multi-agent AI tutor backend built on **LangGraph**, with a **multi-provider AI gateway** (circuit breaker + fallback chains). Every task, tiered or not, is cloud-first — OpenAI, Anthropic, Google, Alibaba (DashScope/Qwen), and Groq (fast open-weight models) are tried in order — with local Ollama (no key) as the free last-resort fallback if every cloud provider is unreachable, fails, or has no key configured, so the whole stack still runs for free with an empty `.env`.
 
 ## Commands
 

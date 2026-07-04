@@ -23,6 +23,7 @@ class Settings(BaseSettings):
     google_api_key: str = ""
     alibaba_api_key: str = ""
     anyapi_api_key: str = ""
+    groq_api_key: str = ""
 
     # Optional OpenAI-compatible base URL. Set it to route the "openai" provider
     # through a gateway such as OpenRouter (https://openrouter.ai/api/v1) or a
@@ -49,6 +50,16 @@ class Settings(BaseSettings):
         validation_alias="ANYAPI_API_URL",
     )
 
+    # Groq (https://console.groq.com) — a fast open-weight-model host (Llama,
+    # GPT-OSS, ...) that speaks the OpenAI-compatible wire format. Separate
+    # provider from openai_base_url (own credentials, own circuit breaker),
+    # same shape as Provider.ALIBABA/Provider.ANYAPI — see Provider.GROQ and
+    # client_factory.build_chat_model.
+    groq_base_url: str = Field(
+        default="https://api.groq.com/openai/v1",
+        validation_alias="GROQ_API_URL",
+    )
+
     # Local Ollama server. Needs no API key, so it doubles as the free
     # last-resort fallback and the no-keys dev setup. Empty = let the Ollama
     # client fall back to its own default (http://localhost:11434); only set
@@ -68,6 +79,7 @@ class Settings(BaseSettings):
             Provider.ANYAPI.model_id(Model.ANYAPI_GEMINI_2_5_FLASH),
             Provider.ALIBABA.model_id(Model.QWEN_PLUS),
             Provider.ANYAPI.model_id(Model.ANYAPI_GEMMA_4_26B_FREE),
+            Provider.GROQ.model_id(Model.GROQ_LLAMA_3_3_70B),
             Provider.OLLAMA.model_id(Model.QWEN3_4B),
         ]
     )
@@ -89,6 +101,7 @@ class Settings(BaseSettings):
                 Provider.ANYAPI.model_id(Model.ANYAPI_GEMINI_2_5_FLASH),
                 Provider.ALIBABA.model_id(Model.QWEN_TURBO),
                 Provider.ANYAPI.model_id(Model.ANYAPI_GEMMA_4_26B_FREE),
+                Provider.GROQ.model_id(Model.GROQ_LLAMA_3_1_8B),
                 Provider.OLLAMA.model_id(Model.QWEN3_4B),
             ],
             ModelTier.STANDARD: [
@@ -97,6 +110,7 @@ class Settings(BaseSettings):
                 Provider.ANYAPI.model_id(Model.ANYAPI_GEMINI_2_5_FLASH),
                 Provider.ALIBABA.model_id(Model.QWEN_PLUS),
                 Provider.ANYAPI.model_id(Model.ANYAPI_GEMMA_4_26B_FREE),
+                Provider.GROQ.model_id(Model.GROQ_LLAMA_3_3_70B),
                 Provider.OLLAMA.model_id(Model.QWEN3_4B),
             ],
             ModelTier.HEAVY: [
@@ -105,6 +119,7 @@ class Settings(BaseSettings):
                 Provider.ANYAPI.model_id(Model.ANYAPI_GEMINI_2_5_PRO),
                 Provider.ALIBABA.model_id(Model.QWEN_MAX),
                 Provider.ANYAPI.model_id(Model.ANYAPI_GEMMA_4_26B_FREE),
+                Provider.GROQ.model_id(Model.GROQ_GPT_OSS_120B),
                 Provider.OLLAMA.model_id(Model.QWEN3_4B),
             ],
         }

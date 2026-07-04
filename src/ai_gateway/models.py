@@ -41,6 +41,14 @@ class Model(str, Enum):
     # else) is text-only.
     ANYAPI_GEMMA_4_26B_FREE = "google/gemma-4-26b-a4b-it:free"
 
+    # Groq (https://console.groq.com/docs/models) — fast open-weight models
+    # served on Groq's own inference hardware, OpenAI-wire-format (see
+    # Provider.GROQ). Text-only (no vision), tool-calling supported — both
+    # match MODEL_CAPABILITIES' defaults, so no explicit entry needed there.
+    GROQ_LLAMA_3_1_8B = "llama-3.1-8b-instant"
+    GROQ_LLAMA_3_3_70B = "llama-3.3-70b-versatile"
+    GROQ_GPT_OSS_120B = "openai/gpt-oss-120b"
+
     def __str__(self) -> str:
         return self.value
 
@@ -101,6 +109,9 @@ MODEL_CONTEXT_WINDOW: dict[Model, int] = {
     Model.ANYAPI_GEMINI_2_5_FLASH: 1_048_576,
     Model.ANYAPI_GEMINI_2_5_PRO: 1_048_576,
     Model.ANYAPI_GEMMA_4_26B_FREE: 262_144,
+    Model.GROQ_LLAMA_3_1_8B: 131_072,
+    Model.GROQ_LLAMA_3_3_70B: 131_072,
+    Model.GROQ_GPT_OSS_120B: 131_072,
 }
 
 
@@ -133,4 +144,7 @@ MODEL_MAX_COMPLETION_TOKENS: dict[Model, int] = {
     Model.ANYAPI_GEMINI_2_5_FLASH: 65_536,
     Model.ANYAPI_GEMINI_2_5_PRO: 65_536,
     Model.ANYAPI_GEMMA_4_26B_FREE: 32_768,
+    Model.GROQ_LLAMA_3_1_8B: 8_192,
+    Model.GROQ_LLAMA_3_3_70B: 8_192,
+    Model.GROQ_GPT_OSS_120B: 8_192,
 }

@@ -336,6 +336,24 @@ async def test_build_chat_model_omits_max_tokens_when_none(monkeypatch):
     assert "max_tokens" not in seen_kwargs
 
 
+async def test_build_chat_model_rides_openai_wire_format_for_groq(monkeypatch):
+    from ai_gateway.client_factory import build_chat_model
+    from ai_gateway.settings import Settings
+
+    seen_kwargs = {}
+
+    def fake_init_chat_model(model, **kwargs):
+        seen_kwargs.update(kwargs)
+        return "client"
+
+    monkeypatch.setattr("ai_gateway.client_factory.init_chat_model", fake_init_chat_model)
+    settings = Settings(_env_file=None, groq_api_key="gsk-test")
+    build_chat_model(settings, "groq:llama-3.3-70b-versatile", 0.0)
+    assert seen_kwargs["model_provider"] == "openai"
+    assert seen_kwargs["base_url"] == "https://api.groq.com/openai/v1"
+    assert seen_kwargs["api_key"] == "gsk-test"
+
+
 async def test_thinking_call_is_not_cached():
     from ai_gateway.cache import ChatCache
 

@@ -22,6 +22,7 @@ PROVIDER_KEY_FIELDS = {
     Provider.GOOGLE_GENAI: "google_api_key",
     Provider.ALIBABA: "alibaba_api_key",
     Provider.ANYAPI: "anyapi_api_key",
+    Provider.GROQ: "groq_api_key",
 }
 
 
@@ -76,6 +77,11 @@ def build_chat_model(
         # "openai" with its own base_url/key, same pattern as Alibaba.
         kwargs["model_provider"] = "openai"
         kwargs["base_url"] = settings.anyapi_base_url
+    if provider_enum == Provider.GROQ:
+        # Groq (https://console.groq.com) speaks the OpenAI wire format too —
+        # ride "openai" with its own base_url/key, same pattern as Alibaba.
+        kwargs["model_provider"] = "openai"
+        kwargs["base_url"] = settings.groq_base_url
     if thinking:
         kwargs.update(thinking_kwargs(provider_enum, thinking_budget_tokens))
     return init_chat_model(model, **kwargs)

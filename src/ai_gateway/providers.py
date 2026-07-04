@@ -19,6 +19,7 @@ class Provider(str, Enum):
     OLLAMA = "ollama"
     ALIBABA = "alibaba"
     ANYAPI = "anyapi"
+    GROQ = "groq"
 
     def model_id(self, model: Model) -> str:
         return f"{self.value}:{model}"
