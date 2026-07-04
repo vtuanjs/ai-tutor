@@ -20,7 +20,7 @@ Tools live in per-domain packages (`src/ai_tutor/tools/<domain>/`: `math`, `text
 
 ## Steps
 
-1. Write the `@tool` function in the right domain's `tools.py` (`src/ai_tutor/tools/<domain>/tools.py`). For a genuinely new domain, create `<domain>/tools.py` + `agent.py` + `__init__.py` following an existing domain (e.g. `physics/`), and list its group tool in `GROUP_TOOLS` (`src/ai_tutor/tools/__init__.py`). The group sub-agents run on their own model chain — `TutorSettings.group_tool_model_chain` (env `GROUP_TOOL_MODEL_CHAIN`).
+1. Write the `@tool` function in the right domain's `tools.py` (`src/ai_tutor/tools/<domain>/tools.py`). For a genuinely new domain, create `<domain>/tools.py` + `agent.py` + `__init__.py` following an existing domain (e.g. `physics/`), and list its group tool in `GROUP_TOOLS` (`src/ai_tutor/tools/__init__.py`). The group sub-agents run on their own model chain — `ai_gateway.settings.Settings.group_tool_model_chain` (env `GROUP_TOOL_MODEL_CHAIN`).
 2. Add it to that domain's tool list in `agent.py` (so its sub-agent can call it) and to `RAW_TOOLS`/`__all__` in the domain's `__init__.py`. `TOOL_REGISTRY` picks it up automatically from `RAW_TOOLS` — no registry edit needed for a tool in an existing domain.
 3. Grant the domain's *group* tool (not the raw tool) to tasks in `TutorSettings.task_tools` (`src/ai_tutor/settings.py`). Default: chat only.
 4. If a chain's models can't tool-call, that's already handled (`MODEL_CAPABILITIES` + graceful degradation) — don't special-case it.

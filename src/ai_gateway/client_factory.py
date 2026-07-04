@@ -18,6 +18,7 @@ from pkg.utils import parse_model_id
 
 PROVIDER_KEY_FIELDS = {
     Provider.OPENAI: "openai_api_key",
+    Provider.OPENROUTER: "openrouter_api_key",
     Provider.ANTHROPIC: "anthropic_api_key",
     Provider.GOOGLE_GENAI: "google_api_key",
     Provider.ALIBABA: "alibaba_api_key",
@@ -80,6 +81,11 @@ def build_chat_model(
             }
     if provider_enum == Provider.OPENAI and settings.openai_base_url:
         kwargs["base_url"] = settings.openai_base_url
+    if provider_enum == Provider.OPENROUTER:
+        # OpenRouter speaks the OpenAI wire format too — ride "openai" with
+        # its own base_url/key, same pattern as Alibaba/AnyAPI/Groq.
+        kwargs["model_provider"] = "openai"
+        kwargs["base_url"] = settings.openrouter_base_url
     if provider_enum == Provider.ALIBABA:
         # DashScope speaks the OpenAI wire format — no native LangChain
         # integration, so ride "openai" with Alibaba's own base_url/key.

@@ -14,8 +14,9 @@ from enum import Enum
 
 
 class Model(str, Enum):
-    # OpenRouter vendor slugs (see Settings.openai_base_url). For OpenAI's own
-    # endpoint these would be the bare names "gpt-4o-mini" / "gpt-4o".
+    # OpenRouter vendor slugs (see Provider.OPENROUTER, Settings.openrouter_base_url).
+    # For OpenAI's own endpoint (Provider.OPENAI) these would be the bare
+    # names "gpt-4o-mini" / "gpt-4o".
     GPT_4O_MINI = "openai/gpt-4o-mini"
     GPT_4O = "openai/gpt-4o"
     CLAUDE_HAIKU_4_5 = "claude-haiku-4-5"

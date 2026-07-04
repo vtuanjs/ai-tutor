@@ -30,11 +30,44 @@ class Settings(BaseSettings):
     anyapi_api_key: str = ""
     groq_api_key: str = ""
 
-    # Optional OpenAI-compatible base URL. Set it to route the "openai" provider
-    # through a gateway such as OpenRouter (https://openrouter.ai/api/v1) or a
-    # self-hosted proxy instead of api.openai.com. Empty = OpenAI's own endpoint.
-    # When using OpenRouter, the model ids must be its vendor slugs (openai/gpt-4o).
+    # Optional override of OpenAI's own endpoint (api.openai.com) — e.g. a
+    # corporate proxy in front of it. Leave unset for the default. Not used to
+    # reach OpenRouter — that's Provider.OPENROUTER below, its own provider
+    # with its own credentials/circuit breaker, since it's a distinct account
+    # with its own rate limits/credit balance, not just an alternate endpoint
+    # for the same OpenAI account.
     openai_base_url: str = Field(default="", validation_alias="OPENAI_API_URL")
+
+    # OpenRouter (https://openrouter.ai) — a unified OpenAI-wire-format gateway
+    # to OpenAI/Anthropic/Google/etc. models behind one key, using OpenRouter's
+    # own vendor-slug model ids (openai/gpt-4o, openai/gpt-4o-mini, ...).
+    # Separate provider from Provider.OPENAI (own credentials, own circuit
+    # breaker) that happens to speak the same wire format — same shape as
+    # Provider.ALIBABA/ANYAPI/GROQ — see client_factory.build_chat_model.
+    openrouter_base_url: str = Field(
+        default="https://openrouter.ai/api/v1",
+        validation_alias="OPENROUTER_API_URL",
+    )
+    openrouter_api_key: str = Field(default="", validation_alias="OPENROUTER_API_KEY")
+
+    # Per-model-id (full "<provider>:<model>" string, not just Model) output
+    # ceiling override, applied ahead of MODEL_MAX_COMPLETION_TOKENS in
+    # models.py, and — unlike that shared ceiling — enforced even when a
+    # caller leaves max_tokens unset (see model_selection.clamp_max_tokens).
+    # Exists for cases the shared Model-keyed ceiling can't express: this
+    # project's default OpenRouter account's free/low-tier credits can only
+    # afford a few thousand output tokens per gpt-4o(-mini) call — far below
+    # the model's own 16,384-token published ceiling — so an uncapped request
+    # 402s instead of the provider serving a smaller completion. Defaulted
+    # here (not just left to .env) so `just eval` and friends work out of the
+    # box; override via env if the account backing OPENROUTER_API_KEY
+    # changes, e.g. MODEL_MAX_TOKENS_OVERRIDES='{"openrouter:openai/gpt-4o": 16384}'.
+    model_max_tokens_overrides: dict[str, int] = Field(
+        default_factory=lambda: {
+            Provider.OPENROUTER.model_id(Model.GPT_4O_MINI): 3_000,
+            Provider.OPENROUTER.model_id(Model.GPT_4O): 3_000,
+        }
+    )
 
     # Alibaba DashScope's OpenAI-compatible endpoint (Qwen models). Unlike
     # openai_base_url this is a separate provider (own credentials, own
@@ -83,56 +116,83 @@ class Settings(BaseSettings):
     # an API key are skipped at runtime.
     default_model_chain: list[str] = Field(
         default_factory=lambda: [
-            Provider.OPENAI.model_id(Model.GPT_4O_MINI),
+            Provider.OPENROUTER.model_id(Model.GPT_4O_MINI),
+            Provider.GROQ.model_id(Model.GROQ_LLAMA_3_3_70B),
             Provider.ANYAPI.model_id(Model.ANYAPI_CLAUDE_HAIKU_4_5),
             Provider.ANYAPI.model_id(Model.ANYAPI_GEMINI_2_5_FLASH),
             Provider.ALIBABA.model_id(Model.QWEN_PLUS),
             Provider.ANYAPI.model_id(Model.ANYAPI_GEMMA_4_26B_FREE),
-            Provider.GROQ.model_id(Model.GROQ_LLAMA_3_3_70B),
             Provider.OLLAMA.model_id(Model.OLLAMA_GPT_OSS_120B_CLOUD),
         ]
     )
 
     # Each model tier owns its own fallback chain, from cheapest (LIGHT) to
-    # strongest (HEAVY). OpenAI-first: every known task (see
-    # TutorSettings.task_weights) tries the OpenAI (via OpenRouter) model
-    # first, then Anthropic/Google models via AnyAPI (no native
-    # ANTHROPIC_API_KEY/GOOGLE_API_KEY configured); the free AnyAPI vision
-    # model is the last-resort fallback for image-bearing calls (the Ollama
-    # Cloud gpt-oss models below are text-only), with Ollama Cloud as the
-    # final fallback for everything else — no local Ollama in the chain
-    # anymore, it's too weak a model to be worth the extra hop. Configurable
-    # via env, e.g. TIER_MODEL_CHAINS='{"heavy": ["openai:openai/gpt-4o"]}'.
+    # strongest (HEAVY). OpenRouter-first: every known task (see
+    # TutorSettings.task_weights) tries the OpenAI-via-OpenRouter model
+    # first. Groq is second rather than last — in practice it's been the
+    # most consistently available paid provider here (AnyAPI trips its
+    # circuit breaker under its own rate/budget limits, Alibaba's qwen-max
+    # errors on structured-output calls), so a single flaky OpenRouter
+    # request no longer means falling through three more providers before
+    # landing somewhere that actually answers. AnyAPI (no native
+    # ANTHROPIC_API_KEY/GOOGLE_API_KEY configured) and Alibaba follow; the
+    # free AnyAPI vision model is the last-resort fallback for image-bearing
+    # calls (the Ollama Cloud gpt-oss models below are text-only), with
+    # Ollama Cloud as the final fallback for everything else — no local
+    # Ollama in the chain anymore, it's too weak a model to be worth the
+    # extra hop. Configurable via env, e.g.
+    # TIER_MODEL_CHAINS='{"heavy": ["openrouter:openai/gpt-4o"]}'.
     tier_model_chains: dict[ModelTier, list[str]] = Field(
         default_factory=lambda: {
             ModelTier.LIGHT: [
-                Provider.OPENAI.model_id(Model.GPT_4O_MINI),
+                Provider.OPENROUTER.model_id(Model.GPT_4O_MINI),
+                Provider.GROQ.model_id(Model.GROQ_LLAMA_3_1_8B),
                 Provider.ANYAPI.model_id(Model.ANYAPI_CLAUDE_HAIKU_4_5),
                 Provider.ANYAPI.model_id(Model.ANYAPI_GEMINI_2_5_FLASH),
                 Provider.ALIBABA.model_id(Model.QWEN_TURBO),
                 Provider.ANYAPI.model_id(Model.ANYAPI_GEMMA_4_26B_FREE),
-                Provider.GROQ.model_id(Model.GROQ_LLAMA_3_1_8B),
                 Provider.OLLAMA.model_id(Model.OLLAMA_GPT_OSS_20B_CLOUD),
             ],
             ModelTier.STANDARD: [
-                Provider.OPENAI.model_id(Model.GPT_4O_MINI),
+                Provider.OPENROUTER.model_id(Model.GPT_4O_MINI),
+                Provider.GROQ.model_id(Model.GROQ_LLAMA_3_3_70B),
                 Provider.ANYAPI.model_id(Model.ANYAPI_CLAUDE_HAIKU_4_5),
                 Provider.ANYAPI.model_id(Model.ANYAPI_GEMINI_2_5_FLASH),
                 Provider.ALIBABA.model_id(Model.QWEN_PLUS),
                 Provider.ANYAPI.model_id(Model.ANYAPI_GEMMA_4_26B_FREE),
-                Provider.GROQ.model_id(Model.GROQ_LLAMA_3_3_70B),
                 Provider.OLLAMA.model_id(Model.OLLAMA_GPT_OSS_20B_CLOUD),
             ],
             ModelTier.HEAVY: [
-                Provider.OPENAI.model_id(Model.GPT_4O),
+                Provider.OPENROUTER.model_id(Model.GPT_4O),
+                Provider.GROQ.model_id(Model.GROQ_GPT_OSS_120B),
                 Provider.ANYAPI.model_id(Model.ANYAPI_CLAUDE_SONNET_5),
                 Provider.ANYAPI.model_id(Model.ANYAPI_GEMINI_2_5_PRO),
                 Provider.ALIBABA.model_id(Model.QWEN_MAX),
                 Provider.ANYAPI.model_id(Model.ANYAPI_GEMMA_4_26B_FREE),
-                Provider.GROQ.model_id(Model.GROQ_GPT_OSS_120B),
                 Provider.OLLAMA.model_id(Model.OLLAMA_GPT_OSS_120B_CLOUD),
             ],
         }
+    )
+
+    # Model chain for tool-group sub-agents (ai_tutor.tools.group_agent) —
+    # their own tool-selection Reason->Act->Observe loop, isolated from the
+    # orchestrator's chat model. Lives here rather than TutorSettings because
+    # it's a flat fallback chain like default_model_chain/tier_model_chains
+    # above, not a TaskType-keyed capability mapping. Tool selection over a
+    # handful of mechanical tools needs far less strength than orchestration,
+    # so this defaults to a cheaper OpenRouter model ahead of the
+    # orchestrator's gpt-4o-mini as a fallback, then Groq/AnyAPI so a single
+    # OpenRouter outage/circuit-trip doesn't take down every tool group —
+    # same reasoning as tier_model_chains above. Configurable via env, e.g.
+    # GROUP_TOOL_MODEL_CHAIN='["openrouter:google/gemini-2.5-flash-lite"]'.
+    group_tool_model_chain: list[str] = Field(
+        default_factory=lambda: [
+            Provider.OPENROUTER.model_id(Model.GEMINI_2_5_FLASH_LITE),
+            Provider.OPENROUTER.model_id(Model.GPT_4O_MINI),
+            Provider.GROQ.model_id(Model.GROQ_LLAMA_3_1_8B),
+            Provider.ANYAPI.model_id(Model.ANYAPI_GEMINI_2_5_FLASH),
+            Provider.ANYAPI.model_id(Model.ANYAPI_GEMMA_4_26B_FREE),
+        ]
     )
 
     # Circuit breaker tuning (per provider).

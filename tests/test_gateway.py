@@ -197,22 +197,47 @@ async def test_chat_raises_when_prompt_exceeds_every_context_window():
 def test_clamp_max_tokens_caps_to_model_ceiling():
     from ai_gateway.model_selection import clamp_max_tokens
 
-    assert clamp_max_tokens("openai:openai/gpt-4o-mini", 100_000) == 16_384
+    # openai:openai/gpt-4o-mini carries a default model_max_tokens_overrides
+    # entry (see Settings), so use a model with no override to exercise the
+    # shared Model-keyed ceiling instead.
+    settings = Settings(_env_file=None)
+    assert clamp_max_tokens("anthropic:claude-haiku-4-5", 100_000, settings) == 64_000
 
 
 def test_clamp_max_tokens_passes_through_under_ceiling_or_uncapped():
     from ai_gateway.model_selection import clamp_max_tokens
 
-    assert clamp_max_tokens("openai:openai/gpt-4o-mini", 1_000) == 1_000
-    assert clamp_max_tokens("openai:openai/gpt-4o-mini", None) is None
+    settings = Settings(_env_file=None)
+    assert clamp_max_tokens("anthropic:claude-haiku-4-5", 1_000, settings) == 1_000
+    assert clamp_max_tokens("anthropic:claude-haiku-4-5", None, settings) is None
+
+
+def test_clamp_max_tokens_uses_per_model_id_override_over_shared_ceiling():
+    from ai_gateway.model_selection import clamp_max_tokens
+
+    settings = Settings(
+        _env_file=None, model_max_tokens_overrides={"openai:openai/gpt-4o-mini": 3_000}
+    )
+    assert clamp_max_tokens("openai:openai/gpt-4o-mini", 100_000, settings) == 3_000
+
+
+def test_clamp_max_tokens_override_applies_even_when_caller_leaves_it_unset():
+    from ai_gateway.model_selection import clamp_max_tokens
+
+    settings = Settings(
+        _env_file=None, model_max_tokens_overrides={"openai:openai/gpt-4o-mini": 3_000}
+    )
+    assert clamp_max_tokens("openai:openai/gpt-4o-mini", None, settings) == 3_000
+    assert clamp_max_tokens("anthropic:claude-haiku-4-5", None, settings) is None
 
 
 def test_fits_context_window_uses_model_ceiling_as_reserve_when_max_tokens_unset():
     from ai_gateway.model_selection import fits_context_window
 
+    settings = Settings(_env_file=None)
     # qwen3:4b: 32,768-token window, 8,192-token completion ceiling.
-    assert fits_context_window("ollama:qwen3:4b", 25_000, None) is False
-    assert fits_context_window("ollama:qwen3:4b", 25_000, 0) is True
+    assert fits_context_window("ollama:qwen3:4b", 25_000, None, settings) is False
+    assert fits_context_window("ollama:qwen3:4b", 25_000, 0, settings) is True
 
 
 async def test_chat_reserves_max_tokens_against_the_context_window():

@@ -144,7 +144,7 @@ class AIGateway:
                     invoke_kwargs,
                     thinking=thinking,
                     thinking_budget_tokens=thinking_budget_tokens,
-                    max_tokens=clamp_max_tokens(model_id, max_tokens),
+                    max_tokens=clamp_max_tokens(model_id, max_tokens, self._settings),
                 )
             except Exception as exc:  # noqa: BLE001 — classified below
                 await breaker.record_failure()
@@ -235,7 +235,9 @@ class AIGateway:
                 continue
 
             client = self._client(
-                model_id, temperature, max_tokens=clamp_max_tokens(model_id, max_tokens)
+                model_id,
+                temperature,
+                max_tokens=clamp_max_tokens(model_id, max_tokens, self._settings),
             )
             cached_messages = apply_prompt_caching(messages, parse_provider(provider))
             start = time.monotonic()

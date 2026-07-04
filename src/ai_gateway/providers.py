@@ -14,6 +14,7 @@ from ai_gateway.models import Model
 
 class Provider(str, Enum):
     OPENAI = "openai"
+    OPENROUTER = "openrouter"
     ANTHROPIC = "anthropic"
     GOOGLE_GENAI = "google_genai"
     OLLAMA = "ollama"

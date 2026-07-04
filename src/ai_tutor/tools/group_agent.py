@@ -20,7 +20,7 @@ from langchain_core.tools import BaseTool, StructuredTool
 from pydantic import BaseModel, Field
 
 from ai_gateway import AIGateway, GatewayError, get_gateway
-from ai_tutor.settings import get_settings as get_tutor_settings
+from ai_gateway.settings import get_settings as get_gateway_settings
 from ai_tutor.status import emit_status
 
 logger = logging.getLogger(__name__)
@@ -47,7 +47,7 @@ class ToolGroupAgent:
         self.name = name
         self.tools = tools
         self.system_prompt = system_prompt
-        self.model_chain = model_chain or get_tutor_settings().group_tool_model_chain
+        self.model_chain = model_chain or get_gateway_settings().group_tool_model_chain
         self.gateway = gateway or get_gateway()
         self._by_name = {t.name: t for t in tools}
 

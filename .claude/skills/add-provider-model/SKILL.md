@@ -5,7 +5,7 @@ description: Add or change an LLM provider or model in the gateway's fallback ch
 
 # Add / change a provider or model
 
-All routing is config + two enums. Never type a raw `"provider:model"` string outside enum-composed settings defaults (`ai_gateway/settings.py`, `ai_tutor/settings.py`'s `group_tool_model_chain`).
+All routing is config + two enums. Never type a raw `"provider:model"` string outside enum-composed settings defaults (`ai_gateway/settings.py`, including its `group_tool_model_chain`).
 
 ## Add a model (existing provider)
 
