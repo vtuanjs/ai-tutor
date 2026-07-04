@@ -131,8 +131,12 @@ async def test_lifespan_swaps_chat_graph_to_a_postgres_checkpointer(monkeypatch)
         async def setup(self):
             calls.append(("saver_setup",))
 
+    async def fake_ensure_bucket():
+        calls.append(("ensure_bucket",))
+
     monkeypatch.setattr(app_module, "AsyncConnectionPool", FakePool)
     monkeypatch.setattr(app_module, "AsyncPostgresSaver", FakeSaver)
+    monkeypatch.setattr(app_module, "ensure_bucket", fake_ensure_bucket)
     original_chat_graph = app_module.chat_graph
 
     async with app_module.lifespan(app_module.app):
@@ -140,6 +144,7 @@ async def test_lifespan_swaps_chat_graph_to_a_postgres_checkpointer(monkeypatch)
         assert app_module.chat_graph is not original_chat_graph
 
     assert [c[0] for c in calls] == [
+        "ensure_bucket",
         "pool_init",
         "pool_open",
         "saver_init",
