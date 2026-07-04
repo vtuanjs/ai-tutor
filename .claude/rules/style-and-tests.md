@@ -20,6 +20,8 @@ paths:
   - Gateway-level: `FakeClient` + `make_gateway(...)` in `tests/test_gateway.py` (scripted failures, overridden `_client`).
   - Flow-level: `ScriptedGateway` in `tests/test_tool_loop.py` (scripted replies, records call kwargs).
   - Graph-level: `StubFlow` + monkeypatched `TutorFlow` in `tests/test_graph.py`.
+  - Auth/DB/upload: in-memory SQLite engine + `FakeObjectStore` in `tests/conftest.py` — never a real Postgres/RustFS.
+  - Gateway stub hooks (cache/tracer): `tests/test_gateway_hooks.py`.
 - Settings in tests: construct `Settings(_env_file=None, ...)` so a developer's real `.env` never leaks into a test.
 - Every new behavior ships with tests in the same change: happy path, the failure path (fallback/error string/budget), and config-driven variation where relevant.
 - Async tests are plain `async def` (asyncio auto mode is configured) — no `@pytest.mark.asyncio` needed.

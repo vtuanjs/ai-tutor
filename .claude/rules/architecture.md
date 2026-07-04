@@ -25,24 +25,24 @@ api → graph → flows → { modules, tools } → ai_gateway → provider SDKs
 
 ## Layer responsibilities
 
-- **Gateway** (`ai_gateway/`): provider access, fallback chains, circuit breaker, retry, tool-capability filtering. Knows nothing about "chat"/"hint"/"solution".
+- **Gateway** (`ai_gateway/`): provider access, fallback chains, circuit breaker, retry, tool/vision-capability filtering, guardrails, cache hook, tracing + cost estimation, thinking, prompt caching, max_tokens. Knows nothing about "chat"/"hint"/"solution". `gateway.py` owns orchestration only; provider-shape detail lives in the sibling modules it composes (`client_factory.py`, `model_selection.py`, `thinking.py`, `message_utils.py`, `pricing.py`, `tracing.py`, `guardrails/`) — new provider quirks go in those, never inline in `gateway.py`.
 - **Modules** (`ai_tutor/modules/`): one typed LLM call = one `BaseModule` subclass (Pydantic input/output + `ModuleConfig`). No orchestration, no state.
 - **Tools** (`ai_tutor/tools/`): `@tool`-decorated capabilities the model may *request*. Execution only happens in a flow's bounded loop. `TOOL_REGISTRY` is the whitelist.
 - **Flows** (`agents/*/flows/`): compose modules + the tool loop. Business logic lives here, not in graph nodes.
 - **Graph** (`agents/ai_tutor/graph.py`): routing only. A node should be ~3 lines: build flow, call it, return state delta.
 - **Context** (`agents/ai_tutor/context.py`): runtime-injectable config. New tunables go here, not as constants in flows.
-- **Storages** (`storages/`): `interface.py` defines `Protocol` contracts (`UserStore`, `ChatThreadStore`); `postgres/` (`store.py`, `session.py`, `settings.py`, `models.py`) is the only implementation today, taking an injected `AsyncSession` (never opens its own); `providers.py` is the sole place that wires a `Protocol` to its concrete implementation, as FastAPI `Depends` callables. Every backend-specific detail (ORM tables, connection settings, engine/session) lives inside `postgres/` — a second backend would be a sibling package next to it, never touching `interface.py` or `providers.py`'s public shape.
+- **Storages** (`storages/`): `interface.py` defines `Protocol` contracts (`UserStore`, `ChatThreadStore`, `RefreshTokenStore`, `ObjectStore`, `UploadedFileStore`); implementations live in sibling backend packages — `postgres/` (`store.py`, `session.py`, `settings.py`, `models.py`, taking an injected `AsyncSession`, never opening its own) and `rustfs/` (`RustfsObjectStore`, same split); `providers.py` is the sole place that wires a `Protocol` to its concrete implementation, as FastAPI `Depends` callables. Every backend-specific detail (ORM tables, connection settings, engine/session, boto session) lives inside its backend package — a new backend is another sibling package, never touching `interface.py` or `providers.py`'s public shape.
 - **Auth** (`auth/`): security primitives (`security.py`, pure functions, no I/O) + FastAPI wiring (`dependencies.py`, `router.py`) that depends on `storages.UserStore` — never a session or `storages.postgres.*` type directly.
 
 ## Dependency injection
 
-- Every layer that talks to an external system (DB, provider SDK, cache, tracer) is used through an injected `Protocol`, never constructed inline where it's used. Precedent: `AIGateway(cache: ChatCache | None, tracer: GatewayTracer | None)` in `ai_gateway/gateway.py`; the same shape applies to `storages.interface.UserStore`/`ChatThreadStore`.
+- Every layer that talks to an external system (DB, provider SDK, cache, tracer) is used through an injected `Protocol`, never constructed inline where it's used. Precedent: `AIGateway(cache: ChatCache | None, tracer: GatewayTracer | None)` in `ai_gateway/gateway.py`; the same shape applies to every `storages.interface` Protocol (`UserStore`, `ChatThreadStore`, `RefreshTokenStore`, `ObjectStore`, `UploadedFileStore`).
 - In FastAPI code, the injection mechanism is `Depends(provider_fn)`, typed as the `Protocol`, not the concrete class — e.g. `user_store: UserStore = Depends(get_user_store)`, not `session: AsyncSession = Depends(get_session)` plus manual queries in the handler.
 - `storages/providers.py` is the single seam that maps a `Protocol` to its concrete backend. Swapping backends, or substituting a fake for tests, means changing/overriding that one function — never touching call sites in `auth/` or `ai_tutor/api/`.
-- Don't import a concrete implementation (`PostgresUserStore`, `PostgresChatThreadStore`, or anything from `storages.postgres.*`) outside of `storages/` and its own tests/`providers.py`.
+- Don't import a concrete implementation (`PostgresUserStore`, `RustfsObjectStore`, or anything from `storages.postgres.*`/`storages.rustfs.*`) outside of `storages/` and its own tests/`providers.py`.
 
 ## Model routing is config, never code
 
 - A task's model is resolved: per-task override (`TASK_MODEL_CHAINS`) → task weight (`TASK_WEIGHTS`) → tier chain (`TIER_MODEL_CHAINS`), with input-size escalation (`WEIGHT_ESCALATION_CHAR_THRESHOLD`).
 - Never hardcode a `"provider:model"` string in a flow, module, or node. Compose IDs as `Provider.X.model_id(Model.Y)` and only inside settings/defaults.
-- New model names go in the `Model` enum; new providers in the `Provider` enum. Models that can't tool-call go in `TOOL_INCAPABLE_MODELS`.
+- New model names go in the `Model` enum; new providers in the `Provider` enum. Models that can't tool-call go in `TOOL_INCAPABLE_MODELS`; models that *can* see images go in the `VISION_CAPABLE_MODELS` allowlist (opposite polarity); every new model gets a `MODEL_PRICING_USD_PER_MILLION` entry (`ai_gateway/pricing.py`).

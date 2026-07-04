@@ -5,32 +5,33 @@ description: Add or change an LLM provider or model in the gateway's fallback ch
 
 # Add / change a provider or model
 
-All routing is config + two enums. Never type a raw `"provider:model"` string outside `ai_gateway/settings.py` defaults.
+All routing is config + two enums. Never type a raw `"provider:model"` string outside enum-composed settings defaults (`ai_gateway/settings.py`, `ai_tutor/settings.py`'s `group_tool_model_chain`).
 
 ## Add a model (existing provider)
 
-1. Add it to the `Model` enum (`src/ai_gateway/models.py`).
-2. If it can't tool-call reliably (tiny local models), add it to `TOOL_INCAPABLE_MODELS`.
-3. Place it in chains: `Settings.tier_model_chains` (which tier fits its strength/cost?) and/or `default_model_chain` (`src/ai_gateway/settings.py`). First entry = primary.
+1. Add it to the `Model` enum (`src/ai_gateway/models.py`). Note: OpenAI models are routed through OpenRouter, so their ids are vendor slugs (`Model.GPT_4O = "openai/gpt-4o"`).
+2. If it can't tool-call reliably (tiny local models), add it to `TOOL_INCAPABLE_MODELS`; if it **can** see images, add it to `VISION_CAPABLE_MODELS` (an allowlist — image-bearing calls skip models not listed there).
+3. Add a pricing entry to `MODEL_PRICING_USD_PER_MILLION` (`src/ai_gateway/pricing.py`), else traces report cost `None`.
+4. Place it in chains: `Settings.tier_model_chains` (which tier fits its strength/cost?) and/or `default_model_chain` (`src/ai_gateway/settings.py`). First entry = primary.
 
 ## Add a provider
 
 1. Add to the `Provider` enum (`src/ai_gateway/providers.py`).
-2. Add its API-key field to `Settings` and map it in `_PROVIDER_KEY_FIELDS` (`src/ai_gateway/gateway.py`). Providers with no key configured are skipped automatically — keep that invariant.
-3. Provider-specific client kwargs (like Ollama's `base_url`) go in `AIGateway._client`, nowhere else.
-4. Dependencies: add an optional extra in `pyproject.toml` (mirror `[project.optional-dependencies] anthropic/google`), then `uv sync --extra <name>`.
+2. Add its API-key field to `Settings` and map it in `PROVIDER_KEY_FIELDS` (`src/ai_gateway/client_factory.py`). Providers with no key configured are skipped automatically (`model_selection.py`) — keep that invariant.
+3. Provider-specific client kwargs (base_url quirks, api_key wiring, thinking kwargs) go in `client_factory.build_chat_model`, nowhere else — `AIGateway._client` is only a memoizing wrapper around it. If the provider has an extended-thinking mode, add a branch to `thinking_kwargs` (`src/ai_gateway/thinking.py`).
+4. Dependencies: add an optional extra in `pyproject.toml` (mirror `[project.optional-dependencies] anthropic/google`), then `uv sync --extra <name>`. **Exception:** providers speaking the OpenAI wire format need no new extra — remap them onto `langchain-openai` with a custom base URL in `build_chat_model`, like Alibaba/DashScope (`client_factory.py`).
 5. Add the key to `.env.example` and the provider to the fallback-order text in `CLAUDE.md`/`README.md`.
 
 ## Retune task routing (no code change — say so instead of editing)
 
 - Task strength: `TASK_WEIGHTS='{"solution": "heavy"}'`
-- Tier chains: `TIER_MODEL_CHAINS='{"heavy": ["openai:gpt-4o"]}'`
+- Tier chains: `TIER_MODEL_CHAINS='{"heavy": ["openai:openai/gpt-4o"]}'` (OpenAI ids are OpenRouter vendor slugs)
 - Bespoke per-task chain: `TASK_MODEL_CHAINS='{"hint": ["ollama:qwen3:4b"]}'`
 - Escalation threshold: `WEIGHT_ESCALATION_CHAR_THRESHOLD=4000`
 
 ## Tests
 
-Chain/fallback behavior is covered by `tests/test_gateway.py` patterns (`FakeClient`, `make_gateway`). Add a case if you introduced new skip/branch logic (e.g. a new credential rule); pure chain reordering needs no new test.
+Chain/fallback behavior is covered by `tests/test_gateway.py` patterns (`FakeClient`, `make_gateway`). Add a case if you introduced new skip/branch logic — credential/tool/vision filtering lives in `src/ai_gateway/model_selection.py`; pure chain reordering needs no new test.
 
 ## Gate
 

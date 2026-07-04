@@ -61,7 +61,7 @@ def build_chat_model(
     key_field = PROVIDER_KEY_FIELDS.get(provider_enum) if provider_enum else None
     if key_field and getattr(settings, key_field):
         kwargs["api_key"] = getattr(settings, key_field)
-    if provider_enum == Provider.OLLAMA:
+    if provider_enum == Provider.OLLAMA and settings.ollama_base_url:
         kwargs["base_url"] = settings.ollama_base_url
     if provider_enum == Provider.OPENAI and settings.openai_base_url:
         kwargs["base_url"] = settings.openai_base_url

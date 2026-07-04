@@ -22,7 +22,9 @@ uv run ruff format --check .      # 3. formatting (run `just fmt` to fix, then r
 ## Optional deeper checks
 
 - Graph wiring smoke test (no server needed): `uv run python -c "from ai_tutor.agents.ai_tutor.graph import graph; print(graph.get_graph().draw_ascii())"`
+- UI-touching changes: `just web-test` (Playwright, all backend calls mocked — no server/model needed).
 - Live smoke test only if asked: `just ollama-up` then `just dev`, hit `GET /health` — works with an empty `.env` via the Ollama fallback.
+- Golden-set evals only if asked (real model calls, slow): `just eval` — gated on `CRITERION_THRESHOLDS` in `evals/__main__.py`; runs post-merge in CI, not on PRs.
 
 ## Report
 

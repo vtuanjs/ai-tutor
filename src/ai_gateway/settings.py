@@ -38,9 +38,11 @@ class Settings(BaseSettings):
         validation_alias="ALIBABA_OPENAI_API_URL",
     )
 
-    # Local Ollama server (docker compose up ollama). Needs no API key, so it
-    # doubles as the free last-resort fallback and the no-keys dev setup.
-    ollama_base_url: str = "http://localhost:11434"
+    # Local Ollama server. Needs no API key, so it doubles as the free
+    # last-resort fallback and the no-keys dev setup. Empty = let the Ollama
+    # client fall back to its own default (http://localhost:11434); only set
+    # when pointing at a non-default host.
+    ollama_base_url: str = Field(default="", validation_alias="OLLAMA_BASE_URL")
 
     # Default model chain: used for any task with no tier/task chain of its
     # own (see TutorSettings.model_chain_for) — i.e. tasks not yet given a
