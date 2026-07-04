@@ -5,15 +5,21 @@ here so it can be swapped for a different backend without touching
 `storages.interface` or any caller outside `storages/`.
 """
 
-from storages.postgres.models import ChatThreadOwner, User
+from storages.postgres.models import ChatThreadOwner, RefreshToken, User
 from storages.postgres.session import get_engine, get_session
 from storages.postgres.settings import StorageSettings, get_storage_settings
-from storages.postgres.store import PostgresChatThreadStore, PostgresUserStore
+from storages.postgres.store import (
+    PostgresChatThreadStore,
+    PostgresRefreshTokenStore,
+    PostgresUserStore,
+)
 
 __all__ = [
     "ChatThreadOwner",
     "PostgresChatThreadStore",
+    "PostgresRefreshTokenStore",
     "PostgresUserStore",
+    "RefreshToken",
     "StorageSettings",
     "User",
     "get_engine",

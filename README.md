@@ -32,7 +32,7 @@ Layer rules:
 - **Context** (`agents/ai_tutor/context.py`) — runtime-injectable config: model chains, temperatures, and **prompts as config** (tagged `langgraph_type: "prompt"` so they're editable in LangGraph Studio without redeploying).
 - **Guardrails** (`src/ai_tutor/guardrails/`) — `Guardrail` ABC + `GuardrailVerdict` + `GUARDRAIL_REGISTRY`; `TutorFlow.chat_reply` runs the configured pipeline on the latest user message before any tokens are spent, granted per task via `TutorSettings.task_guardrails` (env `TASK_GUARDRAILS`). `PIIRedactor` rewrites emails/phones/SSNs/Luhn-valid card numbers to typed numbered placeholders (`<EMAIL_1>`), tuned for precision so pasted math data survives; `PromptInjectionFilter` blocks high-confidence instruction-override/system-prompt-exfiltration phrasings and returns a refusal without calling the model.
 - **Storages** (`src/storages/`) — the persistence dependency-injection seam: `Protocol` interfaces (`UserStore`, `ChatThreadStore` in `interface.py`) that callers depend on, a Postgres/`SQLModel` implementation under `postgres/` (Alembic-migrated), and `providers.py` as the one place a `Protocol` is wired to a concrete backend via FastAPI `Depends`.
-- **Auth** (`src/auth/`) — argon2 password hashing, JWT bearer tokens, depends only on `storages`'s `Protocol` types (never a session or the `storages.postgres.*` classes directly). `get_current_user` is required on every `/tutor/*` route; `ChatThreadOwner` scopes chat threads to the user that started them.
+- **Auth** (`src/auth/`) — argon2 password hashing, short-lived JWT access tokens plus a rotating refresh token (HttpOnly cookie, tracked by `jti` in the `RefreshToken` table so it can be revoked/rotated), depends only on `storages`'s `Protocol` types (never a session or the `storages.postgres.*` classes directly). `get_current_user` is required on every `/tutor/*` route; `ChatThreadOwner` scopes chat threads to the user that started them.
 
 - **Evals** (`src/ai_tutor/evals/`) — golden-set runner: cases run through the live flows and score against named criteria, via deterministic code checks (answer correctness, hint leakage, tool usage, guardrail blocks) plus an LLM-as-judge module (one criterion per call, reasoning-before-verdict) for pedagogy qualities. `just eval` runs the seed set against real models; per-criterion means feed future CI thresholds.
 
@@ -85,7 +85,9 @@ Endpoints:
 - `GET /` — web UI (`web/`): chat with token streaming, hints, worked solutions, circuit-state health badge
 - `GET /health` — liveness + circuit breaker state per provider
 - `POST /auth/register` — `{"email": "...", "password": "..."}` → created user
-- `POST /auth/login` — `{"email": "...", "password": "..."}` → `{"access_token": "...", "token_type": "bearer"}`
+- `POST /auth/login` — `{"email": "...", "password": "..."}` → `{"access_token": "...", "token_type": "bearer"}`; also sets an HttpOnly refresh-token cookie (scoped to `/auth`)
+- `POST /auth/refresh` — exchanges the refresh-token cookie for a new access token, rotating the cookie in the same call
+- `POST /auth/logout` — revokes the refresh token and clears its cookie
 - `GET /auth/me` — the authenticated user
 - `POST /tutor/hints` — *(requires `Authorization: Bearer <token>`)* `{"question": "...", "student_attempt": "..."}` → progressive hints (no answer)
 - `POST /tutor/solution` — *(requires auth)* `{"question": "..."}` → overview, steps, final answer

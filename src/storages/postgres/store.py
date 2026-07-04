@@ -4,10 +4,12 @@ engine/session, so callers (and tests) control the session's lifetime and
 backend (see `storages.providers.get_user_store`, `tests/conftest.py`).
 """
 
+from datetime import UTC, datetime
+
 from sqlmodel import select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
-from storages.postgres.models import ChatThreadOwner, User
+from storages.postgres.models import ChatThreadOwner, RefreshToken, User
 
 
 class PostgresUserStore:
@@ -47,3 +49,33 @@ class PostgresChatThreadStore:
             select(ChatThreadOwner.thread_id).where(ChatThreadOwner.user_id == user_id)
         )
         return set(result.all())
+
+
+class PostgresRefreshTokenStore:
+    def __init__(self, session: AsyncSession) -> None:
+        self._session = session
+
+    async def get_by_jti(self, jti: str) -> RefreshToken | None:
+        result = await self._session.exec(select(RefreshToken).where(RefreshToken.jti == jti))
+        return result.first()
+
+    async def create(self, *, user_id: int, jti: str, expires_at: datetime) -> RefreshToken:
+        token = RefreshToken(user_id=user_id, jti=jti, expires_at=expires_at)
+        self._session.add(token)
+        await self._session.commit()
+        await self._session.refresh(token)
+        return token
+
+    async def rotate(self, token: RefreshToken, *, jti: str, expires_at: datetime) -> RefreshToken:
+        token.jti = jti
+        token.expires_at = expires_at
+        token.updated_at = datetime.now(UTC).replace(tzinfo=None)
+        self._session.add(token)
+        await self._session.commit()
+        await self._session.refresh(token)
+        return token
+
+    async def revoke(self, token: RefreshToken) -> None:
+        token.revoked_at = datetime.now(UTC).replace(tzinfo=None)
+        self._session.add(token)
+        await self._session.commit()

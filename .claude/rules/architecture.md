@@ -18,6 +18,11 @@ api → graph → flows → { modules, tools } → ai_gateway → provider SDKs
 - `src/pkg/` is dependency-free helpers only — it imports nothing from `ai_gateway`, `ai_tutor`, `auth`, or `storages`, and no third-party packages.
 - Provider SDKs (openai, anthropic, langchain provider packages) are imported ONLY inside `ai_gateway`. If you type `llm.invoke`, `init_chat_model`, or a provider client anywhere else, stop — route it through `AIGateway.chat(...)`.
 
+## Reuse `src/pkg/` — don't reinvent a helper it already has
+
+- Every layer may import `src/pkg/` (it has no dependencies of its own, so this never creates a cycle). Before writing a small stdlib-only helper (id generation, retry/backoff math, error classification, ...), check `src/pkg/utils.py` first — it exists precisely so this logic has one home instead of N slightly-different copies.
+- IDs: always generate with `pkg.utils.uuid7()`, never `uuid.uuid4()` (or any other ad hoc scheme) directly in a flow/module/tool/auth/storage file. `uuid7()` returns a 32-char hex string whose ids sort in generation order — that property is why it's the house default. If a genuinely new kind of shared helper is needed, add it to `src/pkg/` rather than inlining it at the call site.
+
 ## Layer responsibilities
 
 - **Gateway** (`ai_gateway/`): provider access, fallback chains, circuit breaker, retry, tool-capability filtering. Knows nothing about "chat"/"hint"/"solution".

@@ -14,7 +14,21 @@ from sqlmodel import SQLModel
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from ai_tutor.api import app as app_module
+from auth.settings import get_auth_settings
 from storages import get_session
+
+
+@pytest.fixture(autouse=True)
+def _disable_secure_cookies(monkeypatch):
+    """The refresh-token cookie is marked `Secure` in production, which
+    httpx's cookie jar (correctly) refuses to resend over the plain-http
+    `base_url` the `client` fixture uses. Force it off for the test run only
+    — `_env_file=None` semantics aren't available here since the app reads
+    the cached global settings, so this monkeypatches the env var instead."""
+    monkeypatch.setenv("SECURE_COOKIES", "false")
+    get_auth_settings.cache_clear()
+    yield
+    get_auth_settings.cache_clear()
 
 
 @pytest.fixture

@@ -31,3 +31,19 @@ class ChatThreadOwner(SQLModel, table=True):
     thread_id: str = Field(primary_key=True)
     user_id: int = Field(foreign_key="user.id", index=True)
     created_at: datetime = Field(default_factory=_utcnow)
+
+
+class RefreshToken(SQLModel, table=True):
+    """Tracks the currently-valid refresh token issued to a user. The token
+    itself is a signed JWT (verified without a DB lookup); this row only
+    tracks its `jti` so a presented token can be checked for revocation and
+    rotated in place on `/auth/refresh` — one live row per issuance, not an
+    audit trail of every past token."""
+
+    id: int | None = Field(default=None, primary_key=True)
+    user_id: int = Field(foreign_key="user.id", index=True)
+    jti: str = Field(index=True)
+    expires_at: datetime
+    revoked_at: datetime | None = None
+    created_at: datetime = Field(default_factory=_utcnow)
+    updated_at: datetime = Field(default_factory=_utcnow)
