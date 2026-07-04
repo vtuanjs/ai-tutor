@@ -38,6 +38,7 @@ from ai_gateway.message_utils import (
     usage_from_result,
 )
 from ai_gateway.model_selection import candidate_models
+from ai_gateway.models import estimate_tokens
 from ai_gateway.pricing import estimate_cost_usd
 from ai_gateway.settings import Settings, get_settings
 from ai_gateway.thinking import DEFAULT_THINKING_BUDGET_TOKENS
@@ -87,13 +88,19 @@ class AIGateway:
         with no such mode ignore the flag. Not wired into any task/tier yet —
         pass it explicitly per call until routing policy is decided.
         `max_tokens` caps output length at the client (a universal LangChain
-        chat-model kwarg); `None` leaves the provider default in place.
+        chat-model kwarg); `None` leaves the provider default in place. The
+        chain is also narrowed to models whose context window fits the
+        (character-estimated) prompt plus `max_tokens` reserved for output —
+        see `context_window.py`.
         """
+        chars = prompt_chars(messages)
         candidates = candidate_models(
             self._settings,
             model_chain,
             require_tools=bool(tools),
             require_vision=messages_have_image(messages),
+            prompt_tokens=estimate_tokens(chars),
+            reserved_output_tokens=max_tokens or 0,
         )
         logger.debug("chat(): candidate models=%s", candidates)
         # Only plain text completions with no extended reasoning are
@@ -107,7 +114,7 @@ class AIGateway:
             if cached is not None:
                 return cached
 
-        self._tracer.on_call_start(candidates, prompt_chars=prompt_chars(messages))
+        self._tracer.on_call_start(candidates, prompt_chars=chars)
         attempts: dict[str, str] = {}
         for model_id in candidates:
             provider, _ = parse_model_id(model_id)
@@ -191,11 +198,19 @@ class AIGateway:
         (time to first token) and `latency_ms` (time to last token / total
         call time) — no token/cost fields, since provider `astream` chunks
         don't reliably carry `usage_metadata` across providers. `max_tokens`
-        caps output length, same as `chat()`.
+        caps output length, same as `chat()`, and also narrows the chain to
+        models whose context window fits the estimated prompt — see `chat()`.
         """
-        candidates = candidate_models(self._settings, model_chain, require_tools=False)
+        chars = prompt_chars(messages)
+        candidates = candidate_models(
+            self._settings,
+            model_chain,
+            require_tools=False,
+            prompt_tokens=estimate_tokens(chars),
+            reserved_output_tokens=max_tokens or 0,
+        )
         logger.debug("stream(): candidate models=%s", candidates)
-        self._tracer.on_call_start(candidates, prompt_chars=prompt_chars(messages))
+        self._tracer.on_call_start(candidates, prompt_chars=chars)
         attempts: dict[str, str] = {}
         for model_id in candidates:
             provider, _ = parse_model_id(model_id)

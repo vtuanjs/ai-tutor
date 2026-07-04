@@ -1,8 +1,12 @@
-"""Supported model names, one per provider in the default chain.
+"""Supported model names, one per provider in the default chain, plus every
+other per-model fact the gateway needs at call time — tool/vision support
+(`MODEL_CAPABILITIES`) and context window (`MODEL_CONTEXT_WINDOW`) — kept in
+one place instead of scattered sibling modules.
 
-Kept separate from Provider so a model id is always composed as
-`Provider.X.model_id(Model.Y)` — no raw model-name string typed into
-settings or call sites.
+`Model` is kept separate from `Provider` so a model id is always composed as
+`Provider.X.model_id(Model.Y)` — no raw model-name string typed into settings
+or call sites. Pricing (`MODEL_PRICING_USD_PER_MILLION`) stays in its own
+`pricing.py` since it's cost accounting, not a call-time selection input.
 """
 
 from enum import Enum
@@ -40,31 +44,64 @@ class Model(str, Enum):
         return self.value
 
 
-# Models known not to support tool/function calling reliably (e.g. tiny local
-# models). Everything else is assumed tool-capable, including models not yet
-# in this enum — see model_selection.supports_tools.
-TOOL_INCAPABLE_MODELS: frozenset[Model] = frozenset()
+class ModelCapability(str, Enum):
+    TOOLS = "tools"
+    VISION = "vision"
 
-# Models known to accept image content in a chat message — an allowlist,
-# opposite polarity from TOOL_INCAPABLE_MODELS above. Tool-calling is broadly
-# supported so "assume capable, list exceptions" is safe; vision is the
-# exception among today's configured models (Ollama's qwen3:4b and Alibaba's
-# qwen-turbo/plus/max are text-only chat models — only their separate
-# unlisted "-vl-" variants see images), so "assume incapable, list
-# exceptions" is the safe default — see model_selection.supports_vision.
-VISION_CAPABLE_MODELS: frozenset[Model] = frozenset(
-    {
-        Model.GPT_4O_MINI,
-        Model.GPT_4O,
-        Model.CLAUDE_HAIKU_4_5,
-        Model.CLAUDE_SONNET_4_5,
-        Model.GEMINI_2_5_FLASH,
-        Model.GEMINI_2_5_PRO,
-        Model.GEMINI_2_5_FLASH_LITE,
-        Model.ANYAPI_CLAUDE_HAIKU_4_5,
-        Model.ANYAPI_CLAUDE_SONNET_5,
-        Model.ANYAPI_GEMINI_2_5_FLASH,
-        Model.ANYAPI_GEMINI_2_5_PRO,
-        Model.ANYAPI_GEMMA_4_26B_FREE,
-    }
-)
+
+# Per-model capability declarations, one set per model that deviates from the
+# defaults below. A model absent from this dict (or missing a capability from
+# its set) falls back to: tool-calling assumed supported (broadly true across
+# providers, so "assume capable, list exceptions" is safe), vision assumed
+# unsupported (the exception among today's configured models — Ollama's
+# qwen3:4b and Alibaba's qwen-turbo/plus/max are text-only chat models; only
+# their separate unlisted "-vl-" variants see images) — see
+# model_selection.supports_tools/supports_vision.
+MODEL_CAPABILITIES: dict[Model, frozenset[ModelCapability]] = {
+    Model.GPT_4O_MINI: frozenset({ModelCapability.TOOLS, ModelCapability.VISION}),
+    Model.GPT_4O: frozenset({ModelCapability.TOOLS, ModelCapability.VISION}),
+    Model.CLAUDE_HAIKU_4_5: frozenset({ModelCapability.TOOLS, ModelCapability.VISION}),
+    Model.CLAUDE_SONNET_4_5: frozenset({ModelCapability.TOOLS, ModelCapability.VISION}),
+    Model.GEMINI_2_5_FLASH: frozenset({ModelCapability.TOOLS, ModelCapability.VISION}),
+    Model.GEMINI_2_5_PRO: frozenset({ModelCapability.TOOLS, ModelCapability.VISION}),
+    Model.GEMINI_2_5_FLASH_LITE: frozenset({ModelCapability.TOOLS, ModelCapability.VISION}),
+    Model.ANYAPI_CLAUDE_HAIKU_4_5: frozenset({ModelCapability.TOOLS, ModelCapability.VISION}),
+    Model.ANYAPI_CLAUDE_SONNET_5: frozenset({ModelCapability.TOOLS, ModelCapability.VISION}),
+    Model.ANYAPI_GEMINI_2_5_FLASH: frozenset({ModelCapability.TOOLS, ModelCapability.VISION}),
+    Model.ANYAPI_GEMINI_2_5_PRO: frozenset({ModelCapability.TOOLS, ModelCapability.VISION}),
+    Model.ANYAPI_GEMMA_4_26B_FREE: frozenset({ModelCapability.TOOLS, ModelCapability.VISION}),
+}
+
+# Rough estimate (English text averages ~4 chars/token) used only to filter
+# the candidate chain by context window below, never for billing — see
+# pricing.py for cost, which relies on provider-reported usage instead.
+CHARS_PER_TOKEN_ESTIMATE = 4
+
+# Provider-published context windows (input tokens), current as of each
+# model's own docs — not auto-updated when a provider changes it. Used to
+# filter the candidate chain down to models whose window can fit an estimated
+# prompt size — see model_selection.fits_context_window. A model with no
+# entry here is assumed to fit (no window enforced), same "assume capable
+# unless declared otherwise" default MODEL_CAPABILITIES uses for tool-calling.
+MODEL_CONTEXT_WINDOW: dict[Model, int] = {
+    Model.GPT_4O_MINI: 128_000,
+    Model.GPT_4O: 128_000,
+    Model.CLAUDE_HAIKU_4_5: 200_000,
+    Model.CLAUDE_SONNET_4_5: 200_000,
+    Model.GEMINI_2_5_FLASH: 1_048_576,
+    Model.GEMINI_2_5_PRO: 1_048_576,
+    Model.GEMINI_2_5_FLASH_LITE: 1_048_576,
+    Model.QWEN3_4B: 32_768,
+    Model.QWEN_TURBO: 1_000_000,
+    Model.QWEN_PLUS: 131_072,
+    Model.QWEN_MAX: 32_768,
+    Model.ANYAPI_CLAUDE_HAIKU_4_5: 200_000,
+    Model.ANYAPI_CLAUDE_SONNET_5: 200_000,
+    Model.ANYAPI_GEMINI_2_5_FLASH: 1_048_576,
+    Model.ANYAPI_GEMINI_2_5_PRO: 1_048_576,
+    Model.ANYAPI_GEMMA_4_26B_FREE: 262_144,
+}
+
+
+def estimate_tokens(chars: int) -> int:
+    return chars // CHARS_PER_TOKEN_ESTIMATE

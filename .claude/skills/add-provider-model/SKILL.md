@@ -10,7 +10,7 @@ All routing is config + two enums. Never type a raw `"provider:model"` string ou
 ## Add a model (existing provider)
 
 1. Add it to the `Model` enum (`src/ai_gateway/models.py`). Note: OpenAI models are routed through OpenRouter, so their ids are vendor slugs (`Model.GPT_4O = "openai/gpt-4o"`).
-2. If it can't tool-call reliably (tiny local models), add it to `TOOL_INCAPABLE_MODELS`; if it **can** see images, add it to `VISION_CAPABLE_MODELS` (an allowlist — image-bearing calls skip models not listed there).
+2. Declare its tool/vision support in `MODEL_CAPABILITIES` (`src/ai_gateway/models.py`) if it deviates from the defaults: tool-calling is assumed supported unless the model's capability set omits `ModelCapability.TOOLS` (tiny local models); vision is assumed unsupported unless the set includes `ModelCapability.VISION` — image-bearing calls skip models that don't declare it.
 3. Add a pricing entry to `MODEL_PRICING_USD_PER_MILLION` (`src/ai_gateway/pricing.py`), else traces report cost `None`.
 4. Place it in chains: `Settings.tier_model_chains` (which tier fits its strength/cost?) and/or `default_model_chain` (`src/ai_gateway/settings.py`). First entry = primary.
 

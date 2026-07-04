@@ -45,4 +45,4 @@ api → graph → flows → { modules, tools } → ai_gateway → provider SDKs
 
 - A task's model is resolved: per-task override (`TASK_MODEL_CHAINS`) → task weight (`TASK_WEIGHTS`) → tier chain (`TIER_MODEL_CHAINS`), with input-size escalation (`WEIGHT_ESCALATION_CHAR_THRESHOLD`).
 - Never hardcode a `"provider:model"` string in a flow, module, or node. Compose IDs as `Provider.X.model_id(Model.Y)` and only inside settings/defaults.
-- New model names go in the `Model` enum; new providers in the `Provider` enum. Models that can't tool-call go in `TOOL_INCAPABLE_MODELS`; models that *can* see images go in the `VISION_CAPABLE_MODELS` allowlist (opposite polarity); every new model gets a `MODEL_PRICING_USD_PER_MILLION` entry (`ai_gateway/pricing.py`).
+- New model names go in the `Model` enum; new providers in the `Provider` enum. Declare each new model's tool/vision support in `MODEL_CAPABILITIES` (`ai_gateway/models.py`) if it deviates from the defaults (tool-calling assumed supported, vision assumed unsupported); every new model gets a `MODEL_PRICING_USD_PER_MILLION` entry (`ai_gateway/pricing.py`).

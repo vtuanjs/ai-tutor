@@ -170,6 +170,40 @@ async def test_chat_with_plain_text_does_not_require_vision():
     assert result.content == "plain text is fine"
 
 
+# ~35,000 estimated tokens (chars // 4) — over qwen3:4b's 32,768-token
+# context window, under gpt-4o-mini's 128,000.
+_LARGE_PROMPT = "x" * 140_000
+
+
+async def test_chat_narrows_to_larger_context_window_for_a_large_prompt():
+    clients = {"openai:openai/gpt-4o-mini": FakeClient(reply="handled by the bigger window")}
+    gateway = make_gateway(clients)
+    result = await gateway.chat(
+        _LARGE_PROMPT, model_chain=["ollama:qwen3:4b", "openai:openai/gpt-4o-mini"]
+    )
+    assert result.content == "handled by the bigger window"
+
+
+async def test_chat_raises_when_prompt_exceeds_every_context_window():
+    gateway = make_gateway({})
+    with pytest.raises(GatewayError, match="context window"):
+        await gateway.chat(_LARGE_PROMPT, model_chain=["ollama:qwen3:4b"])
+
+
+async def test_chat_reserves_max_tokens_against_the_context_window():
+    # ~30,000 estimated prompt tokens fits qwen3:4b's 32,768-token window
+    # alone, but not with 5,000 more reserved for output on top.
+    prompt = "x" * 120_000
+    clients = {"openai:openai/gpt-4o-mini": FakeClient(reply="handled with room for output")}
+    gateway = make_gateway(clients)
+    result = await gateway.chat(
+        prompt,
+        model_chain=["ollama:qwen3:4b", "openai:openai/gpt-4o-mini"],
+        max_tokens=5000,
+    )
+    assert result.content == "handled with room for output"
+
+
 def test_prompt_chars_counts_string_prompt():
     from ai_gateway.message_utils import prompt_chars
 
