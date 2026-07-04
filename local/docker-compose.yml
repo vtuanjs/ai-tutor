@@ -1,0 +1,37 @@
+name: ai-tutor
+
+services:
+  # Postgres — LangGraph checkpointer / app storage when running self-hosted
+  # (langgraph dev uses an in-memory checkpointer; this is for `langgraph up`
+  # or a future production deployment). Built on pg_partman for partitioned
+  # tables (e.g. time-partitioned chat/audit history down the line).
+  postgres:
+    build: ./postgres
+    restart: unless-stopped
+    entrypoint:
+      - sh
+      - -c
+      - |
+        docker-entrypoint.sh postgres -c shared_preload_libraries=pg_partman_bgw -c pg_partman_bgw.dbname=ai_tutor &
+        PG_PID=$$!
+        until pg_isready -U ai_tutor; do sleep 1; done
+        for db in ai_tutor; do
+          psql -U ai_tutor -c "CREATE DATABASE \"$$db\"" 2>/dev/null || true
+        done
+        wait $$PG_PID
+    environment:
+      POSTGRES_USER: ai_tutor
+      POSTGRES_PASSWORD: ai_tutor
+      POSTGRES_DB: ai_tutor
+    ports:
+      - "5433:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ai_tutor"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  pgdata:

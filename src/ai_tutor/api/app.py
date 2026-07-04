@@ -13,9 +13,8 @@ import logging
 import os
 import re
 from pathlib import Path
-from uuid import uuid4
 
-from fastapi import FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException
 from fastapi.staticfiles import StaticFiles
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage
 from pydantic import BaseModel
@@ -25,13 +24,13 @@ from ai_tutor.agents.ai_tutor.graph import chat_graph, graph
 from ai_tutor.agents.ai_tutor.state import RoutingCommand, TutorState
 from ai_gateway import GatewayError, get_gateway
 from ai_gateway.settings import get_settings
-from ai_tutor.api.request_context import (
-    RequestContextFilter,
-    RequestIDMiddleware,
-    thread_id_var,
-)
+from auth import get_current_user
+from auth.router import router as auth_router
+from middlewares import JWTAuthMiddleware, RequestContextFilter, RequestIDMiddleware, thread_id_var
 from ai_tutor.modules.hint import HintOutput
 from ai_tutor.modules.solution import SolutionOutput
+from pkg.utils import uuid7
+from storages import ChatThreadStore, User, get_chat_thread_store
 
 _LOG_DIR = Path(__file__).resolve().parents[3] / "logs"
 _LOG_DIR.mkdir(exist_ok=True)
@@ -98,7 +97,12 @@ _CHUNK_RE = re.compile(r"\S+\s*")
 _THREAD_TITLE_MAX_LEN = 60
 
 app = FastAPI(title="AI Tutor", version="0.1.0")
+# Added in reverse-of-execution order: RequestIDMiddleware must be outermost
+# so request_id is set (for logging) before JWTAuthMiddleware runs — and
+# Starlette runs the *last*-added middleware first.
+app.add_middleware(JWTAuthMiddleware)
 app.add_middleware(RequestIDMiddleware)
+app.include_router(auth_router)
 
 _WEB_DIST = Path(__file__).resolve().parents[3] / "web" / "dist"
 
@@ -136,7 +140,9 @@ async def health() -> dict:
 
 
 @app.post("/tutor/hints", response_model=HintOutput)
-async def hints(body: QuestionRequest) -> HintOutput:
+async def hints(
+    body: QuestionRequest, current_user: User = Depends(get_current_user)
+) -> HintOutput:
     state = TutorState(
         routing_command=RoutingCommand.HINT,
         question=body.question,
@@ -147,14 +153,20 @@ async def hints(body: QuestionRequest) -> HintOutput:
 
 
 @app.post("/tutor/solution", response_model=SolutionOutput)
-async def solution(body: QuestionRequest) -> SolutionOutput:
+async def solution(
+    body: QuestionRequest, current_user: User = Depends(get_current_user)
+) -> SolutionOutput:
     state = TutorState(routing_command=RoutingCommand.SOLUTION, question=body.question)
     result = await _invoke(state)
     return result["solution"]
 
 
 @app.post("/tutor/chat/stream")
-async def chat_stream(body: ChatRequest) -> EventSourceResponse:
+async def chat_stream(
+    body: ChatRequest,
+    current_user: User = Depends(get_current_user),
+    chat_thread_store: ChatThreadStore = Depends(get_chat_thread_store),
+) -> EventSourceResponse:
     """Stream a chat reply over SSE.
 
     Runs the full `chat` graph node (history, guardrails, memory, tool loop)
@@ -168,7 +180,16 @@ async def chat_stream(body: ChatRequest) -> EventSourceResponse:
     events via the flow's `emit_status` (`ai_tutor.status`), which LangGraph
     carries out through the custom stream channel.
     """
-    thread_id = body.thread_id or uuid4().hex
+    if body.thread_id:
+        thread_id = body.thread_id
+        owner = await chat_thread_store.get_owner(thread_id)
+        if owner is not None and owner.user_id != current_user.id:
+            raise HTTPException(status_code=403, detail="Thread does not belong to this user")
+        if owner is None:
+            await chat_thread_store.create_owner(thread_id=thread_id, user_id=current_user.id)
+    else:
+        thread_id = uuid7()
+        await chat_thread_store.create_owner(thread_id=thread_id, user_id=current_user.id)
     thread_id_var.set(thread_id)
     config = {"configurable": {"thread_id": thread_id}}
     state = TutorState(
@@ -208,14 +229,20 @@ async def chat_stream(body: ChatRequest) -> EventSourceResponse:
 
 
 @app.get("/tutor/chat/threads", response_model=list[ChatThreadSummary])
-async def list_chat_threads() -> list[ChatThreadSummary]:
+async def list_chat_threads(
+    current_user: User = Depends(get_current_user),
+    chat_thread_store: ChatThreadStore = Depends(get_chat_thread_store),
+) -> list[ChatThreadSummary]:
     """Sidebar listing: one entry per chat thread the checkpointer knows
-    about, newest first. Titled from the first user message."""
+    about that belongs to the caller, newest first. Titled from the first
+    user message."""
+    owned_thread_ids = await chat_thread_store.list_thread_ids_for_user(current_user.id)
+
     thread_ids: list[str] = []
     seen: set[str] = set()
     async for checkpoint_tuple in chat_graph.checkpointer.alist(None):
         thread_id = checkpoint_tuple.config["configurable"]["thread_id"]
-        if thread_id not in seen:
+        if thread_id not in seen and thread_id in owned_thread_ids:
             seen.add(thread_id)
             thread_ids.append(thread_id)
 
@@ -235,9 +262,17 @@ async def list_chat_threads() -> list[ChatThreadSummary]:
 
 
 @app.get("/tutor/chat/threads/{thread_id}", response_model=ChatThreadDetail)
-async def get_chat_thread(thread_id: str) -> ChatThreadDetail:
+async def get_chat_thread(
+    thread_id: str,
+    current_user: User = Depends(get_current_user),
+    chat_thread_store: ChatThreadStore = Depends(get_chat_thread_store),
+) -> ChatThreadDetail:
     """Full message history for a thread, so the client can restore it and
-    continue the conversation."""
+    continue the conversation. 404s (not 403) for a thread the caller
+    doesn't own, so ownership doesn't leak thread existence."""
+    owner = await chat_thread_store.get_owner(thread_id)
+    if owner is None or owner.user_id != current_user.id:
+        raise HTTPException(status_code=404, detail=f"Thread {thread_id!r} not found")
     thread_id_var.set(thread_id)
     snapshot = await chat_graph.aget_state({"configurable": {"thread_id": thread_id}})
     messages = [

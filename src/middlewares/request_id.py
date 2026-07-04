@@ -9,11 +9,12 @@ carries both without threading them through every function signature.
 
 import logging
 from contextvars import ContextVar
-from uuid import uuid4
 
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request
 from starlette.types import ASGIApp
+
+from pkg.utils import uuid7
 
 request_id_var: ContextVar[str] = ContextVar("request_id", default="-")
 thread_id_var: ContextVar[str] = ContextVar("thread_id", default="-")
@@ -43,7 +44,7 @@ class RequestIDMiddleware(BaseHTTPMiddleware):
         self._header_name = header_name
 
     async def dispatch(self, request: Request, call_next):
-        request_id = request.headers.get(self._header_name) or uuid4().hex
+        request_id = request.headers.get(self._header_name) or uuid7()
         token = request_id_var.set(request_id)
         try:
             response = await call_next(request)

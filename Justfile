@@ -11,11 +11,19 @@ init:
 
 # Start postgres (checkpointer/app storage)
 up:
-    docker compose up -d
+    docker compose -f local/docker-compose.yml up -d
 
 # Stop postgres
 down:
-    docker compose down
+    docker compose -f local/docker-compose.yml down
+
+# Apply pending Alembic migrations (user accounts, chat thread ownership)
+db-migrate:
+    uv run alembic upgrade head
+
+# Autogenerate a new Alembic migration from model changes in ai_tutor.auth.models
+db-makemigration message:
+    uv run alembic revision --autogenerate -m "{{message}}"
 
 # Start the local ollama server in the background and pull the given model(s) (space-separated)
 ollama-up models="qwen3:4b":

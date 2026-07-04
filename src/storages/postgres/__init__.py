@@ -1,0 +1,22 @@
+"""Postgres/SQLModel-backed implementation of the `storages.interface`
+contracts. Everything specific to this backend — the ORM tables, the async
+engine/session, connection settings, and the concrete store classes — lives
+here so it can be swapped for a different backend without touching
+`storages.interface` or any caller outside `storages/`.
+"""
+
+from storages.postgres.models import ChatThreadOwner, User
+from storages.postgres.session import get_engine, get_session
+from storages.postgres.settings import StorageSettings, get_storage_settings
+from storages.postgres.store import PostgresChatThreadStore, PostgresUserStore
+
+__all__ = [
+    "ChatThreadOwner",
+    "PostgresChatThreadStore",
+    "PostgresUserStore",
+    "StorageSettings",
+    "User",
+    "get_engine",
+    "get_session",
+    "get_storage_settings",
+]

@@ -1,0 +1,59 @@
+"""Shared fixtures for API-level tests: an in-memory SQLite DB (no real
+Postgres, no network — same rule the LLM-stubbing tests already follow) and
+an httpx client wired to the ASGI app with that DB substituted in for
+`storages.get_session`. Overriding `get_session` (rather than `get_user_store`/
+`get_chat_thread_store` directly) exercises the same dependency chain the
+real app uses — `storages.providers` still builds the Postgres-backed store,
+just on top of a swapped-out session."""
+
+import httpx
+import pytest
+from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+from sqlalchemy.pool import StaticPool
+from sqlmodel import SQLModel
+from sqlmodel.ext.asyncio.session import AsyncSession
+
+from ai_tutor.api import app as app_module
+from storages import get_session
+
+
+@pytest.fixture
+async def db_session_factory():
+    engine = create_async_engine(
+        "sqlite+aiosqlite://",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+    async with engine.begin() as conn:
+        await conn.run_sync(SQLModel.metadata.create_all)
+
+    session_factory = async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
+
+    async def _get_session():
+        async with session_factory() as session:
+            yield session
+
+    app_module.app.dependency_overrides[get_session] = _get_session
+    yield session_factory
+    app_module.app.dependency_overrides.pop(get_session, None)
+    await engine.dispose()
+
+
+@pytest.fixture
+async def client(db_session_factory):
+    transport = httpx.ASGITransport(app=app_module.app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as c:
+        yield c
+
+
+@pytest.fixture
+async def auth_headers(client):
+    """Registers and logs in a fresh test user, returns its Authorization header."""
+    await client.post(
+        "/auth/register", json={"email": "student@example.com", "password": "password123"}
+    )
+    response = await client.post(
+        "/auth/login", json={"email": "student@example.com", "password": "password123"}
+    )
+    token = response.json()["access_token"]
+    return {"Authorization": f"Bearer {token}"}

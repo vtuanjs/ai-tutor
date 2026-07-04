@@ -18,7 +18,7 @@ AI Gateway (src/ai_gateway/)  ← multi-provider, circuit breaker, retry, fallba
 LLM providers (OpenAI → Anthropic → Google → Ollama, in fallback order)
 ```
 
-`src/ai_gateway` is a separate top-level package from `src/ai_tutor` — the gateway has no dependency on tutor-specific code, so it could be extracted/reused independently.
+`src/ai_gateway`, `src/auth`, `src/storages`, and `src/middlewares` are separate top-level packages from `src/ai_tutor` — none of them depend on tutor-specific code, so each could be extracted/reused independently.
 
 Layer rules:
 
@@ -31,6 +31,8 @@ Layer rules:
 - **Graph** (`agents/ai_tutor/graph.py`) — a command router: the client sets `routing_command` (`chat` | `hint` | `solution`) and each invocation runs one capability node. With checkpointing (via `langgraph dev`/Platform), thread state persists across calls.
 - **Context** (`agents/ai_tutor/context.py`) — runtime-injectable config: model chains, temperatures, and **prompts as config** (tagged `langgraph_type: "prompt"` so they're editable in LangGraph Studio without redeploying).
 - **Guardrails** (`src/ai_tutor/guardrails/`) — `Guardrail` ABC + `GuardrailVerdict` + `GUARDRAIL_REGISTRY`; `TutorFlow.chat_reply` runs the configured pipeline on the latest user message before any tokens are spent, granted per task via `TutorSettings.task_guardrails` (env `TASK_GUARDRAILS`). `PIIRedactor` rewrites emails/phones/SSNs/Luhn-valid card numbers to typed numbered placeholders (`<EMAIL_1>`), tuned for precision so pasted math data survives; `PromptInjectionFilter` blocks high-confidence instruction-override/system-prompt-exfiltration phrasings and returns a refusal without calling the model.
+- **Storages** (`src/storages/`) — the persistence dependency-injection seam: `Protocol` interfaces (`UserStore`, `ChatThreadStore` in `interface.py`) that callers depend on, a Postgres/`SQLModel` implementation under `postgres/` (Alembic-migrated), and `providers.py` as the one place a `Protocol` is wired to a concrete backend via FastAPI `Depends`.
+- **Auth** (`src/auth/`) — argon2 password hashing, JWT bearer tokens, depends only on `storages`'s `Protocol` types (never a session or the `storages.postgres.*` classes directly). `get_current_user` is required on every `/tutor/*` route; `ChatThreadOwner` scopes chat threads to the user that started them.
 
 - **Evals** (`src/ai_tutor/evals/`) — golden-set runner: cases run through the live flows and score against named criteria, via deterministic code checks (answer correctness, hint leakage, tool usage, guardrail blocks) plus an LLM-as-judge module (one criterion per call, reasoning-before-verdict) for pedagogy qualities. `just eval` runs the seed set against real models; per-criterion means feed future CI thresholds.
 
@@ -65,10 +67,11 @@ just ollama-down         # stop the local model server
 ### Infrastructure (docker compose)
 
 ```bash
-just up # postgres only (just down to stop)
+just up          # postgres only (just down to stop)
+just db-migrate  # apply Alembic migrations (user accounts, chat thread ownership)
 ```
 
-- **postgres** (`:5433`) — LangGraph checkpointer / app storage for self-hosted deployments (`langgraph dev` uses in-memory checkpointing and doesn't need it).
+- **postgres** (`:5433`) — LangGraph checkpointer / app storage for self-hosted deployments (`langgraph dev` uses in-memory checkpointing and doesn't need it), and now also user accounts for auth. Run `just db-migrate` once after `just up` before the first register/login call.
 
 ## Run
 
@@ -81,9 +84,12 @@ Endpoints:
 
 - `GET /` — web UI (`web/`): chat with token streaming, hints, worked solutions, circuit-state health badge
 - `GET /health` — liveness + circuit breaker state per provider
-- `POST /tutor/hints` — `{"question": "...", "student_attempt": "..."}` → progressive hints (no answer)
-- `POST /tutor/solution` — `{"question": "..."}` → overview, steps, final answer
-- `POST /tutor/chat/stream` — `{"message": "..."}` → SSE token stream
+- `POST /auth/register` — `{"email": "...", "password": "..."}` → created user
+- `POST /auth/login` — `{"email": "...", "password": "..."}` → `{"access_token": "...", "token_type": "bearer"}`
+- `GET /auth/me` — the authenticated user
+- `POST /tutor/hints` — *(requires `Authorization: Bearer <token>`)* `{"question": "...", "student_attempt": "..."}` → progressive hints (no answer)
+- `POST /tutor/solution` — *(requires auth)* `{"question": "..."}` → overview, steps, final answer
+- `POST /tutor/chat/stream` — *(requires auth)* `{"message": "..."}` → SSE token stream, scoped to the caller's own threads
 
 ## Test
 
@@ -94,7 +100,7 @@ just lint   # uv run ruff check .
 just fmt    # ruff check --fix + ruff format
 ```
 
-Tests stub LLM calls — no API keys are needed to run the suite. Tests cover the circuit breaker state machine (`test_circuit_breaker.py`), gateway fallback/retry/skip logic (`test_gateway.py`), the gateway's stub hooks (`test_gateway_hooks.py`), graph routing (`test_graph.py`), guardrails (`test_guardrails.py`), the sample tools (`test_tools.py`), and the flow's tool loop (`test_tool_loop.py`).
+Tests stub LLM calls — no API keys are needed to run the suite. Auth/DB tests run against an in-memory SQLite engine (`tests/conftest.py`), never a real Postgres. Tests cover the circuit breaker state machine (`test_circuit_breaker.py`), gateway fallback/retry/skip logic (`test_gateway.py`), the gateway's stub hooks (`test_gateway_hooks.py`), graph routing (`test_graph.py`), guardrails (`test_guardrails.py`), auth (`test_auth.py`), the API layer including chat-thread ownership (`test_app.py`), the sample tools (`test_tools.py`), and the flow's tool loop (`test_tool_loop.py`).
 
 Run a single test: `uv run pytest tests/test_gateway.py::test_name -v`
 

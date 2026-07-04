@@ -1,0 +1,33 @@
+"""Persisted tables. SQLModel classes double as the Pydantic schema that
+would otherwise be hand-written for these, per the "everything crossing a
+boundary is a typed model" style rule.
+"""
+
+from datetime import UTC, datetime
+
+from sqlmodel import Field, SQLModel
+
+
+def _utcnow() -> datetime:
+    # Naive UTC, not aware — matches the `TIMESTAMP WITHOUT TIME ZONE`
+    # columns Alembic generates from this field's plain `datetime` type;
+    # asyncpg rejects mixing aware and naive values in the same column.
+    return datetime.now(UTC).replace(tzinfo=None)
+
+
+class User(SQLModel, table=True):
+    id: int | None = Field(default=None, primary_key=True)
+    email: str = Field(unique=True, index=True)
+    hashed_password: str
+    is_active: bool = True
+    created_at: datetime = Field(default_factory=_utcnow)
+
+
+class ChatThreadOwner(SQLModel, table=True):
+    """Maps a LangGraph chat `thread_id` to the user who started it, so
+    `/tutor/chat/*` can scope listing/reading to the caller — the
+    checkpointer itself has no notion of ownership."""
+
+    thread_id: str = Field(primary_key=True)
+    user_id: int = Field(foreign_key="user.id", index=True)
+    created_at: datetime = Field(default_factory=_utcnow)

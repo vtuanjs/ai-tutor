@@ -1,0 +1,49 @@
+"""SQLModel/asyncpg-backed implementation of the `storages.interface`
+contracts. Depends on an injected `AsyncSession` — never constructs its own
+engine/session, so callers (and tests) control the session's lifetime and
+backend (see `storages.providers.get_user_store`, `tests/conftest.py`).
+"""
+
+from sqlmodel import select
+from sqlmodel.ext.asyncio.session import AsyncSession
+
+from storages.postgres.models import ChatThreadOwner, User
+
+
+class PostgresUserStore:
+    def __init__(self, session: AsyncSession) -> None:
+        self._session = session
+
+    async def get_by_id(self, user_id: int) -> User | None:
+        return await self._session.get(User, user_id)
+
+    async def get_by_email(self, email: str) -> User | None:
+        result = await self._session.exec(select(User).where(User.email == email))
+        return result.first()
+
+    async def create(self, *, email: str, hashed_password: str) -> User:
+        user = User(email=email, hashed_password=hashed_password)
+        self._session.add(user)
+        await self._session.commit()
+        await self._session.refresh(user)
+        return user
+
+
+class PostgresChatThreadStore:
+    def __init__(self, session: AsyncSession) -> None:
+        self._session = session
+
+    async def get_owner(self, thread_id: str) -> ChatThreadOwner | None:
+        return await self._session.get(ChatThreadOwner, thread_id)
+
+    async def create_owner(self, *, thread_id: str, user_id: int) -> ChatThreadOwner:
+        owner = ChatThreadOwner(thread_id=thread_id, user_id=user_id)
+        self._session.add(owner)
+        await self._session.commit()
+        return owner
+
+    async def list_thread_ids_for_user(self, user_id: int) -> set[str]:
+        result = await self._session.exec(
+            select(ChatThreadOwner.thread_id).where(ChatThreadOwner.user_id == user_id)
+        )
+        return set(result.all())

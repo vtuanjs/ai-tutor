@@ -1,9 +1,9 @@
 """API-layer tests: gateway failures must be surfaced to the client, never
-swallowed by an SSE stream closing silently or an unhandled 500; and the
-chat UI's live status line must be driven by `status` SSE events emitted
-mid-flow via `emit_status`."""
+swallowed by an SSE stream closing silently or an unhandled 500; the chat
+UI's live status line must be driven by `status` SSE events emitted mid-flow
+via `emit_status`; and chat threads must stay scoped to the user that
+created them."""
 
-import httpx
 import pytest
 from langchain_core.messages import AIMessage
 
@@ -12,16 +12,17 @@ from ai_tutor.api import app as app_module
 from ai_tutor.status import emit_status
 
 
-async def _stream_chat_body(monkeypatch, fake_astream) -> str:
+async def _stream_chat_body(client, auth_headers, monkeypatch, fake_astream) -> str:
     monkeypatch.setattr(app_module.chat_graph, "astream", fake_astream)
-    transport = httpx.ASGITransport(app=app_module.app)
-    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
-        async with client.stream(
-            "POST", "/tutor/chat/stream", json={"message": "solve 2x^2 - 5x + 3 = 0"}
-        ) as response:
-            body = b""
-            async for chunk in response.aiter_bytes():
-                body += chunk
+    async with client.stream(
+        "POST",
+        "/tutor/chat/stream",
+        json={"message": "solve 2x^2 - 5x + 3 = 0"},
+        headers=auth_headers,
+    ) as response:
+        body = b""
+        async for chunk in response.aiter_bytes():
+            body += chunk
     return body.decode()
 
 
@@ -29,18 +30,27 @@ async def _stream_chat_body(monkeypatch, fake_astream) -> str:
     "exc",
     [GatewayError("no tool-capable model in chain")],
 )
-async def test_chat_stream_emits_error_event_on_gateway_error(monkeypatch, exc):
+async def test_chat_stream_emits_error_event_on_gateway_error(
+    client, auth_headers, monkeypatch, exc
+):
     async def fake_astream(state, config, stream_mode):
         raise exc
         yield  # pragma: no cover — makes this an async generator
 
-    text = await _stream_chat_body(monkeypatch, fake_astream)
+    text = await _stream_chat_body(client, auth_headers, monkeypatch, fake_astream)
     assert "event: error" in text
     assert str(exc) in text
     assert "event: done" not in text
 
 
-async def test_chat_stream_emits_status_events_from_the_flow(monkeypatch):
+async def test_chat_stream_requires_authentication(client):
+    async with client.stream(
+        "POST", "/tutor/chat/stream", json={"message": "solve 2x^2 - 5x + 3 = 0"}
+    ) as response:
+        assert response.status_code == 401
+
+
+async def test_chat_stream_emits_status_events_from_the_flow(client, auth_headers, monkeypatch):
     """The custom stream channel carries `emit_status` payloads out as SSE
     `status` events, in the order the flow emits them; the final reply then
     arrives as `token` events."""
@@ -52,7 +62,7 @@ async def test_chat_stream_emits_status_events_from_the_flow(monkeypatch):
         yield ("custom", {"status": "answering"})
         yield ("updates", {"chat": {"messages": [AIMessage(content="x = 1 or x = 1.5")]}})
 
-    text = await _stream_chat_body(monkeypatch, fake_astream)
+    text = await _stream_chat_body(client, auth_headers, monkeypatch, fake_astream)
     assert 'event: status\r\ndata: {"status": "thinking"}' in text
     assert '"status": "delegating", "agent": "math_tools_agent"' in text
     assert '"status": "calling_tool", "tool": "calculate"' in text
@@ -70,14 +80,59 @@ def test_emit_status_is_a_no_op_outside_a_graph_run():
     emit_status("calling_tool", tool="calculate")
 
 
-async def test_hints_returns_503_on_gateway_error(monkeypatch):
+async def test_hints_returns_503_on_gateway_error(client, auth_headers, monkeypatch):
     async def fake_ainvoke(state):
         raise GatewayError("no model in chain has credentials configured")
 
     monkeypatch.setattr(app_module.graph, "ainvoke", fake_ainvoke)
 
-    transport = httpx.ASGITransport(app=app_module.app)
-    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
-        response = await client.post("/tutor/hints", json={"question": "solve 2x^2 - 5x + 3 = 0"})
+    response = await client.post(
+        "/tutor/hints",
+        json={"question": "solve 2x^2 - 5x + 3 = 0"},
+        headers=auth_headers,
+    )
 
     assert response.status_code == 503
+
+
+async def test_hints_requires_authentication(client):
+    response = await client.post("/tutor/hints", json={"question": "solve 2x^2 - 5x + 3 = 0"})
+    assert response.status_code == 401
+
+
+async def _register_and_login(client, email: str) -> dict:
+    await client.post("/auth/register", json={"email": email, "password": "password123"})
+    response = await client.post("/auth/login", json={"email": email, "password": "password123"})
+    token = response.json()["access_token"]
+    return {"Authorization": f"Bearer {token}"}
+
+
+async def test_a_user_cannot_read_another_users_chat_thread(client, monkeypatch):
+    owner_headers = await _register_and_login(client, "owner@example.com")
+    other_headers = await _register_and_login(client, "other@example.com")
+
+    async def fake_astream(state, config, stream_mode):
+        yield ("updates", {"chat": {"messages": [AIMessage(content="the answer is 42")]}})
+
+    class FakeSnapshot:
+        values = {"messages": [AIMessage(content="the answer is 42")]}
+
+    async def fake_aget_state(config):
+        return FakeSnapshot()
+
+    monkeypatch.setattr(app_module.chat_graph, "astream", fake_astream)
+    monkeypatch.setattr(app_module.chat_graph, "aget_state", fake_aget_state)
+    async with client.stream(
+        "POST", "/tutor/chat/stream", json={"message": "hi"}, headers=owner_headers
+    ) as response:
+        body = b""
+        async for chunk in response.aiter_bytes():
+            body += chunk
+    thread_line = next(line for line in body.decode().splitlines() if line.startswith("data:"))
+    thread_id = thread_line.removeprefix("data:").strip()
+
+    owner_response = await client.get(f"/tutor/chat/threads/{thread_id}", headers=owner_headers)
+    other_response = await client.get(f"/tutor/chat/threads/{thread_id}", headers=other_headers)
+
+    assert owner_response.status_code == 200
+    assert other_response.status_code == 404

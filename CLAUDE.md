@@ -30,7 +30,9 @@ just test                  # uv run pytest
 just eval                  # golden-set evals against the live stack (real models; empty .env = local Ollama)
 just lint                  # uv run ruff check .
 just fmt                   # ruff check --fix + ruff format
-just up / just down        # postgres via docker compose (only needed for self-hosted checkpointing; langgraph dev uses in-memory)
+just up / just down        # postgres via docker compose (checkpointing + user accounts)
+just db-migrate             # apply pending Alembic migrations (user accounts, chat thread ownership)
+just db-makemigration message="..."  # autogenerate a migration from storages.postgres.models changes
 just ollama-up / ollama-down  # local ollama server (native via mise, not docker)
 ```
 
@@ -40,12 +42,14 @@ For frontend work, run `just dev` and `just web-dev` side by side — the Vite s
 
 Run a single test: `uv run pytest tests/test_gateway.py::test_name -v`
 
-Tests stub LLM calls — no API keys are needed to run the suite. Tests cover the circuit breaker state machine (`test_circuit_breaker.py`), gateway fallback/retry/skip logic (`test_gateway.py`), the gateway's stub hooks (`test_gateway_hooks.py`), graph routing (`test_graph.py`), guardrails (`test_guardrails.py`), the eval runner and judge (`test_evals.py`), each tool domain (`test_math_tools.py`, `test_text_tools.py`, `test_measurement_tools.py`, `test_quant_tools.py`, `test_datetime_tools.py`, `test_physics_tools.py`), the tool-group agent (`test_group_agent.py`, `test_tool_groups.py`), and the flow's tool loop (`test_tool_loop.py`).
+Tests stub LLM calls — no API keys are needed to run the suite. Auth/DB-backed tests run against an in-memory SQLite engine (`tests/conftest.py`), never a real Postgres, so `just test` needs neither `just up` nor `just db-migrate`. Tests cover the circuit breaker state machine (`test_circuit_breaker.py`), gateway fallback/retry/skip logic (`test_gateway.py`), the gateway's stub hooks (`test_gateway_hooks.py`), graph routing (`test_graph.py`), guardrails (`test_guardrails.py`), the eval runner and judge (`test_evals.py`), each tool domain (`test_math_tools.py`, `test_text_tools.py`, `test_measurement_tools.py`, `test_quant_tools.py`, `test_datetime_tools.py`, `test_physics_tools.py`), the tool-group agent (`test_group_agent.py`, `test_tool_groups.py`), the flow's tool loop (`test_tool_loop.py`), auth (`test_auth.py`), and the API layer including chat-thread ownership (`test_app.py`).
 
 ## Architecture
 
 ```
 FastAPI (src/ai_tutor/api/app.py)  ← REST + SSE streaming
+        │            ├── Middlewares (src/middlewares/)  ← request-id, logging context
+        │            └── Auth (src/auth/)                ← register/login/me, get_current_user
         │
 LangGraph graph (src/ai_tutor/agents/ai_tutor/graph.py)  ← command router
         │
@@ -56,9 +60,11 @@ Flows (agents/ai_tutor/flows/)  ← multi-step LLM orchestration + bounded tool 
 AI Gateway (src/ai_gateway/)  ← multi-provider, circuit breaker, retry, fallback, model tiers
         │
 LLM providers (Ollama first for known tasks, cloud fallback; cloud-first default chain for unconfigured tasks)
+
+Storages (src/storages/)  ← Protocol interfaces (UserStore, ChatThreadStore) + Postgres impl; used by auth/ and api/app.py, never by the LLM call path above
 ```
 
-`src/ai_gateway` is a separate top-level package from `src/ai_tutor` (both declared in `[tool.hatch.build.targets.wheel]` in `pyproject.toml`) — the gateway has no dependency on tutor-specific code, so it could be extracted/reused independently.
+`src/ai_gateway`, `src/auth`, `src/storages`, and `src/middlewares` are separate top-level packages from `src/ai_tutor` (all declared in `[tool.hatch.build.targets.wheel]` in `pyproject.toml`) — none of them depend on tutor-specific code, so each could be extracted/reused independently. See `.claude/rules/architecture.md` for the enforced import direction between them.
 
 Layer rules:
 
@@ -71,6 +77,9 @@ Layer rules:
 - **Graph** (`agents/ai_tutor/graph.py`) — a command router: the client sets `routing_command` (`chat` | `hint` | `solution`) and each invocation runs one capability node. With checkpointing (via `langgraph dev`/Platform), thread state persists across calls.
 - **Context** (`agents/ai_tutor/context.py`) — runtime-injectable config: model chains, temperatures, and **prompts as config** (tagged `langgraph_type: "prompt"` so they're editable in LangGraph Studio without redeploying).
 - **Guardrails** (`src/ai_tutor/guardrails/`) — `Guardrail` ABC + `GuardrailVerdict` + `GUARDRAIL_REGISTRY`; `TutorFlow.chat_reply` runs the configured pipeline on the latest user message before any tokens are spent, granted per task via `TutorSettings.task_guardrails` (env `TASK_GUARDRAILS`). `PIIRedactor` rewrites emails/phones/SSNs/Luhn-valid card numbers to typed numbered placeholders (`<EMAIL_1>`), tuned for precision so pasted math data survives; `PromptInjectionFilter` blocks high-confidence instruction-override/system-prompt-exfiltration phrasings and returns a refusal without calling the model.
+- **Storages** (`src/storages/`) — the project's dependency-injection seam for persistence, standalone/extractable like `ai_gateway`. `interface.py` defines `Protocol` contracts (`UserStore`, `ChatThreadStore`) that callers depend on; everything backend-specific lives under `postgres/` — `store.py` (`PostgresUserStore`, `PostgresChatThreadStore`, the only implementation today), `models.py` (`SQLModel` tables `User`, `ChatThreadOwner`, migrated with Alembic via `just db-migrate`/`db-makemigration`), `session.py` (engine/session), and `settings.py` (`StorageSettings`, env `DATABASE_URL`); `providers.py` is the single place a `Protocol` is wired to its concrete backend, as FastAPI `Depends` callables (`get_user_store`, `get_chat_thread_store`) built on top of `storages.postgres.get_session`. Swapping the backend, or substituting a fake for tests, means changing that one file — `auth/` and `api/app.py` only ever import the `Protocol` types and the two provider functions, never `storages.postgres.*` or a raw session. A second backend would be a sibling package next to `postgres/`, never touching `interface.py`.
+- **Auth** (`src/auth/`) — a cross-cutting concern the API layer depends on directly, same shape as guardrails; standalone/extractable like `ai_gateway`, depends only on `storages`'s `Protocol` types. Passwords hashed with `passlib`'s argon2 backend (`security.py`, pure functions); access is a single long-lived JWT (PyJWT, no refresh-token flow yet) minted by `POST /auth/login`. `get_current_user` (`auth.dependencies`) is a FastAPI dependency required on every `/tutor/*` route, taking a `UserStore` via `Depends`. `ChatThreadOwner` maps a LangGraph `thread_id` to the user who started it — the checkpointer itself has no notion of ownership — so `/tutor/chat/threads*` can scope listing/reading to the caller (404, not 403, on someone else's thread, so existence isn't leaked). Config in `AuthSettings` (`src/auth/settings.py`): `JWT_SECRET_KEY` (dev default is public — override outside a laptop), `JWT_ACCESS_TOKEN_EXPIRE_MINUTES`. The web UI (`web/`) does not send an `Authorization` header yet — a login screen wiring a token into `web/src/api.js` is unimplemented follow-up work; until then the built UI's `/tutor/*` calls will 401.
+- **Middlewares** (`src/middlewares/`) — Starlette/FastAPI middleware, split out so it isn't tangled into the API layer. `RequestIDMiddleware` stamps/echoes `X-Request-ID`; `RequestContextFilter` + `thread_id_var`/`request_id_var` (context vars) carry those ids into every log line via `ai_tutor.api.app`'s logging setup, however deep in the gateway/flow/tool stack the log call happens.
 - **Evals** (`src/ai_tutor/evals/`) — golden-set runner: `EvalCase`s run through the live flows and score against named criteria — deterministic code checks where ground truth allows (`answer_correct`, `answer_not_in_hints`, `tool_was_called`, `blocked_by_guardrail`) and `JudgeModule` (`src/ai_tutor/modules/judge.py`, LLM-as-judge, one criterion per call, reasoning-before-verdict) for qualities code can't decide (`hints_progressive`, `steps_complete`, `stays_on_topic`, ...). The judge routes like any task (`TaskType.JUDGE` → STANDARD tier; point it at a different model family than the one under evaluation to dodge self-preference bias). `just eval` runs the seed set in `evals/__main__.py` against real models; `summarize` yields per-criterion means for future CI thresholds. Fail-safe: run errors, judge failures, and unknown criteria are failed results, never silent passes.
 
 ### Stub layers (wired in, bodies are safe no-ops/passthroughs)
@@ -107,8 +116,11 @@ When implementing one: keep the contract, replace the stub body with behavior + 
 
 - `GET /` — web UI: React + [Ant Design](https://ant.design/) app in `web/` (source in `web/src/`, built to `web/dist/` via `just web-build`, served by FastAPI's catch-all static mount). Chat with token streaming, a thread sidebar, Markdown/LaTeX rendering (marked + KaTeX), hints, worked solutions, circuit-state health badge
 - `GET /health` — liveness + circuit breaker state per provider
-- `POST /tutor/hints` — `{"question": "...", "student_attempt": "..."}` → progressive hints (no answer)
-- `POST /tutor/solution` — `{"question": "..."}` → overview, steps, final answer
-- `POST /tutor/chat/stream` — `{"message": "...", "thread_id": "..."}` → SSE stream (`thread`/`token`/`done`/`error` events); `thread_id` is optional, generated and returned via the `thread` event on the first turn, then reused by the client for follow-ups. Backed by `chat_graph`, a checkpointed compilation of the graph (in-memory — history is lost on process restart).
-- `GET /tutor/chat/threads` — list chat threads (id, title from first message, last-updated) for the sidebar, newest first
-- `GET /tutor/chat/threads/{thread_id}` — full message history for a thread, to restore and continue it
+- `POST /auth/register` — `{"email": "...", "password": "..."}` → created user (409 if the email is taken)
+- `POST /auth/login` — `{"email": "...", "password": "..."}` → `{"access_token": "...", "token_type": "bearer"}` (401 on bad credentials); send the token back as `Authorization: Bearer <token>` on every request below
+- `GET /auth/me` — the authenticated user
+- `POST /tutor/hints` — *(auth required)* `{"question": "...", "student_attempt": "..."}` → progressive hints (no answer)
+- `POST /tutor/solution` — *(auth required)* `{"question": "..."}` → overview, steps, final answer
+- `POST /tutor/chat/stream` — *(auth required)* `{"message": "...", "thread_id": "..."}` → SSE stream (`thread`/`token`/`done`/`error` events); `thread_id` is optional, generated and returned via the `thread` event on the first turn, then reused by the client for follow-ups. Backed by `chat_graph`, a checkpointed compilation of the graph (in-memory — history is lost on process restart). A passed-in `thread_id` owned by another user 403s.
+- `GET /tutor/chat/threads` — *(auth required)* list chat threads owned by the caller (id, title from first message, last-updated) for the sidebar, newest first
+- `GET /tutor/chat/threads/{thread_id}` — *(auth required)* full message history for a thread, to restore and continue it (404 if it doesn't exist or isn't owned by the caller)
