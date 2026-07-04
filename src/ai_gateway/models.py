@@ -23,6 +23,19 @@ class Model(str, Enum):
     QWEN_PLUS = "qwen-plus"
     QWEN_MAX = "qwen-max"
 
+    # AnyAPI (https://anyapi.ai) vendor slugs — an OpenAI-wire-format
+    # aggregator (see Provider.ANYAPI), used to fill the Anthropic/Google
+    # slots in the fallback chains with one key when native ANTHROPIC_API_KEY/
+    # GOOGLE_API_KEY aren't configured.
+    ANYAPI_CLAUDE_HAIKU_4_5 = "anthropic/claude-haiku-4.5"
+    ANYAPI_CLAUDE_SONNET_5 = "anthropic/claude-sonnet-5"
+    ANYAPI_GEMINI_2_5_FLASH = "google/gemini-2.5-flash"
+    ANYAPI_GEMINI_2_5_PRO = "google/gemini-2.5-pro"
+    # Free-tier vision-capable model on AnyAPI — the last-resort vision
+    # fallback, since Ollama's qwen3:4b (the free last-resort for everything
+    # else) is text-only.
+    ANYAPI_GEMMA_4_26B_FREE = "google/gemma-4-26b-a4b-it:free"
+
     def __str__(self) -> str:
         return self.value
 
@@ -48,5 +61,10 @@ VISION_CAPABLE_MODELS: frozenset[Model] = frozenset(
         Model.GEMINI_2_5_FLASH,
         Model.GEMINI_2_5_PRO,
         Model.GEMINI_2_5_FLASH_LITE,
+        Model.ANYAPI_CLAUDE_HAIKU_4_5,
+        Model.ANYAPI_CLAUDE_SONNET_5,
+        Model.ANYAPI_GEMINI_2_5_FLASH,
+        Model.ANYAPI_GEMINI_2_5_PRO,
+        Model.ANYAPI_GEMMA_4_26B_FREE,
     }
 )

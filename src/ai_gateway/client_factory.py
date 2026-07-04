@@ -21,6 +21,7 @@ PROVIDER_KEY_FIELDS = {
     Provider.ANTHROPIC: "anthropic_api_key",
     Provider.GOOGLE_GENAI: "google_api_key",
     Provider.ALIBABA: "alibaba_api_key",
+    Provider.ANYAPI: "anyapi_api_key",
 }
 
 
@@ -70,6 +71,11 @@ def build_chat_model(
         # integration, so ride "openai" with Alibaba's own base_url/key.
         kwargs["model_provider"] = "openai"
         kwargs["base_url"] = settings.alibaba_base_url
+    if provider_enum == Provider.ANYAPI:
+        # AnyAPI (https://anyapi.ai) speaks the OpenAI wire format too — ride
+        # "openai" with its own base_url/key, same pattern as Alibaba.
+        kwargs["model_provider"] = "openai"
+        kwargs["base_url"] = settings.anyapi_base_url
     if thinking:
         kwargs.update(thinking_kwargs(provider_enum, thinking_budget_tokens))
     return init_chat_model(model, **kwargs)

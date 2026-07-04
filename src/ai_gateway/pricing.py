@@ -24,6 +24,13 @@ MODEL_PRICING_USD_PER_MILLION: dict[Model, tuple[float, float]] = {
     Model.QWEN_PLUS: (0.40, 1.20),
     Model.QWEN_MAX: (1.60, 6.40),
     Model.QWEN3_4B: (0.0, 0.0),
+    # AnyAPI doesn't publish per-model pricing via its API; approximated from
+    # the underlying provider's own list price for the same model.
+    Model.ANYAPI_CLAUDE_HAIKU_4_5: (0.80, 4.00),
+    Model.ANYAPI_CLAUDE_SONNET_5: (3.00, 15.00),
+    Model.ANYAPI_GEMINI_2_5_FLASH: (0.30, 2.50),
+    Model.ANYAPI_GEMINI_2_5_PRO: (1.25, 10.00),
+    Model.ANYAPI_GEMMA_4_26B_FREE: (0.0, 0.0),
 }
 
 

@@ -22,6 +22,7 @@ class Settings(BaseSettings):
     anthropic_api_key: str = ""
     google_api_key: str = ""
     alibaba_api_key: str = ""
+    anyapi_api_key: str = ""
 
     # Optional OpenAI-compatible base URL. Set it to route the "openai" provider
     # through a gateway such as OpenRouter (https://openrouter.ai/api/v1) or a
@@ -36,6 +37,16 @@ class Settings(BaseSettings):
     alibaba_base_url: str = Field(
         default="https://dashscope.aliyuncs.com/compatible-mode/v1",
         validation_alias="ALIBABA_OPENAI_API_URL",
+    )
+
+    # AnyAPI (https://anyapi.ai) — a unified OpenAI-wire-format gateway to
+    # 400+ models (OpenAI, Anthropic, Google, ...) behind one key. Separate
+    # provider from openai_base_url (own credentials, own circuit breaker),
+    # same shape as Provider.ALIBABA — see Provider.ANYAPI and
+    # client_factory.build_chat_model.
+    anyapi_base_url: str = Field(
+        default="https://api.anyapi.ai/v1",
+        validation_alias="ANYAPI_API_URL",
     )
 
     # Local Ollama server. Needs no API key, so it doubles as the free
@@ -53,40 +64,47 @@ class Settings(BaseSettings):
     default_model_chain: list[str] = Field(
         default_factory=lambda: [
             Provider.OPENAI.model_id(Model.GPT_4O_MINI),
-            Provider.ANTHROPIC.model_id(Model.CLAUDE_HAIKU_4_5),
-            Provider.GOOGLE_GENAI.model_id(Model.GEMINI_2_5_FLASH),
+            Provider.ANYAPI.model_id(Model.ANYAPI_CLAUDE_HAIKU_4_5),
+            Provider.ANYAPI.model_id(Model.ANYAPI_GEMINI_2_5_FLASH),
             Provider.ALIBABA.model_id(Model.QWEN_PLUS),
+            Provider.ANYAPI.model_id(Model.ANYAPI_GEMMA_4_26B_FREE),
             Provider.OLLAMA.model_id(Model.QWEN3_4B),
         ]
     )
 
     # Each model tier owns its own fallback chain, from cheapest (LIGHT) to
     # strongest (HEAVY). OpenAI-first: every known task (see
-    # TutorSettings.task_weights) tries the OpenAI (via OpenRouter) model first;
-    # local Ollama is the free last-resort fallback if the cloud chain is
-    # unreachable or fails. Configurable via env, e.g.
+    # TutorSettings.task_weights) tries the OpenAI (via OpenRouter) model
+    # first, then Anthropic/Google models via AnyAPI (no native
+    # ANTHROPIC_API_KEY/GOOGLE_API_KEY configured); the free AnyAPI vision
+    # model is the last-resort fallback for image-bearing calls (Ollama's
+    # qwen3:4b is text-only), with local Ollama as the final free fallback for
+    # everything else. Configurable via env, e.g.
     # TIER_MODEL_CHAINS='{"heavy": ["openai:openai/gpt-4o"]}'.
     tier_model_chains: dict[ModelTier, list[str]] = Field(
         default_factory=lambda: {
             ModelTier.LIGHT: [
                 Provider.OPENAI.model_id(Model.GPT_4O_MINI),
-                Provider.ANTHROPIC.model_id(Model.CLAUDE_HAIKU_4_5),
-                Provider.GOOGLE_GENAI.model_id(Model.GEMINI_2_5_FLASH),
+                Provider.ANYAPI.model_id(Model.ANYAPI_CLAUDE_HAIKU_4_5),
+                Provider.ANYAPI.model_id(Model.ANYAPI_GEMINI_2_5_FLASH),
                 Provider.ALIBABA.model_id(Model.QWEN_TURBO),
+                Provider.ANYAPI.model_id(Model.ANYAPI_GEMMA_4_26B_FREE),
                 Provider.OLLAMA.model_id(Model.QWEN3_4B),
             ],
             ModelTier.STANDARD: [
                 Provider.OPENAI.model_id(Model.GPT_4O_MINI),
-                Provider.ANTHROPIC.model_id(Model.CLAUDE_HAIKU_4_5),
-                Provider.GOOGLE_GENAI.model_id(Model.GEMINI_2_5_FLASH),
+                Provider.ANYAPI.model_id(Model.ANYAPI_CLAUDE_HAIKU_4_5),
+                Provider.ANYAPI.model_id(Model.ANYAPI_GEMINI_2_5_FLASH),
                 Provider.ALIBABA.model_id(Model.QWEN_PLUS),
+                Provider.ANYAPI.model_id(Model.ANYAPI_GEMMA_4_26B_FREE),
                 Provider.OLLAMA.model_id(Model.QWEN3_4B),
             ],
             ModelTier.HEAVY: [
                 Provider.OPENAI.model_id(Model.GPT_4O),
-                Provider.ANTHROPIC.model_id(Model.CLAUDE_SONNET_4_5),
-                Provider.GOOGLE_GENAI.model_id(Model.GEMINI_2_5_PRO),
+                Provider.ANYAPI.model_id(Model.ANYAPI_CLAUDE_SONNET_5),
+                Provider.ANYAPI.model_id(Model.ANYAPI_GEMINI_2_5_PRO),
                 Provider.ALIBABA.model_id(Model.QWEN_MAX),
+                Provider.ANYAPI.model_id(Model.ANYAPI_GEMMA_4_26B_FREE),
                 Provider.OLLAMA.model_id(Model.QWEN3_4B),
             ],
         }
