@@ -104,3 +104,18 @@ def build_chat_model(
     if thinking:
         kwargs.update(thinking_kwargs(provider_enum, thinking_budget_tokens))
     return init_chat_model(model, **kwargs)
+
+
+def structured_output_method(provider_enum: Provider | None) -> str | None:
+    """Per-provider override for `with_structured_output`'s `method` kwarg.
+
+    `None` leaves each integration's own default in place (e.g. `langchain-ollama`
+    defaults to `"json_schema"`, which binds Ollama's `format=<json schema>` param
+    for constrained decoding). Ollama Cloud's larger cloud-hosted models (e.g.
+    `gpt-oss:*-cloud`) don't reliably honor that constraint — they return
+    free-form prose that fails `JsonOutputParser`. `"function_calling"` routes
+    through tool-calling instead, which these models follow far more reliably.
+    """
+    if provider_enum == Provider.OLLAMA:
+        return "function_calling"
+    return None

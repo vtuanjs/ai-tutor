@@ -1,7 +1,9 @@
 import pytest
 from langchain_core.messages import AIMessage, AIMessageChunk, HumanMessage, SystemMessage
+from pydantic import BaseModel
 
 from ai_gateway import AIGateway, AllProvidersFailedError, GatewayError, image_content_block
+from ai_gateway.client_factory import structured_output_method
 from ai_gateway.providers import Provider
 from ai_gateway.settings import Settings
 from ai_gateway.thinking import thinking_kwargs
@@ -38,6 +40,7 @@ class FakeClient:
         self.stream_chunks = stream_chunks
         self.calls = 0
         self.last_messages = None
+        self.structured_output_method: str | None = None
 
     async def ainvoke(self, messages, **kwargs):
         self.calls += 1
@@ -54,7 +57,8 @@ class FakeClient:
         for chunk in self.stream_chunks or [self.reply]:
             yield AIMessageChunk(content=chunk)
 
-    def with_structured_output(self, schema):
+    def with_structured_output(self, schema, **kwargs):
+        self.structured_output_method = kwargs.get("method")
         return self
 
     def bind_tools(self, tools):
@@ -122,10 +126,10 @@ async def test_circuit_opens_and_skips_provider():
     gateway = make_gateway(clients, llm_max_retries=0)
     chain = ["openai:gpt-4o-mini", "anthropic:claude-haiku-4-5"]
 
-    # Two failures trip the openai circuit (threshold=2).
+    # Two failures trip the openai:gpt-4o-mini circuit (threshold=2).
     await gateway.chat("hi", model_chain=chain)
     await gateway.chat("hi", model_chain=chain)
-    assert gateway.breaker_states()["openai"] == "open"
+    assert gateway.breaker_states()["openai:gpt-4o-mini"] == "open"
 
     calls_before = failing.calls
     result = await gateway.chat("hi", model_chain=chain)
@@ -295,6 +299,36 @@ def test_thinking_kwargs_google_genai_sets_budget():
 def test_thinking_kwargs_no_known_mode_is_noop():
     assert thinking_kwargs(Provider.OPENAI, 512) == {}
     assert thinking_kwargs(Provider.OLLAMA, 512) == {}
+
+
+def test_structured_output_method_overrides_ollama_to_function_calling():
+    assert structured_output_method(Provider.OLLAMA) == "function_calling"
+
+
+def test_structured_output_method_no_override_elsewhere():
+    assert structured_output_method(Provider.OPENAI) is None
+    assert structured_output_method(Provider.ANTHROPIC) is None
+    assert structured_output_method(None) is None
+
+
+class _SchemaOut(BaseModel):
+    answer: str
+
+
+async def test_schema_call_uses_ollama_structured_output_override():
+    client = FakeClient(reply="ok")
+    clients = {"ollama:gpt-oss:20b-cloud": client}
+    gateway = make_gateway(clients)
+    await gateway.chat("hi", model_chain=["ollama:gpt-oss:20b-cloud"], schema=_SchemaOut)
+    assert client.structured_output_method == "function_calling"
+
+
+async def test_schema_call_leaves_other_providers_on_default_method():
+    client = FakeClient(reply="ok")
+    clients = {"openai:gpt-4o-mini": client}
+    gateway = make_gateway(clients)
+    await gateway.chat("hi", model_chain=["openai:gpt-4o-mini"], schema=_SchemaOut)
+    assert client.structured_output_method is None
     assert thinking_kwargs(None, 512) == {}
 
 

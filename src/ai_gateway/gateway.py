@@ -6,8 +6,9 @@ Responsibilities:
   provider is a dependency + API key, not a code change.
 - Fallback chains: callers pass (or inherit) an ordered list of models; the
   gateway tries each until one succeeds.
-- Per-provider circuit breaker: a provider that keeps failing is skipped
-  (fail fast) until its recovery window elapses.
+- Per-model circuit breaker: a model that keeps failing is skipped (fail
+  fast) until its recovery window elapses, without penalizing sibling
+  models from the same provider.
 - Bounded retry with exponential backoff for transient errors (rate limits,
   timeouts, 5xx) within a single model attempt.
 
@@ -29,7 +30,7 @@ from pydantic import BaseModel
 
 from ai_gateway.cache import ChatCache, NullCache
 from ai_gateway.circuit_breaker import CircuitBreaker, CircuitOpenError
-from ai_gateway.client_factory import build_chat_model, parse_provider
+from ai_gateway.client_factory import build_chat_model, parse_provider, structured_output_method
 from ai_gateway.errors import AllProvidersFailedError
 from ai_gateway.message_utils import (
     apply_prompt_caching,
@@ -123,7 +124,7 @@ class AIGateway:
         attempts: dict[str, str] = {}
         for model_id in candidates:
             provider, _ = parse_model_id(model_id)
-            breaker = self._breaker(provider)
+            breaker = self._breaker(model_id)
             try:
                 await breaker.acquire()
             except CircuitOpenError as exc:
@@ -224,7 +225,7 @@ class AIGateway:
         attempts: dict[str, str] = {}
         for model_id in candidates:
             provider, _ = parse_model_id(model_id)
-            breaker = self._breaker(provider)
+            breaker = self._breaker(model_id)
             try:
                 await breaker.acquire()
             except CircuitOpenError as exc:
@@ -245,7 +246,7 @@ class AIGateway:
             emitted = False
             try:
                 async for chunk in client.astream(cached_messages, **invoke_kwargs):
-                    text = chunk.text() if callable(getattr(chunk, "text", None)) else chunk.text
+                    text = chunk.text
                     if text:
                         if not emitted:
                             ttft_ms = (time.monotonic() - start) * 1000
@@ -288,20 +289,26 @@ class AIGateway:
         raise AllProvidersFailedError(attempts)
 
     def breaker_states(self) -> dict[str, str]:
-        """Provider -> circuit state, for health/observability endpoints."""
+        """Model id -> circuit state, for health/observability endpoints.
+
+        Keyed per model (not per provider) so one model's failures — e.g. a
+        structured-output parsing failure specific to that model's quirks —
+        can't trip the breaker for sibling models from the same provider that
+        would otherwise still succeed.
+        """
         return {name: breaker.state.value for name, breaker in self._breakers.items()}
 
     # -- internals -----------------------------------------------------------
 
-    def _breaker(self, provider: str) -> CircuitBreaker:
-        if provider not in self._breakers:
-            self._breakers[provider] = CircuitBreaker(
-                name=provider,
+    def _breaker(self, model_id: str) -> CircuitBreaker:
+        if model_id not in self._breakers:
+            self._breakers[model_id] = CircuitBreaker(
+                name=model_id,
                 failure_threshold=self._settings.circuit_failure_threshold,
                 recovery_seconds=self._settings.circuit_recovery_seconds,
                 half_open_max_calls=self._settings.circuit_half_open_max_calls,
             )
-        return self._breakers[provider]
+        return self._breakers[model_id]
 
     def _client(
         self,
@@ -344,13 +351,15 @@ class AIGateway:
             thinking_budget_tokens=thinking_budget_tokens,
             max_tokens=max_tokens,
         )
+        provider, _ = parse_model_id(model_id)
+        provider_enum = parse_provider(provider)
         if tools:
             client = client.bind_tools(tools)
         if schema is not None:
-            client = client.with_structured_output(schema)
+            method = structured_output_method(provider_enum)
+            client = client.with_structured_output(schema, **({"method": method} if method else {}))
 
-        provider, _ = parse_model_id(model_id)
-        cached_messages = apply_prompt_caching(messages, parse_provider(provider))
+        cached_messages = apply_prompt_caching(messages, provider_enum)
 
         last_exc: Exception | None = None
         for attempt in range(self._settings.llm_max_retries + 1):
