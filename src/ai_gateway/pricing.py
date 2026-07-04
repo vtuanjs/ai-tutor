@@ -1,0 +1,46 @@
+"""Static USD-per-million-token price list, keyed by `Model`.
+
+Indicative list prices for computing an approximate cost per request in
+traces — not wired to any billing system, and not auto-updated when a
+provider changes its pricing. Local Ollama models cost (0, 0). A model with
+no entry here (or missing token counts) prices as `None` rather than
+guessing, so a trace never shows a fabricated cost for a model it doesn't
+recognize.
+"""
+
+from ai_gateway.models import Model
+from pkg.utils import parse_model_id
+
+# (input $ / 1M tokens, output $ / 1M tokens)
+MODEL_PRICING_USD_PER_MILLION: dict[Model, tuple[float, float]] = {
+    Model.GPT_4O_MINI: (0.15, 0.60),
+    Model.GPT_4O: (2.50, 10.00),
+    Model.CLAUDE_HAIKU_4_5: (0.80, 4.00),
+    Model.CLAUDE_SONNET_4_5: (3.00, 15.00),
+    Model.GEMINI_2_5_FLASH: (0.30, 2.50),
+    Model.GEMINI_2_5_PRO: (1.25, 10.00),
+    Model.GEMINI_2_5_FLASH_LITE: (0.10, 0.40),
+    Model.QWEN_TURBO: (0.05, 0.20),
+    Model.QWEN_PLUS: (0.40, 1.20),
+    Model.QWEN_MAX: (1.60, 6.40),
+    Model.QWEN3_4B: (0.0, 0.0),
+}
+
+
+def estimate_cost_usd(
+    model_id: str, input_tokens: int | None, output_tokens: int | None
+) -> float | None:
+    """Cost of one call, or None if the model is unpriced or token counts
+    are unknown (schema/tool calls whose provider didn't return usage)."""
+    if input_tokens is None or output_tokens is None:
+        return None
+    _, model = parse_model_id(model_id)
+    try:
+        model_enum = Model(model)
+    except ValueError:
+        return None
+    prices = MODEL_PRICING_USD_PER_MILLION.get(model_enum)
+    if prices is None:
+        return None
+    input_price, output_price = prices
+    return (input_tokens / 1_000_000) * input_price + (output_tokens / 1_000_000) * output_price

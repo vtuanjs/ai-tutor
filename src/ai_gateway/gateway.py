@@ -28,6 +28,7 @@ from ai_gateway.circuit_breaker import CircuitBreaker, CircuitOpenError
 from ai_gateway.errors import AllProvidersFailedError, GatewayError
 from ai_gateway.tracing import CallEvent, GatewayTracer, NullTracer
 from ai_gateway.models import TOOL_INCAPABLE_MODELS, VISION_CAPABLE_MODELS, Model
+from ai_gateway.pricing import estimate_cost_usd
 from ai_gateway.providers import Provider
 from ai_gateway.settings import Settings, get_settings
 from pkg.utils import exponential_backoff_delay, is_transient, parse_model_id
@@ -58,6 +59,16 @@ def _messages_have_image(messages: Sequence[BaseMessage] | str) -> bool:
             if isinstance(block, dict) and block.get("type") in ("image_url", "image"):
                 return True
     return False
+
+
+def _usage_from_result(result: Any) -> tuple[int | None, int | None]:
+    """(input_tokens, output_tokens) from an AIMessage's `usage_metadata`, or
+    (None, None) for schema/tool results (a BaseModel, not an AIMessage) or
+    providers that don't report usage."""
+    usage = getattr(result, "usage_metadata", None)
+    if not usage:
+        return None, None
+    return usage.get("input_tokens"), usage.get("output_tokens")
 
 
 def _thinking_kwargs(provider_enum: Provider | None, budget_tokens: int) -> dict[str, Any]:
@@ -181,9 +192,16 @@ class AIGateway:
 
             await breaker.record_success()
             logger.info("AI call succeeded: model=%s", model_id)
+            input_tokens, output_tokens = _usage_from_result(result)
             self._tracer.on_attempt(
                 CallEvent(
-                    model_id, provider, "success", latency_ms=(time.monotonic() - start) * 1000
+                    model_id,
+                    provider,
+                    "success",
+                    latency_ms=(time.monotonic() - start) * 1000,
+                    input_tokens=input_tokens,
+                    output_tokens=output_tokens,
+                    cost_usd=estimate_cost_usd(model_id, input_tokens, output_tokens),
                 )
             )
             self._tracer.on_call_end(succeeded=True, attempts=len(attempts) + 1)
@@ -207,9 +225,16 @@ class AIGateway:
         """Stream text chunks. Falls back to the next model only if the
         current one fails before emitting its first token — after that, a
         mid-stream error propagates (the client already saw partial output).
+
+        Unlike `chat()`, a streamed call has a meaningful gap between first
+        and last token, so the emitted `CallEvent` carries both `ttft_ms`
+        (time to first token) and `latency_ms` (time to last token / total
+        call time) — no token/cost fields, since provider `astream` chunks
+        don't reliably carry `usage_metadata` across providers.
         """
         candidates = self._candidate_models(model_chain, require_tools=False)
         logger.debug("stream(): candidate models=%s", candidates)
+        self._tracer.on_call_start(candidates)
         attempts: dict[str, str] = {}
         for model_id in candidates:
             provider, _ = parse_model_id(model_id)
@@ -218,19 +243,37 @@ class AIGateway:
                 await breaker.acquire()
             except CircuitOpenError as exc:
                 attempts[model_id] = str(exc)
+                self._tracer.on_attempt(
+                    CallEvent(model_id, provider, "skipped_circuit_open", error=str(exc))
+                )
                 continue
 
             client = self._client(model_id, temperature)
+            start = time.monotonic()
+            ttft_ms: float | None = None
             emitted = False
             try:
                 async for chunk in client.astream(messages, **invoke_kwargs):
                     text = chunk.text() if callable(getattr(chunk, "text", None)) else chunk.text
                     if text:
+                        if not emitted:
+                            ttft_ms = (time.monotonic() - start) * 1000
                         emitted = True
                         yield text
             except Exception as exc:  # noqa: BLE001
                 await breaker.record_failure()
+                self._tracer.on_attempt(
+                    CallEvent(
+                        model_id,
+                        provider,
+                        "failure",
+                        latency_ms=(time.monotonic() - start) * 1000,
+                        ttft_ms=ttft_ms,
+                        error=f"{type(exc).__name__}: {exc}",
+                    )
+                )
                 if emitted:
+                    self._tracer.on_call_end(succeeded=False, attempts=len(attempts) + 1)
                     raise
                 attempts[model_id] = f"{type(exc).__name__}: {exc}"
                 logger.warning("Stream from %s failed pre-token, falling back: %s", model_id, exc)
@@ -238,8 +281,19 @@ class AIGateway:
 
             await breaker.record_success()
             logger.info("AI stream succeeded: model=%s", model_id)
+            self._tracer.on_attempt(
+                CallEvent(
+                    model_id,
+                    provider,
+                    "success",
+                    latency_ms=(time.monotonic() - start) * 1000,
+                    ttft_ms=ttft_ms,
+                )
+            )
+            self._tracer.on_call_end(succeeded=True, attempts=len(attempts) + 1)
             return
 
+        self._tracer.on_call_end(succeeded=False, attempts=len(attempts))
         raise AllProvidersFailedError(attempts)
 
     def breaker_states(self) -> dict[str, str]:

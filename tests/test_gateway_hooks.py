@@ -1,8 +1,11 @@
 """Tests for the gateway's cache and tracer hooks (stub layers, wired in)."""
 
+import pytest
 from langchain_core.messages import AIMessage
 
 from ai_gateway.cache import NullCache, SemanticCache
+from ai_gateway.models import Model
+from ai_gateway.providers import Provider
 from ai_gateway.tracing import NullTracer
 
 from tests.test_gateway import FakeClient, make_gateway
@@ -25,12 +28,14 @@ class RecordingCache:
 class RecordingTracer:
     def __init__(self):
         self.events = []
+        self.attempt_events = []
 
     def on_call_start(self, model_chain):
         self.events.append(("start", list(model_chain)))
 
     def on_attempt(self, event):
         self.events.append((event.outcome, event.model_id))
+        self.attempt_events.append(event)
 
     def on_call_end(self, *, succeeded, attempts):
         self.events.append(("end", succeeded, attempts))
@@ -71,6 +76,76 @@ async def test_tracer_records_failure_then_success():
     outcomes = [e[0] for e in tracer.events]
     assert outcomes == ["start", "failure", "success", "end"]
     assert tracer.events[-1] == ("end", True, 2)
+
+
+async def test_chat_success_records_token_usage_and_cost():
+    tracer = RecordingTracer()
+    usage = {"input_tokens": 1_000_000, "output_tokens": 1_000_000, "total_tokens": 2_000_000}
+    model_id = Provider.OPENAI.model_id(Model.GPT_4O_MINI)
+    gateway = make_gateway({model_id: FakeClient(reply="hi", usage_metadata=usage)})
+    gateway._tracer = tracer
+
+    await gateway.chat("hi", model_chain=[model_id])
+
+    event = tracer.attempt_events[-1]
+    assert event.input_tokens == 1_000_000
+    assert event.output_tokens == 1_000_000
+    # GPT_4O_MINI pricing: $0.15/$0.60 per million input/output tokens.
+    assert event.cost_usd == pytest.approx(0.75)
+
+
+async def test_chat_without_usage_metadata_leaves_tokens_and_cost_none():
+    tracer = RecordingTracer()
+    gateway = make_gateway({"openai:gpt-4o-mini": FakeClient(reply="hi")})
+    gateway._tracer = tracer
+
+    await gateway.chat("hi", model_chain=["openai:gpt-4o-mini"])
+
+    event = tracer.attempt_events[-1]
+    assert event.input_tokens is None
+    assert event.output_tokens is None
+    assert event.cost_usd is None
+
+
+async def test_stream_records_ttft_and_latency():
+    tracer = RecordingTracer()
+    gateway = make_gateway({"openai:gpt-4o-mini": FakeClient(stream_chunks=["hel", "lo"])})
+    gateway._tracer = tracer
+
+    chunks = [chunk async for chunk in gateway.stream("hi", model_chain=["openai:gpt-4o-mini"])]
+
+    assert chunks == ["hel", "lo"]
+    outcomes = [e[0] for e in tracer.events]
+    assert outcomes == ["start", "success", "end"]
+    event = tracer.attempt_events[-1]
+    assert event.ttft_ms is not None
+    assert event.latency_ms is not None
+    assert event.ttft_ms <= event.latency_ms
+    # Streaming doesn't reliably surface usage_metadata across providers.
+    assert event.input_tokens is None
+    assert event.cost_usd is None
+
+
+async def test_stream_falls_back_before_first_token():
+    tracer = RecordingTracer()
+    gateway = make_gateway(
+        {
+            "openai:gpt-4o-mini": FakeClient(failures=99, exc=ValueError("down")),
+            "anthropic:claude-haiku-4-5": FakeClient(stream_chunks=["ok"]),
+        }
+    )
+    gateway._tracer = tracer
+
+    chunks = [
+        chunk
+        async for chunk in gateway.stream(
+            "hi", model_chain=["openai:gpt-4o-mini", "anthropic:claude-haiku-4-5"]
+        )
+    ]
+
+    assert chunks == ["ok"]
+    outcomes = [e[0] for e in tracer.events]
+    assert outcomes == ["start", "failure", "success", "end"]
 
 
 async def test_default_stubs_are_behavior_neutral():

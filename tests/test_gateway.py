@@ -1,5 +1,5 @@
 import pytest
-from langchain_core.messages import AIMessage, HumanMessage
+from langchain_core.messages import AIMessage, AIMessageChunk, HumanMessage
 
 from ai_gateway import AIGateway, AllProvidersFailedError, GatewayError, image_content_block
 from ai_gateway.gateway import _thinking_kwargs
@@ -23,17 +23,33 @@ class RateLimitError(Exception):
 class FakeClient:
     """Stands in for a LangChain chat model; scripted to fail N times."""
 
-    def __init__(self, reply: str = "ok", failures: int = 0, exc: Exception | None = None):
+    def __init__(
+        self,
+        reply: str = "ok",
+        failures: int = 0,
+        exc: Exception | None = None,
+        usage_metadata: dict | None = None,
+        stream_chunks: list[str] | None = None,
+    ):
         self.reply = reply
         self.failures = failures
         self.exc = exc or RateLimitError("429")
+        self.usage_metadata = usage_metadata
+        self.stream_chunks = stream_chunks
         self.calls = 0
 
     async def ainvoke(self, messages, **kwargs):
         self.calls += 1
         if self.calls <= self.failures:
             raise self.exc
-        return AIMessage(content=self.reply)
+        return AIMessage(content=self.reply, usage_metadata=self.usage_metadata)
+
+    async def astream(self, messages, **kwargs):
+        self.calls += 1
+        if self.calls <= self.failures:
+            raise self.exc
+        for chunk in self.stream_chunks or [self.reply]:
+            yield AIMessageChunk(content=chunk)
 
     def with_structured_output(self, schema):
         return self

@@ -28,11 +28,12 @@
         },
         {
           "topic": "tokens & tokenization",
-          "status": "missing",
+          "status": "partial",
           "action": "implement_now",
-          "evidence": null,
-          "gap": "No token counting anywhere — gateway logs latency but not input/output tokens; escalation uses characters (WEIGHT_ESCALATION_CHAR_THRESHOLD), not tokens.",
-          "reason": "Provider responses already carry usage_metadata; surface it through CallEvent in ai_gateway/tracing.py. Prerequisite for token budgeting, cost math, and real caching decisions."
+          "completed": "2026-07-04",
+          "evidence": "AIGateway.chat() surfaces provider usage_metadata (input/output tokens) into CallEvent on every successful plain-text call.",
+          "gap": "Only chat() success path is covered — schema/tool calls and stream() leave tokens None (providers don't reliably report usage for those); escalation still uses characters (WEIGHT_ESCALATION_CHAR_THRESHOLD), not tokens.",
+          "reason": "Token budgeting (section 7) can now build on this instead of characters."
         },
         {
           "topic": "context window",
@@ -72,7 +73,7 @@
           "topic": "open weights vs API models",
           "status": "have",
           "action": "done",
-          "evidence": "Hybrid by design: local Ollama primary for tiered tasks, OpenAI/Anthropic/Google cloud fallback; keyless providers skipped automatically."
+          "evidence": "Hybrid by design: cloud providers (OpenAI/Anthropic/Google/Alibaba) tried first for every task, local Ollama as the free last-resort fallback; keyless providers skipped automatically."
         }
       ]
     },
@@ -298,9 +299,10 @@
           "topic": "the 4 pillars of LLM metrics",
           "status": "partial",
           "action": "implement_now",
-          "evidence": "Pillar-1 skeleton exists: CallEvent (latency, outcome per model) in gateway tracing hooks; /health exposes circuit state.",
-          "gap": "No token/cost fields, no quality pillar (needs judge), no failure taxonomy, no agentic metrics.",
-          "reason": "Pillar 1 is 'just logging' — add tokens + model version to CallEvent now; pillars 2-4 follow the eval/tracing work."
+          "completed": "2026-07-04",
+          "evidence": "Pillar-1 grown: CallEvent now carries latency, outcome, input/output tokens, cost_usd, and ttft_ms (streaming) per model attempt; /health exposes circuit state. Quality pillar exists separately via JudgeModule/just eval.",
+          "gap": "Events still go to NullTracer by default — no exporter/persistence, so pillar-1 data isn't queryable yet; no failure taxonomy, no agentic-metrics pillar beyond tool_was_called.",
+          "reason": "Wire a structured-logging exporter (recommended_order #4) so these fields are actually visible somewhere."
         },
         {
           "topic": "agentic metrics (task completion, tool-call accuracy, trajectory eval)",
@@ -404,9 +406,10 @@
           "topic": "streaming & TTFT vs TTLT",
           "status": "partial",
           "action": "implement_now",
-          "evidence": "SSE token streaming end-to-end (POST /tutor/chat/stream, web UI renders it); status events (thinking/delegating/answering) cover perceived latency.",
-          "gap": "TTFT/TTLT not measured or logged as separate metrics.",
-          "reason": "Add both to CallEvent/tracing — cheap now, unpayable to retrofit during a latency incident."
+          "completed": "2026-07-04",
+          "evidence": "AIGateway.stream() now emits CallEvents with ttft_ms (first chunk) and latency_ms (last chunk) per attempt, tracer-wired like chat().",
+          "gap": "Not yet visible in production: POST /tutor/chat/stream generates the full reply via one AIGateway.chat() call (tool loop needs the complete response) then chunks it for the client — it never calls AIGateway.stream(), so real user-facing TTFT is still unmeasured. The gateway primitive exists; wiring it into chat_reply's non-tool-loop path is the remaining step.",
+          "reason": "SSE token streaming end-to-end already exists (POST /tutor/chat/stream, web UI renders it); status events (thinking/delegating/answering) cover perceived latency in the meantime."
         },
         {
           "topic": "model routing (small model first)",
@@ -423,10 +426,12 @@
         },
         {
           "topic": "cost per request math",
-          "status": "missing",
+          "status": "partial",
           "action": "implement_now",
-          "gap": "No price table, no cost/request derivation.",
-          "reason": "Once CallEvent carries tokens: static price map per Model enum entry × usage = cost per call in traces. Small, high-leverage."
+          "completed": "2026-07-04",
+          "evidence": "ai_gateway/pricing.py: static USD-per-million-token price table keyed by Model; AIGateway.chat() computes cost_usd per successful call from usage_metadata and puts it on CallEvent.",
+          "gap": "Prices are hand-maintained estimates, not synced to provider billing; only chat() success is priced (schema/tool/stream calls are None); no per-thread/per-user cost rollup yet — needs a real tracer exporter to aggregate anywhere.",
+          "reason": "Rollup/dashboarding depends on the tracing exporter (recommended_order #4)."
         },
         {
           "topic": "rate limiting & fallback providers",
@@ -565,7 +570,7 @@
   "summary": {
     "counts": {
       "total_items": 74,
-      "by_status": { "have": 16, "partial": 18, "missing": 34, "knowledge": 6 },
+      "by_status": { "have": 16, "partial": 20, "missing": 32, "knowledge": 6 },
       "by_action": { "done": 19, "implement_now": 17, "delay": 33, "not_applicable": 5 }
     },
     "strengths": [
@@ -573,14 +578,15 @@
       "Tool calling + bounded agent loop + group-agent orchestration follow the doc's best practices, including the 'measured reason for multi-agent' bar",
       "Guardrails (PII redaction + injection filter) implemented with block-before-spend semantics (2026-07-03)",
       "Evaluation: golden-set runner + LLM-as-judge with fail-safe scoring, 15-case seed set, `just eval` exits non-zero on failure (2026-07-04)",
-      "Prompts-as-config, typed Pydantic boundaries, keyless/networkless test suite"
+      "Prompts-as-config, typed Pydantic boundaries, keyless/networkless test suite",
+      "Gateway CallEvent now carries tokens, cost_usd, and ttft_ms (2026-07-04) — pillar-1 data exists at the source, even though it currently has nowhere to land"
     ],
-    "biggest_gap": "Observability — no token/cost accounting, no TTFT/TTLT, and CallEvents go to a NullTracer, so the system runs without unit economics or latency visibility (the doc's pillar-1 'day one' items).",
+    "biggest_gap": "Observability persistence — CallEvent now carries tokens/cost/TTFT but still goes to a NullTracer by default, so none of it is queryable anywhere; the real chat endpoint also doesn't call AIGateway.stream() yet (it generates the full reply, then chunks it), so production TTFT is still unmeasured.",
     "recommended_order": [
       "1. DONE 2026-07-04 — eval runner + LLM-as-judge + 15-case golden set (`just eval`, tests in test_evals.py)",
-      "2. Token usage + cost per request in CallEvent, plus TTFT/TTLT (pillar-1 observability; small, high-leverage)",
+      "2. DONE 2026-07-04 — token usage + cost per request + TTFT/TTLT in CallEvent (ai_gateway/pricing.py, gateway.py chat()/stream(); tests in test_gateway_hooks.py)",
       "3. Memory: rolling-summary condense_history (last wired stub with unbounded-cost consequences)",
-      "4. Tracing exporter with PII-redacted persistence (structured logs now, Langfuse later)",
+      "4. Tracing exporter with PII-redacted persistence (structured logs now, Langfuse later) — the fields from #2 need this to be visible anywhere",
       "5. Prompt caching (static-prefix ordering + cache_control at the gateway)",
       "6. Token budgeting: per-task max_tokens + prompt-size logging",
       "7. Wire `just eval` into CI with per-criterion thresholds from summarize() (newly unblocked)",
