@@ -17,6 +17,7 @@ class Provider(str, Enum):
     ANTHROPIC = "anthropic"
     GOOGLE_GENAI = "google_genai"
     OLLAMA = "ollama"
+    ALIBABA = "alibaba"
 
     def model_id(self, model: Model) -> str:
         return f"{self.value}:{model}"

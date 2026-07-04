@@ -19,6 +19,9 @@ class Model(str, Enum):
     GEMINI_2_5_PRO = "gemini-2.5-pro"
     GEMINI_2_5_FLASH_LITE = "google/gemini-2.5-flash-lite"
     QWEN3_4B = "qwen3:4b"
+    QWEN_TURBO = "qwen-turbo"
+    QWEN_PLUS = "qwen-plus"
+    QWEN_MAX = "qwen-max"
 
     def __str__(self) -> str:
         return self.value

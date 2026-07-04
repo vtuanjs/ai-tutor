@@ -38,6 +38,7 @@ _PROVIDER_KEY_FIELDS = {
     Provider.OPENAI: "openai_api_key",
     Provider.ANTHROPIC: "anthropic_api_key",
     Provider.GOOGLE_GENAI: "google_api_key",
+    Provider.ALIBABA: "alibaba_api_key",
 }
 
 DEFAULT_THINKING_BUDGET_TOKENS = 2048
@@ -293,6 +294,11 @@ class AIGateway:
                 kwargs["base_url"] = self._settings.ollama_base_url
             if provider_enum == Provider.OPENAI and self._settings.openai_base_url:
                 kwargs["base_url"] = self._settings.openai_base_url
+            if provider_enum == Provider.ALIBABA:
+                # DashScope speaks the OpenAI wire format — no native LangChain
+                # integration, so ride "openai" with Alibaba's own base_url/key.
+                kwargs["model_provider"] = "openai"
+                kwargs["base_url"] = self._settings.alibaba_base_url
             if thinking:
                 kwargs.update(_thinking_kwargs(provider_enum, thinking_budget_tokens))
             self._clients[cache_key] = init_chat_model(model, **kwargs)

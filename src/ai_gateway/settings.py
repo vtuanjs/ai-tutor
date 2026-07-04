@@ -21,12 +21,22 @@ class Settings(BaseSettings):
     openai_api_key: str = ""
     anthropic_api_key: str = ""
     google_api_key: str = ""
+    alibaba_api_key: str = ""
 
     # Optional OpenAI-compatible base URL. Set it to route the "openai" provider
     # through a gateway such as OpenRouter (https://openrouter.ai/api/v1) or a
     # self-hosted proxy instead of api.openai.com. Empty = OpenAI's own endpoint.
     # When using OpenRouter, the model ids must be its vendor slugs (openai/gpt-4o).
     openai_base_url: str = Field(default="", validation_alias="OPENAI_API_URL")
+
+    # Alibaba DashScope's OpenAI-compatible endpoint (Qwen models). Unlike
+    # openai_base_url this is a separate provider (own credentials, own
+    # circuit breaker) that happens to speak the same wire format — see
+    # Provider.ALIBABA and AIGateway._client.
+    alibaba_base_url: str = Field(
+        default="https://dashscope.aliyuncs.com/compatible-mode/v1",
+        validation_alias="ALIBABA_OPENAI_API_URL",
+    )
 
     # Local Ollama server (docker compose up ollama). Needs no API key, so it
     # doubles as the free last-resort fallback and the no-keys dev setup.
@@ -43,6 +53,7 @@ class Settings(BaseSettings):
             Provider.OPENAI.model_id(Model.GPT_4O_MINI),
             Provider.ANTHROPIC.model_id(Model.CLAUDE_HAIKU_4_5),
             Provider.GOOGLE_GENAI.model_id(Model.GEMINI_2_5_FLASH),
+            Provider.ALIBABA.model_id(Model.QWEN_PLUS),
             Provider.OLLAMA.model_id(Model.QWEN3_4B),
         ]
     )
@@ -59,18 +70,21 @@ class Settings(BaseSettings):
                 Provider.OPENAI.model_id(Model.GPT_4O_MINI),
                 Provider.ANTHROPIC.model_id(Model.CLAUDE_HAIKU_4_5),
                 Provider.GOOGLE_GENAI.model_id(Model.GEMINI_2_5_FLASH),
+                Provider.ALIBABA.model_id(Model.QWEN_TURBO),
                 Provider.OLLAMA.model_id(Model.QWEN3_4B),
             ],
             ModelTier.STANDARD: [
                 Provider.OPENAI.model_id(Model.GPT_4O_MINI),
                 Provider.ANTHROPIC.model_id(Model.CLAUDE_HAIKU_4_5),
                 Provider.GOOGLE_GENAI.model_id(Model.GEMINI_2_5_FLASH),
+                Provider.ALIBABA.model_id(Model.QWEN_PLUS),
                 Provider.OLLAMA.model_id(Model.QWEN3_4B),
             ],
             ModelTier.HEAVY: [
                 Provider.OPENAI.model_id(Model.GPT_4O),
                 Provider.ANTHROPIC.model_id(Model.CLAUDE_SONNET_4_5),
                 Provider.GOOGLE_GENAI.model_id(Model.GEMINI_2_5_PRO),
+                Provider.ALIBABA.model_id(Model.QWEN_MAX),
                 Provider.OLLAMA.model_id(Model.QWEN3_4B),
             ],
         }

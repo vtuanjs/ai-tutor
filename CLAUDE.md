@@ -13,7 +13,7 @@ Project skills in `.claude/skills/` cover the recurring workflows — invoke the
 
 ## What this is
 
-Multi-agent AI tutor backend built on **LangGraph**, with a **multi-provider AI gateway** (circuit breaker + fallback chains). Ollama (local, no key) is primary for every task that has a configured tier (`chat`/`hint`/`solution`); OpenAI, Anthropic, and Google are cloud fallbacks if the local model is unreachable or fails, and are also the primary chain for any task with no tier of its own (`Settings.default_model_chain`).
+Multi-agent AI tutor backend built on **LangGraph**, with a **multi-provider AI gateway** (circuit breaker + fallback chains). Ollama (local, no key) is primary for every task that has a configured tier (`chat`/`hint`/`solution`); OpenAI, Anthropic, Google, and Alibaba (DashScope/Qwen) are cloud fallbacks if the local model is unreachable or fails, and are also the primary chain for any task with no tier of its own (`Settings.default_model_chain`).
 
 ## Commands
 
@@ -94,7 +94,7 @@ When implementing one: keep the contract, replace the stub body with behavior + 
 
 ### Adding a provider
 
-1. `uv sync --extra anthropic` (or `--extra google`)
+1. `uv sync --extra anthropic` (or `--extra google`) — not needed for providers that ride an existing LangChain integration, like Alibaba's DashScope, which speaks the OpenAI wire format and reuses `langchain-openai`
 2. Set the API key in `.env`
 3. Add `"<provider>:<model>"` to `DEFAULT_MODEL_CHAIN` (or a per-capability chain in `TutorContext`)
 
