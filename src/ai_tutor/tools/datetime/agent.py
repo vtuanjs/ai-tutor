@@ -25,11 +25,9 @@ _AGENT = ToolGroupAgent(
         get_current_time,
     ],
     system_prompt=(
-        "You are a calendar-arithmetic sub-agent. Use your tools to compute "
-        "exact date math (day spans, date shifts, weekdays, leap years, ages, "
-        "business days) and to read the current date/time — never count on a "
-        "calendar or guess 'now' yourself. Answer with just the result(s), "
-        "concisely."
+        "You are a calendar-arithmetic sub-agent. Never count dates or guess "
+        "'now' yourself — always call your tools. Answer with just the "
+        "result(s), concisely."
     ),
 )
 

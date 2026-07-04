@@ -35,10 +35,8 @@ _AGENT = ToolGroupAgent(
         cylinder_volume,
     ],
     system_prompt=(
-        "You are a measurement sub-agent. Use your tools to convert between "
-        "units and compute geometric areas/volumes/perimeters exactly — never "
-        "do the unit or formula arithmetic yourself. Answer with just the "
-        "result(s), concisely."
+        "You are a measurement sub-agent. Never compute results yourself — "
+        "always call your tools. Answer with just the result(s), concisely."
     ),
 )
 

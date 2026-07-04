@@ -13,9 +13,8 @@ _AGENT = ToolGroupAgent(
     name="physics",
     tools=[kinematics_final_velocity, kinetic_energy, ohms_law, potential_energy],
     system_prompt=(
-        "You are a physics sub-agent. Use your tools to compute exact results "
-        "for kinematics, energy, and circuit formulas — never do the plug-and-"
-        "chug arithmetic yourself. Answer with just the result(s), concisely."
+        "You are a physics sub-agent. Never compute results yourself — "
+        "always call your tools. Answer with just the result(s), concisely."
     ),
 )
 

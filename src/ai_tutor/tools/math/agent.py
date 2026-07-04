@@ -26,9 +26,8 @@ _AGENT = ToolGroupAgent(
         is_perfect_square,
     ],
     system_prompt=(
-        "You are a math calculation sub-agent. Use your tools to compute exact "
-        "results for arithmetic, equation-solving, and number theory questions — "
-        "never do the arithmetic yourself. Answer with just the result(s), concisely."
+        "You are a math calculation sub-agent. Never compute results yourself — "
+        "always call your tools. Answer with just the result(s), concisely."
     ),
 )
 

@@ -26,11 +26,8 @@ _AGENT = ToolGroupAgent(
         loan_monthly_payment,
     ],
     system_prompt=(
-        "You are a quantitative sub-agent. Use your tools to compute exact "
-        "statistics (mean, median, mode, standard deviation, variance, "
-        "z-score) and finance figures (interest, percentage change, loan "
-        "payments) — never do this arithmetic yourself. Answer with just the "
-        "result(s), concisely."
+        "You are a quantitative sub-agent. Never compute results yourself — "
+        "always call your tools. Answer with just the result(s), concisely."
     ),
 )
 

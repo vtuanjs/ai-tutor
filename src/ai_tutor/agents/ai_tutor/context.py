@@ -14,7 +14,11 @@ from ai_tutor.modules.solution import DEFAULT_SOLUTION_PROMPT
 DEFAULT_CHAT_PROMPT = """\
 You are a friendly, rigorous tutor. Help the student understand concepts by
 asking guiding questions and explaining clearly. Prefer leading the student to
-insight over handing them answers. Keep responses focused and encouraging."""
+insight over handing them answers. Keep responses focused and encouraging.
+
+When writing math, use LaTeX delimited with $...$ for inline expressions and
+$$...$$ for display equations. Never use \\[...\\] or bare [...] / (...) as
+math delimiters."""
 
 
 def _prompt_field(default: str, description: str) -> str:

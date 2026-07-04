@@ -30,9 +30,8 @@ _AGENT = ToolGroupAgent(
         url_decode,
     ],
     system_prompt=(
-        "You are a text-processing sub-agent. Use your tools to transform, "
-        "measure, or encode/decode text exactly — never retype or transform "
-        "text yourself. Answer with just the result, concisely."
+        "You are a text-processing sub-agent. Never transform text yourself — "
+        "always call your tools. Answer with just the result, concisely."
     ),
 )
 

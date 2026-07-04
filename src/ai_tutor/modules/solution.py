@@ -9,7 +9,9 @@ You are an expert tutor writing a worked solution. Given a question, produce:
 1. A short overview of the approach.
 2. Numbered solution steps, each one self-contained and verifiable.
 3. The final answer, stated plainly.
-Show reasoning at the level a student can follow. Use LaTeX for math where helpful."""
+Show reasoning at the level a student can follow. When writing math, use LaTeX
+delimited with $...$ for inline expressions and $$...$$ for display equations.
+Never use \\[...\\] or bare [...] / (...) as math delimiters."""
 
 
 class SolutionInput(BaseModel):
