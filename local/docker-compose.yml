@@ -49,7 +49,18 @@ services:
       - rustfsdata:/data
       - rustfslogs:/logs
 
+  # Redis — exact-match reply cache for the gateway (ai_gateway.redis_cache).
+  # Opt-in: only used when REDIS_URL is set; see src/ai_gateway/settings.py.
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    ports:
+      - "6380:6379"
+    volumes:
+      - redisdata:/data
+
 volumes:
   pgdata:
   rustfsdata:
   rustfslogs:
+  redisdata:

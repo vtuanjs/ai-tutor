@@ -57,6 +57,9 @@ class FakeClient:
     def with_structured_output(self, schema):
         return self
 
+    def bind_tools(self, tools):
+        return self
+
 
 def make_gateway(clients: dict[str, FakeClient], **settings_overrides) -> AIGateway:
     settings_kwargs = {
@@ -361,10 +364,10 @@ async def test_thinking_call_is_not_cached():
         def __init__(self):
             self.set_calls = 0
 
-        async def get(self, messages, *, model_chain, temperature):
+        async def get(self, messages, *, model_chain, temperature, schema=None):
             return None
 
-        async def set(self, messages, reply, *, model_chain, temperature):
+        async def set(self, messages, reply, *, model_chain, temperature, schema=None):
             self.set_calls += 1
 
     clients = {"openai:gpt-4o-mini": FakeClient(reply="hello")}

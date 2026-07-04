@@ -10,6 +10,7 @@ from fastapi import Depends
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from storages.interface import (
+    ChatCacheStore,
     ChatThreadStore,
     ObjectStore,
     RefreshTokenStore,
@@ -23,6 +24,7 @@ from storages.postgres import (
     PostgresUserStore,
     get_session,
 )
+from storages.redis import RedisChatCacheStore, get_redis_client, get_redis_settings
 from storages.rustfs import RustfsObjectStore, get_boto_session
 
 
@@ -48,3 +50,14 @@ async def get_uploaded_file_store(
 
 async def get_object_store() -> ObjectStore:
     return RustfsObjectStore(get_boto_session())
+
+
+def get_chat_cache_store() -> ChatCacheStore | None:
+    """None when REDIS_URL is unset — the cache backend is opt-in, same
+    keyless-is-free pattern as the provider API keys. Not a FastAPI `Depends`
+    provider like the others above: `ai_gateway.gateway.get_gateway()` is a
+    plain (non-request-scoped) singleton factory, so this is called directly."""
+    settings = get_redis_settings()
+    if not settings.url:
+        return None
+    return RedisChatCacheStore(get_redis_client(), ttl_seconds=settings.chat_cache_ttl_seconds)

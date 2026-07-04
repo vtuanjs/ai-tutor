@@ -1,0 +1,17 @@
+"""Redis-backed implementation of `storages.interface.ChatCacheStore` — the
+sibling package to `storages.postgres`/`storages.rustfs`, following the same
+"one package per backend" split. Everything Redis-specific (the client
+session, connection settings, the concrete store class) lives here so a
+different cache backend would be a sibling package next to this one, never
+touching `storages.interface`."""
+
+from storages.redis.session import get_redis_client
+from storages.redis.settings import RedisSettings, get_redis_settings
+from storages.redis.store import RedisChatCacheStore
+
+__all__ = [
+    "RedisChatCacheStore",
+    "RedisSettings",
+    "get_redis_client",
+    "get_redis_settings",
+]

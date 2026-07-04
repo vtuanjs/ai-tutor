@@ -1,10 +1,11 @@
-"""Tests for the gateway's cache and tracer hooks (stub layers, wired in)."""
+"""Tests for the gateway's cache and tracer hooks."""
 
 import json
 import logging
 
 import pytest
 from langchain_core.messages import AIMessage
+from pydantic import BaseModel
 
 from ai_gateway.cache import NullCache, SemanticCache
 from ai_gateway.gateway import get_gateway
@@ -15,17 +16,21 @@ from ai_gateway.tracing import LoggingTracer, NullTracer
 from tests.test_gateway import FakeClient, make_gateway
 
 
+class _DummySchema(BaseModel):
+    answer: str
+
+
 class RecordingCache:
     def __init__(self, hit: AIMessage | None = None):
         self.hit = hit
         self.get_calls = 0
         self.set_calls = []
 
-    async def get(self, messages, *, model_chain, temperature):
+    async def get(self, messages, *, model_chain, temperature, schema=None):
         self.get_calls += 1
         return self.hit
 
-    async def set(self, messages, reply, *, model_chain, temperature):
+    async def set(self, messages, reply, *, model_chain, temperature, schema=None):
         self.set_calls.append(reply)
 
 
@@ -65,6 +70,32 @@ async def test_cache_populated_on_success():
     assert result.content == "fresh"
     assert cache.get_calls == 1
     assert [r.content for r in cache.set_calls] == ["fresh"]
+
+
+async def test_schema_calls_are_cacheable():
+    # Structured (schema) calls used to be excluded from caching, but every
+    # BaseModule.run() call passes a schema — excluding them meant solution/
+    # hint calls, the best candidate for repeated exact questions, never hit
+    # the cache. schema is part of the key (see RecordingCache.get/set).
+    cache = RecordingCache()
+    gateway = make_gateway({"openai:gpt-4o-mini": FakeClient(reply="fresh")})
+    gateway._cache = cache
+
+    await gateway.chat("hi", model_chain=["openai:gpt-4o-mini"], schema=_DummySchema)
+
+    assert cache.get_calls == 1
+    assert len(cache.set_calls) == 1
+
+
+async def test_tool_calls_are_not_cached():
+    cache = RecordingCache()
+    gateway = make_gateway({"openai:gpt-4o-mini": FakeClient(reply="fresh")})
+    gateway._cache = cache
+
+    await gateway.chat("hi", model_chain=["openai:gpt-4o-mini"], tools=["fake_tool"])
+
+    assert cache.get_calls == 0
+    assert cache.set_calls == []
 
 
 async def test_tracer_records_failure_then_success():

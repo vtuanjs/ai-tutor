@@ -1,0 +1,80 @@
+"""Redis-backed implementation of `storages.interface.ChatCacheStore`.
+Depends on an injected `Redis` client — never constructs its own, same DI
+rule as `storages.postgres.store`/`storages.rustfs.store`.
+
+Exact-match only: the key is a hash of the full call shape (messages,
+model_chain, temperature, output schema), so a hit means "this exact call
+was already answered" — no similarity matching, no risk of serving a
+plausible-but-wrong answer for a slightly different question."""
+
+import hashlib
+import json
+from typing import Any, Sequence
+
+from langchain_core.messages import AIMessage, BaseMessage
+from pydantic import BaseModel
+from redis.asyncio import Redis
+
+
+def _canonical_messages(messages: Sequence[BaseMessage] | str) -> Any:
+    if isinstance(messages, str):
+        return messages
+    return [{"type": type(m).__name__, "content": m.content} for m in messages]
+
+
+def _cache_key(
+    messages: Sequence[BaseMessage] | str,
+    model_chain: Sequence[str],
+    temperature: float,
+    schema: type[BaseModel] | None,
+) -> str:
+    fingerprint = {
+        "messages": _canonical_messages(messages),
+        "model_chain": list(model_chain),
+        "temperature": temperature,
+        "schema": schema.__name__ if schema is not None else None,
+    }
+    digest = hashlib.sha256(
+        json.dumps(fingerprint, sort_keys=True, default=str).encode()
+    ).hexdigest()
+    return f"chat_cache:{digest}"
+
+
+class RedisChatCacheStore:
+    def __init__(self, client: Redis, *, ttl_seconds: int) -> None:
+        self._client = client
+        self._ttl_seconds = ttl_seconds
+
+    async def get(
+        self,
+        messages: Sequence[BaseMessage] | str,
+        *,
+        model_chain: Sequence[str],
+        temperature: float,
+        schema: type[BaseModel] | None = None,
+    ) -> AIMessage | BaseModel | None:
+        raw = await self._client.get(_cache_key(messages, model_chain, temperature, schema))
+        if raw is None:
+            return None
+        payload = json.loads(raw)
+        if payload["kind"] == "text":
+            return AIMessage(content=payload["content"])
+        if schema is None:
+            return None  # key collision guard: stored under a schema we no longer have
+        return schema.model_validate(payload["data"])
+
+    async def set(
+        self,
+        messages: Sequence[BaseMessage] | str,
+        reply: AIMessage | BaseModel,
+        *,
+        model_chain: Sequence[str],
+        temperature: float,
+        schema: type[BaseModel] | None = None,
+    ) -> None:
+        if isinstance(reply, AIMessage):
+            payload = {"kind": "text", "content": reply.content}
+        else:
+            payload = {"kind": "schema", "data": reply.model_dump(mode="json")}
+        key = _cache_key(messages, model_chain, temperature, schema)
+        await self._client.set(key, json.dumps(payload), ex=self._ttl_seconds)

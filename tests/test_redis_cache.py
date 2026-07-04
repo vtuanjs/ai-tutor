@@ -1,0 +1,121 @@
+"""Tests for storages.redis.store.RedisChatCacheStore and the
+storages.providers.get_chat_cache_store opt-in wiring — a FakeRedisClient
+stands in for redis.asyncio.Redis, same "no real network" rule as
+FakeObjectStore does for RustFS in tests/conftest.py."""
+
+from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
+from pydantic import BaseModel
+
+from storages.redis.store import RedisChatCacheStore
+
+
+class _DummySchema(BaseModel):
+    answer: str
+
+
+class FakeRedisClient:
+    def __init__(self):
+        self._data: dict[str, bytes] = {}
+        self.set_calls: list[tuple[str, int | None]] = []
+
+    async def get(self, key: str) -> bytes | None:
+        return self._data.get(key)
+
+    async def set(self, key: str, value: str, *, ex: int | None = None) -> None:
+        self._data[key] = value.encode() if isinstance(value, str) else value
+        self.set_calls.append((key, ex))
+
+
+async def test_miss_on_empty_cache():
+    store = RedisChatCacheStore(FakeRedisClient(), ttl_seconds=60)
+    result = await store.get("hi", model_chain=["openai:gpt-4o-mini"], temperature=0.0)
+    assert result is None
+
+
+async def test_text_reply_round_trips():
+    store = RedisChatCacheStore(FakeRedisClient(), ttl_seconds=60)
+    await store.set(
+        "hi", AIMessage(content="hello"), model_chain=["openai:gpt-4o-mini"], temperature=0.0
+    )
+    result = await store.get("hi", model_chain=["openai:gpt-4o-mini"], temperature=0.0)
+    assert isinstance(result, AIMessage)
+    assert result.content == "hello"
+
+
+async def test_schema_reply_round_trips():
+    store = RedisChatCacheStore(FakeRedisClient(), ttl_seconds=60)
+    reply = _DummySchema(answer="42")
+    await store.set(
+        "hi",
+        reply,
+        model_chain=["openai:gpt-4o-mini"],
+        temperature=0.0,
+        schema=_DummySchema,
+    )
+    result = await store.get(
+        "hi", model_chain=["openai:gpt-4o-mini"], temperature=0.0, schema=_DummySchema
+    )
+    assert result == reply
+
+
+async def test_different_schema_is_a_cache_miss():
+    class OtherSchema(BaseModel):
+        value: int
+
+    store = RedisChatCacheStore(FakeRedisClient(), ttl_seconds=60)
+    await store.set(
+        "hi",
+        _DummySchema(answer="42"),
+        model_chain=["openai:gpt-4o-mini"],
+        temperature=0.0,
+        schema=_DummySchema,
+    )
+    result = await store.get(
+        "hi", model_chain=["openai:gpt-4o-mini"], temperature=0.0, schema=OtherSchema
+    )
+    assert result is None
+
+
+async def test_message_list_and_str_are_distinct_keys():
+    client = FakeRedisClient()
+    store = RedisChatCacheStore(client, ttl_seconds=60)
+    await store.set("hi", AIMessage(content="a"), model_chain=["m"], temperature=0.0)
+    await store.set(
+        [SystemMessage(content="sys"), HumanMessage(content="hi")],
+        AIMessage(content="b"),
+        model_chain=["m"],
+        temperature=0.0,
+    )
+    assert len(client._data) == 2
+
+
+async def test_ttl_is_passed_to_the_client():
+    client = FakeRedisClient()
+    store = RedisChatCacheStore(client, ttl_seconds=123)
+    await store.set("hi", AIMessage(content="a"), model_chain=["m"], temperature=0.0)
+    assert client.set_calls[0][1] == 123
+
+
+def test_get_chat_cache_store_disabled_without_url(monkeypatch):
+    from storages import providers
+    from storages.redis.settings import RedisSettings
+
+    # _env_file=None so a developer's real .env (which may set REDIS_URL)
+    # never leaks into this assertion.
+    monkeypatch.setattr(providers, "get_redis_settings", lambda: RedisSettings(_env_file=None))
+    assert providers.get_chat_cache_store() is None
+
+
+def test_get_chat_cache_store_enabled_with_url(monkeypatch):
+    from storages import providers
+    from storages.redis.settings import RedisSettings
+    from storages.redis.store import RedisChatCacheStore
+
+    monkeypatch.setattr(
+        providers,
+        "get_redis_settings",
+        lambda: RedisSettings(_env_file=None, url="redis://localhost:6380/0"),
+    )
+    monkeypatch.setattr(providers, "get_redis_client", lambda: FakeRedisClient())
+    store = providers.get_chat_cache_store()
+    assert isinstance(store, RedisChatCacheStore)

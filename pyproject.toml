@@ -27,6 +27,7 @@ dependencies = [
     "langgraph-checkpoint-postgres>=3.1.0",
     "aioboto3>=13.0",
     "python-multipart>=0.0.20",
+    "redis>=5.0",
 ]
 
 [project.optional-dependencies]

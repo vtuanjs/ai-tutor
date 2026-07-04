@@ -44,6 +44,7 @@ from ai_gateway.settings import Settings, get_settings
 from ai_gateway.thinking import DEFAULT_THINKING_BUDGET_TOKENS
 from ai_gateway.tracing import CallEvent, GatewayTracer, LoggingTracer, NullTracer
 from pkg.utils import exponential_backoff_delay, is_transient, parse_model_id
+from storages.providers import get_chat_cache_store
 
 logger = logging.getLogger(__name__)
 
@@ -106,13 +107,14 @@ class AIGateway:
             max_tokens=max_tokens,
         )
         logger.debug("chat(): candidate models=%s", candidates)
-        # Only plain text completions with no extended reasoning are
-        # cacheable — schema/tool/thinking calls carry state the cache key
-        # doesn't cover.
-        cacheable = schema is None and not tools and not thinking
+        # Tool calls and extended reasoning carry state the cache key doesn't
+        # cover; plain-text and structured (schema) calls are both safe to
+        # cache — schema is part of the key so a hit round-trips as the same
+        # typed result the caller expects.
+        cacheable = not tools and not thinking
         if cacheable:
             cached = await self._cache.get(
-                messages, model_chain=candidates, temperature=temperature
+                messages, model_chain=candidates, temperature=temperature, schema=schema
             )
             if cached is not None:
                 return cached
@@ -174,9 +176,13 @@ class AIGateway:
                 )
             )
             self._tracer.on_call_end(succeeded=True, attempts=len(attempts) + 1)
-            if cacheable and isinstance(result, AIMessage):
+            if cacheable and isinstance(result, (AIMessage, BaseModel)):
                 await self._cache.set(
-                    messages, result, model_chain=candidates, temperature=temperature
+                    messages,
+                    result,
+                    model_chain=candidates,
+                    temperature=temperature,
+                    schema=schema,
                 )
             return result
 
@@ -366,7 +372,11 @@ class AIGateway:
 
 @lru_cache
 def get_gateway() -> AIGateway:
-    # The app-wide singleton gets the real logging exporter; `AIGateway()`
+    # The app-wide singleton gets the real logging exporter and, when
+    # REDIS_URL is configured, a real cache backend (storages.redis, the
+    # one deliberate exception to ai_gateway otherwise not depending on
+    # storages — see storages.interface.ChatCacheStore); `AIGateway()`
     # constructed directly (tests, ad hoc scripts) still defaults to
-    # `NullTracer` so nothing outside the app's own gateway logs anything.
-    return AIGateway(tracer=LoggingTracer())
+    # `NullTracer`/`NullCache` so nothing outside the app's own gateway logs
+    # or caches anything.
+    return AIGateway(cache=get_chat_cache_store() or NullCache(), tracer=LoggingTracer())

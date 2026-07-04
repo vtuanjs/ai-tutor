@@ -6,7 +6,10 @@ touching call sites. `storages.postgres` is the only implementation today.
 """
 
 from datetime import datetime
-from typing import Protocol
+from typing import Protocol, Sequence
+
+from langchain_core.messages import AIMessage, BaseMessage
+from pydantic import BaseModel
 
 from storages.postgres.models import ChatThreadOwner, RefreshToken, UploadedFile, User
 
@@ -69,3 +72,36 @@ class UploadedFileStore(Protocol):
     ) -> UploadedFile: ...
 
     async def get_by_key(self, object_key: str) -> UploadedFile | None: ...
+
+
+class ChatCacheStore(Protocol):
+    """Contract for the gateway's exact-match reply cache — same method
+    shape as `ai_gateway.cache.ChatCache` (matched structurally, so any
+    `ChatCacheStore` implementation already satisfies that Protocol without
+    importing it). `ai_gateway.gateway.get_gateway()` builds its cache via
+    `storages.providers.get_chat_cache_store` — the one deliberate exception
+    to `ai_gateway` otherwise not depending on `storages`, justified by
+    reusing this project's existing Redis infra instead of a second
+    persistence seam. `schema` is the caller's output type for structured
+    calls (`None` for plain-text calls) and is part of the cache key, since
+    the same messages/model/temperature could be requested under different
+    output schemas. Backed by Redis — see `storages.redis`."""
+
+    async def get(
+        self,
+        messages: Sequence[BaseMessage] | str,
+        *,
+        model_chain: Sequence[str],
+        temperature: float,
+        schema: type[BaseModel] | None = None,
+    ) -> AIMessage | BaseModel | None: ...
+
+    async def set(
+        self,
+        messages: Sequence[BaseMessage] | str,
+        reply: AIMessage | BaseModel,
+        *,
+        model_chain: Sequence[str],
+        temperature: float,
+        schema: type[BaseModel] | None = None,
+    ) -> None: ...
