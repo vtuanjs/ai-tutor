@@ -2,7 +2,13 @@
 call needed — plus BaseModule's gateway-call wiring."""
 
 from ai_tutor.modules.base import ModuleConfig
-from ai_tutor.modules.hint import DEFAULT_HINT_PROMPT, HintInput, HintModule, default_hint_config
+from ai_tutor.modules.hint import (
+    DEFAULT_HINT_PROMPT,
+    HintInput,
+    HintModule,
+    HintOutput,
+    default_hint_config,
+)
 from ai_tutor.modules.solution import SolutionInput, SolutionModule, default_solution_config
 
 
@@ -33,6 +39,13 @@ def test_hint_render_input_is_multimodal_with_an_image():
         {"type": "text", "text": "Question:\n2+2"},
         {"type": "image_url", "image_url": {"url": "data:image/png;base64,Zm9v"}},
     ]
+
+
+def test_hint_output_unwraps_ollama_single_key_hint_objects():
+    output = HintOutput.model_validate(
+        {"hints": [{"hint": "Try factoring."}, "Plain string hint still works."]}
+    )
+    assert output.hints == ["Try factoring.", "Plain string hint still works."]
 
 
 def test_solution_render_input_is_plain_text_without_an_image():

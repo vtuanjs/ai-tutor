@@ -1,6 +1,6 @@
 """Hint generation module: produces progressive hints without revealing the answer."""
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from ai_tutor.modules.base import BaseModule, ModuleConfig
 
@@ -23,6 +23,22 @@ class HintInput(BaseModel):
 
 class HintOutput(BaseModel):
     hints: list[str] = Field(min_length=1, max_length=3)
+
+    @field_validator("hints", mode="before")
+    @classmethod
+    def _unwrap_hint_objects(cls, value: object) -> object:
+        # Ollama's function-calling structured-output method (forced for
+        # Ollama models — see client_factory.structured_output_method) has
+        # been observed wrapping each list[str] item in a single-key object,
+        # e.g. {"hint": "..."}, instead of emitting a bare string. Unwrap that
+        # shape here rather than failing validation on an otherwise-correct
+        # response.
+        if not isinstance(value, list):
+            return value
+        return [
+            next(iter(item.values())) if isinstance(item, dict) and len(item) == 1 else item
+            for item in value
+        ]
 
 
 class HintModule(BaseModule[HintInput, HintOutput]):

@@ -66,6 +66,7 @@ class Settings(BaseSettings):
         default_factory=lambda: {
             Provider.OPENROUTER.model_id(Model.GPT_4O_MINI): 3_000,
             Provider.OPENROUTER.model_id(Model.GPT_4O): 3_000,
+            Provider.OPENROUTER.model_id(Model.GEMINI_2_5_FLASH_LITE): 3_000,
         }
     )
 
@@ -183,7 +184,12 @@ class Settings(BaseSettings):
     # so this defaults to a cheaper OpenRouter model ahead of the
     # orchestrator's gpt-4o-mini as a fallback, then Groq/AnyAPI so a single
     # OpenRouter outage/circuit-trip doesn't take down every tool group —
-    # same reasoning as tier_model_chains above. Configurable via env, e.g.
+    # same reasoning as tier_model_chains above. Ollama Cloud closes the
+    # chain (tool-calling supported per MODEL_CAPABILITIES' defaults) so
+    # group agents still work when only OLLAMA_API_KEY is configured — e.g.
+    # CI's eval job (.github/workflows/ci.yml), which sets no other provider
+    # key; without this every group agent 500s with "no tool-capable model
+    # available" there. Configurable via env, e.g.
     # GROUP_TOOL_MODEL_CHAIN='["openrouter:google/gemini-2.5-flash-lite"]'.
     group_tool_model_chain: list[str] = Field(
         default_factory=lambda: [
@@ -192,6 +198,7 @@ class Settings(BaseSettings):
             Provider.GROQ.model_id(Model.GROQ_LLAMA_3_1_8B),
             Provider.ANYAPI.model_id(Model.ANYAPI_GEMINI_2_5_FLASH),
             Provider.ANYAPI.model_id(Model.ANYAPI_GEMMA_4_26B_FREE),
+            Provider.OLLAMA.model_id(Model.OLLAMA_GPT_OSS_20B_CLOUD),
         ]
     )
 
