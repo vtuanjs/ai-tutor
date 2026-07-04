@@ -1,24 +1,29 @@
-import { Layout, Tabs } from "antd";
-import Header from "./components/Header.jsx";
-import ChatPanel from "./components/ChatPanel.jsx";
-import HintsPanel from "./components/HintsPanel.jsx";
-import SolutionPanel from "./components/SolutionPanel.jsx";
-
-const TABS = [
-  { key: "chat", label: "Chat", children: <ChatPanel /> },
-  { key: "hints", label: "Hints", children: <HintsPanel /> },
-  { key: "solution", label: "Solution", children: <SolutionPanel /> },
-];
+import { useEffect } from "react";
+import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
+import RequireAuth from "./components/common/RequireAuth.jsx";
+import LoginPage from "./app/login/page.jsx";
+import TutorPage from "./app/tutor/page.jsx";
+import { initAuth } from "./lib/auth.js";
 
 export default function App() {
+  useEffect(() => {
+    initAuth();
+  }, []);
+
   return (
-    <Layout className="app-shell">
-      <Layout.Header className="app-header-bar">
-        <Header />
-      </Layout.Header>
-      <Layout.Content className="app-content">
-        <Tabs defaultActiveKey="chat" items={TABS} />
-      </Layout.Content>
-    </Layout>
+    <BrowserRouter>
+      <Routes>
+        <Route path="/login" element={<LoginPage />} />
+        <Route
+          path="/*"
+          element={
+            <RequireAuth>
+              <TutorPage />
+            </RequireAuth>
+          }
+        />
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Routes>
+    </BrowserRouter>
   );
 }

@@ -6,8 +6,7 @@ import react from "@vitejs/plugin-react";
 // built as if it's served from the same origin, matching production (FastAPI
 // serves `web/dist` directly, no proxy needed). Backend URL comes from
 // VITE_API_URL (web/.env.development), loaded here via Vite's loadEnv since
-// this file runs in Node, not the browser (see src/config.js for the
-// browser-side equivalent).
+// this file runs in Node, not the browser.
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), "");
   const apiUrl = env.VITE_API_URL || "http://localhost:2024";
@@ -21,6 +20,7 @@ export default defineConfig(({ mode }) => {
       proxy: {
         "/health": apiUrl,
         "/tutor": apiUrl,
+        "/auth": apiUrl,
       },
     },
   };

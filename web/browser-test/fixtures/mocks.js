@@ -18,12 +18,28 @@ const DEFAULTS = {
   ],
   hints: { hints: ["Mock hint."] },
   solution: { overview: "Mock overview.", steps: ["Mock step."], final_answer: "Mock answer." },
+  user: { id: 1, email: "student@example.com", created_at: "2026-01-01T00:00:00Z" },
 };
+
+const MOCK_ACCESS_TOKEN = "mock-access-token";
+
+// The app calls /auth/refresh + /auth/me on boot to establish a session —
+// mocking those two here is what makes every spec below land on the
+// authenticated tutor page without driving the login form. auth.spec.js
+// covers the login form itself with its own routes.
+export async function installAuthMocks(page, config = DEFAULTS) {
+  await page.route("**/auth/refresh", (route) =>
+    route.fulfill({ json: { access_token: MOCK_ACCESS_TOKEN, token_type: "bearer" } })
+  );
+  await page.route("**/auth/me", (route) => route.fulfill({ json: config.user }));
+  await page.route("**/auth/logout", (route) => route.fulfill({ status: 204, body: "" }));
+}
 
 export async function installApiMocks(page, overrides = {}) {
   const config = { ...DEFAULTS, ...overrides };
 
   await page.route("**/health", (route) => route.fulfill({ json: config.health }));
+  await installAuthMocks(page, config);
 
   await page.route("**/tutor/**", async (route) => {
     const request = route.request();

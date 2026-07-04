@@ -1,11 +1,42 @@
+// Authenticated client for /tutor/* (and /health, which ignores the header).
+// Every call attaches the current access token; a 401 triggers exactly one
+// refresh-and-retry via lib/auth.js before giving up and forcing a re-login.
+import { getToken, handleSessionExpired, refreshAccessToken } from "./auth.js";
+
+function withAuthHeaders(options, token) {
+  const headers = { ...(options.headers || {}) };
+  if (token) headers.Authorization = `Bearer ${token}`;
+  return { ...options, headers, credentials: "include" };
+}
+
+async function authedFetch(url, options = {}) {
+  let res = await fetch(url, withAuthHeaders(options, getToken()));
+  if (res.status !== 401) return res;
+
+  let token;
+  try {
+    token = await refreshAccessToken();
+  } catch {
+    handleSessionExpired();
+    throw new Error("Session expired");
+  }
+
+  res = await fetch(url, withAuthHeaders(options, token));
+  if (res.status === 401) {
+    handleSessionExpired();
+    throw new Error("Session expired");
+  }
+  return res;
+}
+
 export async function getJSON(url) {
-  const res = await fetch(url);
+  const res = await authedFetch(url);
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   return res.json();
 }
 
 export async function postJSON(url, body) {
-  const res = await fetch(url, {
+  const res = await authedFetch(url, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
@@ -20,7 +51,7 @@ export async function postJSON(url, body) {
 // Consumes an SSE response from /tutor/chat/stream, invoking `onEvent(event,
 // data)` per frame. sse-starlette emits CRLF frame separators.
 export async function streamChat(body, onEvent) {
-  const res = await fetch("/tutor/chat/stream", {
+  const res = await authedFetch("/tutor/chat/stream", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),

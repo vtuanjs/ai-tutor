@@ -1,33 +1,13 @@
-import { useState } from "react";
 import { Alert, Button, Flex, Form, Input, List, Typography } from "antd";
-import { postJSON } from "../api.js";
-import Markdown from "../Markdown.jsx";
+import Markdown from "../../../../components/common/Markdown.jsx";
+import { useHints } from "../_logic/useHints.js";
 
 export default function HintsPanel() {
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState(null);
-  const [hints, setHints] = useState(null);
-
-  async function onFinish(values) {
-    setLoading(true);
-    setError(null);
-    setHints(null);
-    try {
-      const data = await postJSON("/tutor/hints", {
-        question: values.question,
-        student_attempt: values.student_attempt || null,
-      });
-      setHints(data.hints);
-    } catch (err) {
-      setError(String(err));
-    } finally {
-      setLoading(false);
-    }
-  }
+  const { submit, loading, error, hints } = useHints();
 
   return (
     <Flex vertical gap={16} className="panel-body">
-      <Form layout="vertical" name="hints" onFinish={onFinish}>
+      <Form layout="vertical" name="hints" onFinish={submit}>
         <Form.Item
           name="question"
           label="Question"

@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { installApiMocks } from "./fixtures/mocks.js";
+import { installApiMocks, installAuthMocks } from "./fixtures/mocks.js";
 
 test("submits a question and renders hint cards", async ({ page }) => {
   await installApiMocks(page, { hints: { hints: ["Try factoring.", "What are the roots?"] } });
@@ -26,6 +26,7 @@ test("requires a question before submitting", async ({ page }) => {
 
 test("shows an error alert when the request fails", async ({ page }) => {
   await page.route("**/health", (route) => route.fulfill({ json: { status: "ok", circuits: {} } }));
+  await installAuthMocks(page);
   await page.route("**/tutor/chat/threads", (route) => route.fulfill({ json: [] }));
   await page.route("**/tutor/hints", (route) =>
     route.fulfill({ status: 503, json: { detail: "All providers failed" } })

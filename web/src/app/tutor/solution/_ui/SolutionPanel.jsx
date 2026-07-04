@@ -1,7 +1,6 @@
-import { useState } from "react";
 import { Alert, Button, Flex, Form, Input, Typography } from "antd";
-import { postJSON } from "../api.js";
-import Markdown from "../Markdown.jsx";
+import Markdown from "../../../../components/common/Markdown.jsx";
+import { useSolution } from "../_logic/useSolution.js";
 
 function Card({ label, content, variant }) {
   return (
@@ -13,26 +12,11 @@ function Card({ label, content, variant }) {
 }
 
 export default function SolutionPanel() {
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState(null);
-  const [solution, setSolution] = useState(null);
-
-  async function onFinish(values) {
-    setLoading(true);
-    setError(null);
-    setSolution(null);
-    try {
-      setSolution(await postJSON("/tutor/solution", { question: values.question }));
-    } catch (err) {
-      setError(String(err));
-    } finally {
-      setLoading(false);
-    }
-  }
+  const { submit, loading, error, solution } = useSolution();
 
   return (
     <Flex vertical gap={16} className="panel-body">
-      <Form layout="vertical" name="solution" onFinish={onFinish}>
+      <Form layout="vertical" name="solution" onFinish={submit}>
         <Form.Item
           name="question"
           label="Question"
