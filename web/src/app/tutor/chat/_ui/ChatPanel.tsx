@@ -1,40 +1,37 @@
 import { useEffect, useRef, useState, type ClipboardEvent } from "react";
-import { Button, Flex, Input, List, Typography } from "antd";
-import { PaperClipOutlined, PlusOutlined, PushpinFilled, PushpinOutlined } from "@ant-design/icons";
+import { Button, Flex, Typography } from "antd";
+import { ArrowUpOutlined, PaperClipOutlined } from "@ant-design/icons";
 import Markdown from "../../../../components/common/Markdown";
 import { useChatThreads } from "../_logic/useChatThreads";
 import { useChatStream } from "../_logic/useChatStream";
 import { useImageAttachment } from "../../../../hooks/useImageAttachment";
 import { useImageDropZone } from "../../../../hooks/useImageDropZone";
 
-// Scrolling within this many px of an edge triggers loading the next page —
-// close enough to feel instant, far enough to start the fetch before the
-// user actually hits the edge.
+// Scrolling within this many px of the top triggers loading the next page of
+// older messages — close enough to feel instant, far enough to start the
+// fetch before the user actually hits the edge.
 const SCROLL_LOAD_THRESHOLD_PX = 80;
 
-export default function ChatPanel() {
+interface ChatPanelProps {
+  chatThreads: ReturnType<typeof useChatThreads>;
+}
+
+export default function ChatPanel({ chatThreads }: ChatPanelProps) {
   const [input, setInput] = useState("");
   const logRef = useRef<HTMLDivElement>(null);
-  const sidebarRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
   const prevLogScrollHeightRef = useRef<number | null>(null);
   const {
-    threads,
-    threadsHasMore,
-    loadingMoreThreads,
-    loadMoreThreads,
-    togglePinned,
     threadId,
     messages,
     setMessages,
     hasMoreMessages,
     loadingMoreMessages,
     loadOlderMessages,
-    loadThread,
-    startNewChat,
     setActiveThreadId,
     refreshThreads,
-  } = useChatThreads();
+  } = chatThreads;
   const { send, sending, status } = useChatStream({
     threadId,
     setActiveThreadId,
@@ -67,20 +64,23 @@ export default function ChatPanel() {
     }
   }
 
-  function handleSidebarScroll() {
-    const el = sidebarRef.current;
-    if (!el || loadingMoreThreads || !threadsHasMore) return;
-    if (el.scrollHeight - el.scrollTop - el.clientHeight < SCROLL_LOAD_THRESHOLD_PX) {
-      loadMoreThreads();
-    }
-  }
-
   function handleSend() {
     const text = input.trim();
     if (!text) return;
     setInput("");
     send(text, image.path);
     image.clear();
+    const el = textareaRef.current;
+    if (el) el.style.height = "auto";
+  }
+
+  function handleInputChange(value: string) {
+    setInput(value);
+    const el = textareaRef.current;
+    if (el) {
+      el.style.height = "auto";
+      el.style.height = `${el.scrollHeight}px`;
+    }
   }
 
   function handlePaste(e: ClipboardEvent<HTMLTextAreaElement>) {
@@ -89,65 +89,27 @@ export default function ChatPanel() {
   }
 
   return (
-    <Flex className="chat-layout" gap={16}>
-      <Flex vertical className="chat-sidebar">
-        <Button block icon={<PlusOutlined />} onClick={startNewChat} style={{ marginBottom: 12 }}>
-          New chat
-        </Button>
-        <div className="chat-thread-list" ref={sidebarRef} onScroll={handleSidebarScroll}>
-          <List
-            size="small"
-            dataSource={threads}
-            locale={{ emptyText: "No conversations yet" }}
-            renderItem={(thread) => (
-              <List.Item
-                className={`chat-thread-item${thread.thread_id === threadId ? " active" : ""}`}
-                onClick={() => loadThread(thread.thread_id)}
-              >
-                <Typography.Text ellipsis className="chat-thread-title">
-                  {thread.title || "(untitled)"}
-                </Typography.Text>
-                <Button
-                  type="text"
-                  size="small"
-                  className={`chat-thread-pin${thread.pinned ? " pinned" : ""}`}
-                  aria-label={thread.pinned ? "Unpin conversation" : "Pin conversation"}
-                  icon={thread.pinned ? <PushpinFilled /> : <PushpinOutlined />}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    togglePinned(thread.thread_id, !thread.pinned);
-                  }}
-                />
-              </List.Item>
-            )}
-          />
-          {loadingMoreThreads && (
-            <Typography.Text type="secondary" className="chat-thread-list-status">
-              Loading more…
-            </Typography.Text>
-          )}
-        </div>
-      </Flex>
+    <Flex
+      vertical
+      flex={1}
+      className={`chat-main${isDragging ? " drag-active" : ""}`}
+      {...dropHandlers}
+    >
+      <div className="chat-log" ref={logRef} onScroll={handleLogScroll}>
+        {loadingMoreMessages && (
+          <Typography.Text type="secondary" className="chat-log-status">
+            Loading earlier messages…
+          </Typography.Text>
+        )}
+        {messages.map((msg, i) => (
+          <div key={i} className={`msg ${msg.role}`}>
+            {msg.role === "error" ? msg.content : <Markdown text={msg.content} />}
+          </div>
+        ))}
+        {isDragging && <div className="drop-overlay">Drop image to attach</div>}
+      </div>
 
-      <Flex
-        vertical
-        flex={1}
-        className={`chat-main${isDragging ? " drag-active" : ""}`}
-        {...dropHandlers}
-      >
-        <div className="chat-log" ref={logRef} onScroll={handleLogScroll}>
-          {loadingMoreMessages && (
-            <Typography.Text type="secondary" className="chat-log-status">
-              Loading earlier messages…
-            </Typography.Text>
-          )}
-          {messages.map((msg, i) => (
-            <div key={i} className={`msg ${msg.role}`}>
-              {msg.role === "error" ? msg.content : <Markdown text={msg.content} />}
-            </div>
-          ))}
-          {isDragging && <div className="drop-overlay">Drop image to attach</div>}
-        </div>
+      <div className="chat-composer">
         {status && (
           <Typography.Text type="secondary" className="chat-status-line">
             {status}
@@ -167,7 +129,7 @@ export default function ChatPanel() {
             {image.error}
           </Typography.Text>
         )}
-        <Flex gap={8} align="flex-end" className="chat-input-row">
+        <div className="chat-input-row">
           <input
             ref={fileInputRef}
             type="file"
@@ -179,15 +141,24 @@ export default function ChatPanel() {
               e.target.value = "";
             }}
           />
-          <Button icon={<PaperClipOutlined />} onClick={() => fileInputRef.current?.click()} />
-          <Input.TextArea
-            autoSize={{ minRows: 2, maxRows: 6 }}
+          <Button
+            type="text"
+            shape="circle"
+            className="chat-attach-btn"
+            aria-label="Attach image"
+            icon={<PaperClipOutlined />}
+            onClick={() => fileInputRef.current?.click()}
+          />
+          <textarea
+            ref={textareaRef}
+            className="chat-input-textarea"
+            rows={1}
             placeholder="Ask the tutor anything…"
             value={input}
-            onChange={(e) => setInput(e.target.value)}
+            onChange={(e) => handleInputChange(e.target.value)}
             onPaste={handlePaste}
-            onPressEnter={(e) => {
-              if (!e.shiftKey) {
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && !e.shiftKey) {
                 e.preventDefault();
                 handleSend();
               }
@@ -195,14 +166,16 @@ export default function ChatPanel() {
           />
           <Button
             type="primary"
+            shape="circle"
+            className="chat-send-btn"
+            aria-label="Send"
+            icon={<ArrowUpOutlined />}
             onClick={handleSend}
             loading={sending || image.uploading}
             disabled={!input.trim()}
-          >
-            Send
-          </Button>
-        </Flex>
-      </Flex>
+          />
+        </div>
+      </div>
     </Flex>
   );
 }

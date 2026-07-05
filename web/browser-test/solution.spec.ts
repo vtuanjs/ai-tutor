@@ -11,7 +11,7 @@ test("submits a question and renders overview, steps, and final answer", async (
   });
   await page.goto("/");
 
-  await page.getByRole("tab", { name: "Solution" }).click();
+  await page.getByRole("menuitem", { name: "Solution" }).click();
   await page.getByLabel("Question", { exact: true }).fill("Solve 2x + 5 = 15/x");
   await page.getByRole("button", { name: "Get worked solution" }).click();
 
@@ -32,7 +32,7 @@ test("renders a final answer even when the model omits math delimiters", async (
   });
   await page.goto("/");
 
-  await page.getByRole("tab", { name: "Solution" }).click();
+  await page.getByRole("menuitem", { name: "Solution" }).click();
   await page.getByLabel("Question", { exact: true }).fill("Solve x^2 - 5x + 6 = 0");
   await page.getByRole("button", { name: "Get worked solution" }).click();
 

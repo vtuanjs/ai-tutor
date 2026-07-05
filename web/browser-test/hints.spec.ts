@@ -5,7 +5,7 @@ test("submits a question and renders hint cards", async ({ page }) => {
   await installApiMocks(page, { hints: { hints: ["Try factoring.", "What are the roots?"] } });
   await page.goto("/");
 
-  await page.getByRole("tab", { name: "Hints" }).click();
+  await page.getByRole("menuitem", { name: "Hints" }).click();
   await page.getByLabel("Question", { exact: true }).fill("Solve x^2 - 5x + 6 = 0");
   await page.getByRole("button", { name: "Get hints" }).click();
 
@@ -17,7 +17,7 @@ test("requires a question before submitting", async ({ page }) => {
   await installApiMocks(page);
   await page.goto("/");
 
-  await page.getByRole("tab", { name: "Hints" }).click();
+  await page.getByRole("menuitem", { name: "Hints" }).click();
   await page.getByRole("button", { name: "Get hints" }).click();
 
   await expect(page.getByText("Enter a question")).toBeVisible();
@@ -35,7 +35,7 @@ test("shows an error alert when the request fails", async ({ page }) => {
   );
   await page.goto("/");
 
-  await page.getByRole("tab", { name: "Hints" }).click();
+  await page.getByRole("menuitem", { name: "Hints" }).click();
   await page.getByLabel("Question", { exact: true }).fill("Solve x^2 - 5x + 6 = 0");
   await page.getByRole("button", { name: "Get hints" }).click();
 
