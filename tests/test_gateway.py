@@ -50,6 +50,7 @@ class FakeClient:
     async def ainvoke(self, messages, **kwargs):
         self.calls += 1
         self.last_messages = messages
+        self.last_kwargs = kwargs
         if self.calls <= self.failures:
             raise self.exc
         if self.returns_none:
@@ -96,6 +97,22 @@ async def test_primary_model_succeeds():
     gateway = make_gateway(clients)
     result = await gateway.chat("hi", model_chain=["openai:gpt-4o-mini"])
     assert result.content == "hello"
+
+
+async def test_chat_tags_call_with_gateway_provider_without_overwriting_caller_config():
+    client = FakeClient(reply="hello")
+    clients = {"openrouter:openai/gpt-4o-mini": client}
+    gateway = make_gateway(clients, OPENROUTER_API_KEY="sk-or-test")
+    await gateway.chat(
+        "hi",
+        model_chain=["openrouter:openai/gpt-4o-mini"],
+        config={"metadata": {"caller_key": "caller_value"}, "tags": ["from-caller"]},
+    )
+    assert client.last_kwargs["config"]["metadata"] == {
+        "caller_key": "caller_value",
+        "gateway_provider": "openrouter",
+    }
+    assert client.last_kwargs["config"]["tags"] == ["from-caller"]
 
 
 async def test_falls_back_to_next_provider_on_failure():

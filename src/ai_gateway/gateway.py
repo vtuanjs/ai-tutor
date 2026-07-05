@@ -50,6 +50,23 @@ from storages.providers import get_chat_cache_store
 logger = logging.getLogger(__name__)
 
 
+def _with_gateway_provider_metadata(invoke_kwargs: dict[str, Any], provider: str) -> dict[str, Any]:
+    """Tag the call with the gateway's own provider id, additively.
+
+    Providers riding the OpenAI wire format (OpenRouter, Alibaba, AnyAPI,
+    Groq, GitHub — see `client_factory.py`) invoke a real `ChatOpenAI`
+    client, whose LangChain-standard `ls_provider` tracing field is always
+    "openai" regardless of `base_url`. Rather than overwrite that field —
+    other tooling may rely on it reflecting the actual LangChain integration
+    class — this adds `gateway_provider` as a sibling metadata key so traces
+    (e.g. in Langfuse) can distinguish "openai" the integration from the
+    account it actually billed.
+    """
+    config = dict(invoke_kwargs.get("config") or {})
+    config["metadata"] = {**config.get("metadata", {}), "gateway_provider": provider}
+    return {**invoke_kwargs, "config": config}
+
+
 class AIGateway:
     def __init__(
         self,
@@ -245,7 +262,8 @@ class AIGateway:
             ttft_ms: float | None = None
             emitted = False
             try:
-                async for chunk in client.astream(cached_messages, **invoke_kwargs):
+                call_kwargs = _with_gateway_provider_metadata(invoke_kwargs, provider)
+                async for chunk in client.astream(cached_messages, **call_kwargs):
                     text = chunk.text
                     if text:
                         if not emitted:
@@ -360,11 +378,12 @@ class AIGateway:
             client = client.with_structured_output(schema, **({"method": method} if method else {}))
 
         cached_messages = apply_prompt_caching(messages, provider_enum)
+        call_kwargs = _with_gateway_provider_metadata(invoke_kwargs, provider)
 
         last_exc: Exception | None = None
         for attempt in range(self._settings.llm_max_retries + 1):
             try:
-                result = await client.ainvoke(cached_messages, **invoke_kwargs)
+                result = await client.ainvoke(cached_messages, **call_kwargs)
                 if schema is not None and not isinstance(result, schema):
                     # Some providers' structured-output modes (e.g. Ollama's
                     # forced "function_calling") can return None or a
