@@ -135,6 +135,7 @@ class AIGateway:
                 messages, model_chain=candidates, temperature=temperature, schema=schema
             )
             if cached is not None:
+                self._tracer.on_cache_hit(candidates)
                 return cached
 
         self._tracer.on_call_start(candidates, prompt_chars=chars)

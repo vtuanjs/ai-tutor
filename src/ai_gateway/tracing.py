@@ -19,10 +19,20 @@ already attached to the root logger. `event.error` is redacted with
 `pkg.utils.redact_pii` (the same pattern set `ai_gateway.guardrails.PIIRedactor`
 uses) before it's logged, in case a provider ever echoes part of the input
 back in an error message — CallEvent otherwise carries no raw prompt/reply
-text. A Langfuse exporter (the project's richer tracing backend — see
-TutorFlow's @observe spans and the LangGraph callback handler in
-ai_tutor.api.app) is the natural next backend, for structured querying beyond
-grep/log-shipping.
+text.
+
+A cache hit (`ai_gateway.gateway.AIGateway.chat`'s early-return branch, see
+`ai_gateway.cache`) short-circuits *before* the fallback loop, so it never
+emits a `CallEvent` and is invisible to both `LoggingTracer` and the
+LangChain-level auto-instrumentation (TutorFlow's `@observe` spans / the
+LangGraph `CallbackHandler` in ai_tutor.api.app only see an actual
+`client.ainvoke`, which a cache hit never makes). `GatewayTracer.on_cache_hit`
+is the dedicated hook for that case, logged by `LoggingTracer` like any other
+event — grep `logs/app.log` for `"event": "cache_hit"`. Not reported to
+Langfuse: a cache hit isn't a model attempt Langfuse's own instrumentation
+would otherwise show, and duplicating that signal into a second tracing
+backend wasn't worth the added surface for what the structured logs already
+cover.
 """
 
 import json
@@ -57,6 +67,8 @@ class GatewayTracer(Protocol):
 
     def on_call_end(self, *, succeeded: bool, attempts: int) -> None: ...
 
+    def on_cache_hit(self, model_chain: list[str]) -> None: ...
+
 
 class NullTracer:
     """No-op tracer: drops every event. Still the default `AIGateway()`
@@ -70,6 +82,9 @@ class NullTracer:
         return None
 
     def on_call_end(self, *, succeeded: bool, attempts: int) -> None:
+        return None
+
+    def on_cache_hit(self, model_chain: list[str]) -> None:
         return None
 
 
@@ -111,3 +126,6 @@ class LoggingTracer:
         _tracing_logger.log(
             level, json.dumps({"event": "call_end", "succeeded": succeeded, "attempts": attempts})
         )
+
+    def on_cache_hit(self, model_chain: list[str]) -> None:
+        _tracing_logger.info(json.dumps({"event": "cache_hit", "model_chain": model_chain}))

@@ -50,6 +50,9 @@ class RecordingTracer:
     def on_call_end(self, *, succeeded, attempts):
         self.events.append(("end", succeeded, attempts))
 
+    def on_cache_hit(self, model_chain):
+        self.events.append(("cache_hit", list(model_chain)))
+
 
 async def test_cache_hit_skips_model_call():
     client = FakeClient(reply="fresh")
@@ -59,6 +62,19 @@ async def test_cache_hit_skips_model_call():
     result = await gateway.chat("hi", model_chain=["openai:gpt-4o-mini"])
     assert result.content == "cached"
     assert client.calls == 0
+
+
+async def test_cache_hit_reports_on_cache_hit_only():
+    tracer = RecordingTracer()
+    gateway = make_gateway({"openai:gpt-4o-mini": FakeClient(reply="fresh")})
+    gateway._cache = RecordingCache(hit=AIMessage(content="cached"))
+    gateway._tracer = tracer
+
+    await gateway.chat("hi", model_chain=["openai:gpt-4o-mini"])
+
+    # No start/attempt/end events — a cache hit never reaches the fallback
+    # loop, so on_cache_hit is the only signal a hit occurred.
+    assert tracer.events == [("cache_hit", ["openai:gpt-4o-mini"])]
 
 
 async def test_cache_populated_on_success():
@@ -231,6 +247,24 @@ async def test_logging_tracer_emits_structured_events(caplog):
     attempt = events[1]
     assert attempt["model_id"] == "openai:gpt-4o-mini"
     assert attempt["outcome"] == "success"
+
+
+async def test_logging_tracer_emits_cache_hit_event(caplog):
+    tracer = LoggingTracer()
+    gateway = make_gateway({"openai:gpt-4o-mini": FakeClient(reply="fresh")})
+    gateway._cache = RecordingCache(hit=AIMessage(content="cached"))
+    gateway._tracer = tracer
+
+    with caplog.at_level(logging.INFO, logger="ai_gateway.tracing"):
+        await gateway.chat("hi", model_chain=["openai:gpt-4o-mini"])
+
+    events = [
+        json.loads(record.message)
+        for record in caplog.records
+        if record.name == "ai_gateway.tracing"
+    ]
+    assert [e["event"] for e in events] == ["cache_hit"]
+    assert events[0]["model_chain"] == ["openai:gpt-4o-mini"]
 
 
 async def test_logging_tracer_redacts_pii_from_error(caplog):
