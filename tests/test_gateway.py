@@ -332,6 +332,10 @@ def test_structured_output_method_overrides_ollama_to_function_calling():
     assert structured_output_method(Provider.OLLAMA) == "function_calling"
 
 
+def test_structured_output_method_overrides_groq_to_function_calling():
+    assert structured_output_method(Provider.GROQ) == "function_calling"
+
+
 def test_structured_output_method_no_override_elsewhere():
     assert structured_output_method(Provider.OPENAI) is None
     assert structured_output_method(Provider.ANTHROPIC) is None
@@ -347,6 +351,14 @@ async def test_schema_call_uses_ollama_structured_output_override():
     clients = {"ollama:gpt-oss:20b-cloud": client}
     gateway = make_gateway(clients)
     await gateway.chat("hi", model_chain=["ollama:gpt-oss:20b-cloud"], schema=_SchemaOut)
+    assert client.structured_output_method == "function_calling"
+
+
+async def test_schema_call_uses_groq_structured_output_override():
+    client = FakeClient(reply="ok")
+    clients = {"groq:llama-3.1-8b-instant": client}
+    gateway = make_gateway(clients, groq_api_key="gsk-test")
+    await gateway.chat("hi", model_chain=["groq:llama-3.1-8b-instant"], schema=_SchemaOut)
     assert client.structured_output_method == "function_calling"
 
 

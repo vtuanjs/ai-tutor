@@ -129,7 +129,12 @@ def structured_output_method(provider_enum: Provider | None) -> str | None:
     `gpt-oss:*-cloud`) don't reliably honor that constraint — they return
     free-form prose that fails `JsonOutputParser`. `"function_calling"` routes
     through tool-calling instead, which these models follow far more reliably.
+    Groq rides `langchain-openai`, whose default `"json_schema"` method sends
+    `response_format={"type": "json_schema", ...}` — not every model in Groq's
+    catalog (e.g. `llama-3.1-8b-instant`) supports that response format, and the
+    request is rejected outright (400) rather than degrading gracefully.
+    `"function_calling"` is broadly supported across Groq's catalog instead.
     """
-    if provider_enum == Provider.OLLAMA:
+    if provider_enum in (Provider.OLLAMA, Provider.GROQ):
         return "function_calling"
     return None
