@@ -320,7 +320,7 @@ async def chat_stream(
     graph's checkpointer. The reply text itself is generated in one call
     then chunked for the client rather than streamed token-by-token, since
     the tool loop needs a complete response to decide whether to call a
-    tool — but progress through that call (thinking, delegating to a
+    tool — but progress through that call (orchestrating, delegating to a
     sub-agent, calling a tool, answering) is streamed live as "status"
     events via the flow's `emit_status` (`ai_tutor.status`), which LangGraph
     carries out through the custom stream channel.

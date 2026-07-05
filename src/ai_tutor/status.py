@@ -1,7 +1,7 @@
 """Best-effort progress events for the chat UI's live status line.
 
 Uses LangGraph's custom stream channel (`get_stream_writer`) so a running
-flow or tool can report what it's doing (thinking, delegating to a
+flow or tool can report what it's doing (orchestrating, delegating to a
 sub-agent, calling a tool, answering) without coupling to how — or whether
 — the caller consumes it. Lives at the package root, not under `agents/`,
 so both the flow layer and the tools layer can import it without crossing

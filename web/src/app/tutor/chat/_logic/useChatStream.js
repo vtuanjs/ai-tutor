@@ -5,6 +5,8 @@ import { streamChat } from "../../../../lib/api.js";
 // the live status line shown above the input while a reply is in flight.
 function statusText({ status, agent, tool }) {
   switch (status) {
+    case "orchestrating":
+      return "Orchestrating…";
     case "thinking":
       return "Thinking…";
     case "delegating":
@@ -25,7 +27,7 @@ export function useChatStream({ threadId, setActiveThreadId, messages, setMessag
   async function send(text, imagePath) {
     if (!text || sending) return;
     setSending(true);
-    setStatus(statusText({ status: "thinking" }));
+    setStatus(statusText({ status: "orchestrating" }));
     const assistantIndex = messages.length + 1;
     // Mirror what the server persists (message text + a markdown image
     // link) in the locally-appended bubble too, so an attached image

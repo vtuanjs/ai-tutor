@@ -57,14 +57,14 @@ async def test_chat_stream_emits_status_events_from_the_flow(client, auth_header
     arrives as `token` events."""
 
     async def fake_astream(state, config, context=None, stream_mode=None):
-        yield ("custom", {"status": "thinking"})
+        yield ("custom", {"status": "orchestrating"})
         yield ("custom", {"status": "delegating", "agent": "math_tools_agent"})
         yield ("custom", {"status": "calling_tool", "tool": "calculate"})
         yield ("custom", {"status": "answering"})
         yield ("updates", {"chat": {"messages": [AIMessage(content="x = 1 or x = 1.5")]}})
 
     text = await _stream_chat_body(client, auth_headers, monkeypatch, fake_astream)
-    assert 'event: status\r\ndata: {"status": "thinking"}' in text
+    assert 'event: status\r\ndata: {"status": "orchestrating"}' in text
     assert '"status": "delegating", "agent": "math_tools_agent"' in text
     assert '"status": "calling_tool", "tool": "calculate"' in text
     assert '"status": "answering"' in text
@@ -77,7 +77,7 @@ async def test_chat_stream_emits_status_events_from_the_flow(client, auth_header
 
 def test_emit_status_is_a_no_op_outside_a_graph_run():
     # No graph run / stream writer in context — must not raise.
-    emit_status("thinking")
+    emit_status("orchestrating")
     emit_status("calling_tool", tool="calculate")
 
 

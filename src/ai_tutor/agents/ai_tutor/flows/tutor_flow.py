@@ -91,13 +91,13 @@ class TutorFlow:
         persist the full trajectory on the thread.
         """
         history = list(self.state.messages)
-        # "thinking" covers this whole preamble (guardrails, memory, tool
+        # "orchestrating" covers this whole preamble (guardrails, memory, tool
         # resolution) and round 0's first model call: they're instant stubs
         # today with no real async work between them, so a more specific
         # status here would just be overwritten before a render (or a human)
         # ever sees it. The lifecycle the UI then shows is:
-        # thinking -> delegating/calling_tool -> answering.
-        emit_status("thinking")
+        # orchestrating -> delegating/calling_tool -> answering.
+        emit_status("orchestrating")
         blocked = await self._apply_input_guardrails(history)
         if blocked is not None:
             return [blocked]
