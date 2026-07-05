@@ -364,7 +364,20 @@ class AIGateway:
         last_exc: Exception | None = None
         for attempt in range(self._settings.llm_max_retries + 1):
             try:
-                return await client.ainvoke(cached_messages, **invoke_kwargs)
+                result = await client.ainvoke(cached_messages, **invoke_kwargs)
+                if schema is not None and not isinstance(result, schema):
+                    # Some providers' structured-output modes (e.g. Ollama's
+                    # forced "function_calling") can return None or a
+                    # malformed shape without raising when the model replies
+                    # without a tool call. Treat that as a failed attempt so
+                    # the retry/fallback loop below — and chat()'s model
+                    # fallback — kick in instead of a bad result silently
+                    # propagating as a "success".
+                    raise TypeError(
+                        f"Structured output call to {model_id} returned "
+                        f"{type(result).__name__}, expected {schema.__name__}"
+                    )
+                return result
             except Exception as exc:  # noqa: BLE001 — classified below
                 last_exc = exc
                 if not is_transient(exc) or attempt == self._settings.llm_max_retries:

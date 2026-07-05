@@ -140,70 +140,79 @@ class Settings(BaseSettings):
     # gets the strongest available default rather than silently landing on
     # the small local model. Format: "<provider>:<model>"; providers without
     # an API key are skipped at runtime.
+    #
+    # Provider order: OpenRouter -> Hyperbolic -> Groq -> AnyAPI -> Ollama
+    # Cloud -> Alibaba -> GitHub Models. Tuned to spread load away from the
+    # providers most prone to hitting rate limits (GitHub Models' free tier,
+    # Alibaba's structured-output quirks) and to avoid CI's eval job (which
+    # runs with only OLLAMA_API_KEY set) tripping shared per-provider limits
+    # from other jobs/environments hitting the same account concurrently.
     default_model_chain: list[str] = Field(
         default_factory=lambda: [
             Provider.OPENROUTER.model_id(Model.GPT_4O_MINI),
-            Provider.GITHUB.model_id(Model.GPT_4O),
-            Provider.GROQ.model_id(Model.GROQ_LLAMA_3_3_70B),
             Provider.HYPERBOLIC.model_id(Model.HYPERBOLIC_LLAMA_3_3_70B),
+            Provider.GROQ.model_id(Model.GROQ_LLAMA_3_3_70B),
             Provider.ANYAPI.model_id(Model.ANYAPI_CLAUDE_HAIKU_4_5),
             Provider.ANYAPI.model_id(Model.ANYAPI_GEMINI_2_5_FLASH),
-            Provider.ALIBABA.model_id(Model.QWEN_PLUS),
             Provider.ANYAPI.model_id(Model.ANYAPI_GEMMA_4_26B_FREE),
             Provider.OLLAMA.model_id(Model.OLLAMA_GPT_OSS_120B_CLOUD),
+            Provider.ALIBABA.model_id(Model.QWEN_PLUS),
+            Provider.GITHUB.model_id(Model.GPT_4O),
         ]
     )
 
     # Each model tier owns its own fallback chain, from cheapest (LIGHT) to
     # strongest (HEAVY). OpenRouter-first: every known task (see
     # TutorSettings.task_weights) tries the OpenAI-via-OpenRouter model
-    # first. Groq is second rather than last — in practice it's been the
-    # most consistently available paid provider here (AnyAPI trips its
-    # circuit breaker under its own rate/budget limits, Alibaba's qwen-max
-    # errors on structured-output calls), so a single flaky OpenRouter
-    # request no longer means falling through three more providers before
-    # landing somewhere that actually answers. AnyAPI (no native
-    # ANTHROPIC_API_KEY/GOOGLE_API_KEY configured) and Alibaba follow; the
-    # free AnyAPI vision model is the last-resort fallback for image-bearing
-    # calls (the Ollama Cloud gpt-oss models below are text-only), with
-    # Ollama Cloud as the final fallback for everything else — no local
-    # Ollama in the chain anymore, it's too weak a model to be worth the
-    # extra hop. Configurable via env, e.g.
-    # TIER_MODEL_CHAINS='{"heavy": ["openrouter:openai/gpt-4o"]}'.
+    # first. Hyperbolic and Groq follow — both cheap, high-throughput
+    # open-weight hosts with generous rate limits, so a single flaky
+    # OpenRouter request falls through to a provider unlikely to also be
+    # rate-limited. AnyAPI (no native ANTHROPIC_API_KEY/GOOGLE_API_KEY
+    # configured) comes next; the free AnyAPI vision model is the
+    # last-resort fallback for image-bearing calls (the Ollama Cloud
+    # gpt-oss models below are text-only). Ollama Cloud is pushed ahead of
+    # Alibaba/GitHub Models deliberately: it's the one provider CI's eval
+    # job (.github/workflows/ci.yml) always has a key for, so keeping it
+    # mid-chain rather than last avoids every other job/environment piling
+    # onto Alibaba/GitHub Models' tighter per-account limits before falling
+    # back to it anyway. Alibaba (structured-output quirks on qwen-max) and
+    # GitHub Models (free-tier, rate-limited) are last — most prone to
+    # conflicting with CI/other concurrent callers. Configurable via env,
+    # e.g. TIER_MODEL_CHAINS='{"heavy": ["openrouter:openai/gpt-4o"]}'.
     tier_model_chains: dict[ModelTier, list[str]] = Field(
         default_factory=lambda: {
             ModelTier.LIGHT: [
                 Provider.OPENROUTER.model_id(Model.GPT_4O_MINI),
-                Provider.GITHUB.model_id(Model.GPT_4O_MINI),
-                Provider.GROQ.model_id(Model.GROQ_LLAMA_3_1_8B),
                 Provider.HYPERBOLIC.model_id(Model.HYPERBOLIC_LLAMA_3_1_8B),
+                Provider.GROQ.model_id(Model.GROQ_LLAMA_3_1_8B),
                 Provider.ANYAPI.model_id(Model.ANYAPI_CLAUDE_HAIKU_4_5),
                 Provider.ANYAPI.model_id(Model.ANYAPI_GEMINI_2_5_FLASH),
-                Provider.ALIBABA.model_id(Model.QWEN_TURBO),
                 Provider.ANYAPI.model_id(Model.ANYAPI_GEMMA_4_26B_FREE),
                 Provider.OLLAMA.model_id(Model.OLLAMA_GPT_OSS_20B_CLOUD),
+                Provider.ALIBABA.model_id(Model.QWEN_TURBO),
+                Provider.GITHUB.model_id(Model.GPT_4O_MINI),
             ],
             ModelTier.STANDARD: [
                 Provider.OPENROUTER.model_id(Model.GPT_4O_MINI),
-                Provider.GITHUB.model_id(Model.GPT_4O_MINI),
-                Provider.GROQ.model_id(Model.GROQ_LLAMA_3_3_70B),
                 Provider.HYPERBOLIC.model_id(Model.HYPERBOLIC_LLAMA_3_3_70B),
+                Provider.GROQ.model_id(Model.GROQ_LLAMA_3_3_70B),
                 Provider.ANYAPI.model_id(Model.ANYAPI_CLAUDE_HAIKU_4_5),
                 Provider.ANYAPI.model_id(Model.ANYAPI_GEMINI_2_5_FLASH),
-                Provider.ALIBABA.model_id(Model.QWEN_PLUS),
                 Provider.ANYAPI.model_id(Model.ANYAPI_GEMMA_4_26B_FREE),
                 Provider.OLLAMA.model_id(Model.OLLAMA_GPT_OSS_20B_CLOUD),
+                Provider.ALIBABA.model_id(Model.QWEN_PLUS),
+                Provider.GITHUB.model_id(Model.GPT_4O_MINI),
             ],
             ModelTier.HEAVY: [
                 Provider.OPENROUTER.model_id(Model.GPT_4O),
-                Provider.GITHUB.model_id(Model.GPT_4O),
-                Provider.GROQ.model_id(Model.GROQ_GPT_OSS_120B),
                 Provider.HYPERBOLIC.model_id(Model.HYPERBOLIC_DEEPSEEK_V3),
+                Provider.GROQ.model_id(Model.GROQ_GPT_OSS_120B),
                 Provider.ANYAPI.model_id(Model.ANYAPI_CLAUDE_SONNET_5),
                 Provider.ANYAPI.model_id(Model.ANYAPI_GEMINI_2_5_PRO),
-                Provider.ALIBABA.model_id(Model.QWEN_MAX),
                 Provider.ANYAPI.model_id(Model.ANYAPI_GEMMA_4_26B_FREE),
                 Provider.OLLAMA.model_id(Model.OLLAMA_GPT_OSS_120B_CLOUD),
+                Provider.ALIBABA.model_id(Model.QWEN_MAX),
+                Provider.GITHUB.model_id(Model.GPT_4O),
             ],
         }
     )

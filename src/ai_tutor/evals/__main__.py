@@ -7,7 +7,9 @@ production usage as it accumulates, and add a case for every incident.
 """
 
 import asyncio
+import os
 
+from ai_tutor.agents.ai_tutor.context import TutorContext
 from ai_tutor.evals.runner import EvalCase, check_thresholds, run_golden_set, summarize
 from ai_tutor.task_type import TaskType
 
@@ -147,8 +149,37 @@ GOLDEN_SET = [
 ]
 
 
+def _single_model_context(model_id: str) -> TutorContext:
+    """Pin every task (chat/hint/solution/memory) to one `"provider:model"`
+    id, no fallback chain — used to isolate a single model's behavior across
+    the whole golden set (env `EVAL_MODEL`), rather than whatever chain
+    Settings would otherwise resolve per task. A model that can't clear the
+    tool/vision gate a case needs (e.g. `expected_tool_called`) will fail
+    that case outright instead of silently falling back to a model that
+    can — the point, when the question being asked is "is this specific
+    model good or bad," not "does the fallback chain work.\""""
+    chain = [model_id]
+    return TutorContext(
+        chat_model_chain=chain,
+        hint_model_chain=chain,
+        solution_model_chain=chain,
+        memory_model_chain=chain,
+    )
+
+
 def main() -> None:
-    results = asyncio.run(run_golden_set(GOLDEN_SET))
+    model = os.environ.get("EVAL_MODEL")
+    context = _single_model_context(model) if model else None
+    judge_model = os.environ.get("EVAL_JUDGE_MODEL")
+    judge_model_chain = [judge_model] if judge_model else None
+    if model:
+        print(f"Isolating model: {model}")
+    if judge_model:
+        print(f"Judge model: {judge_model}")
+
+    results = asyncio.run(
+        run_golden_set(GOLDEN_SET, context=context, judge_model_chain=judge_model_chain)
+    )
     failed = [r for r in results if not r.passed]
     for result in results:
         status = "PASS" if result.passed else "FAIL"

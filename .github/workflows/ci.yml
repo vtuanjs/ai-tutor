@@ -37,6 +37,45 @@ jobs:
       LANGFUSE_PUBLIC_KEY: ${{ secrets.LANGFUSE_PUBLIC_KEY }}
       LANGFUSE_BASE_URL: ${{ secrets.LANGFUSE_BASE_URL }}
       OTEL_SERVICE_NAME: ai-tutor
+      GROQ_API_URL: ${{ secrets.GROQ_API_URL }}
+      GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+      GITHUB_MODEL_KEY: ${{ secrets.GITHUB_MODEL_KEY }}
+      HYPERBOLIC_API_KEY: ${{ secrets.HYPERBOLIC_API_KEY }}
+      ANYAPI_API_URL: ${{ secrets.ANYAPI_API_URL }}
+      ANYAPI_API_KEY: ${{ secrets.ANYAPI_API_KEY }}
+      ALIBABA_API_KEY: ${{ secrets.ALIBABA_API_KEY }}
+      ALIBABA_OPENAI_API_URL: ${{ secrets.ALIBABA_OPENAI_API_URL }}
+      OPENROUTER_API_URL: ${{ secrets.OPENROUTER_API_URL }}
+      OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+      # CI-only provider priority override: ollama -> anyapi -> groq ->
+      # hyperbolic -> alibaba -> github, rather than the OpenRouter-first
+      # order in src/ai_gateway/settings.py's defaults (model routing is
+      # config, never code — see .claude/rules/architecture.md). Same
+      # per-provider models the defaults already use, just reordered, so this
+      # doesn't need to change if a model is swapped there.
+      DEFAULT_MODEL_CHAIN: >-
+        ["ollama:gpt-oss:120b-cloud", "anyapi:anthropic/claude-haiku-4.5",
+        "anyapi:google/gemini-2.5-flash", "anyapi:google/gemma-4-26b-a4b-it:free",
+        "groq:llama-3.3-70b-versatile", "hyperbolic:meta-llama/Llama-3.3-70B-Instruct",
+        "alibaba:qwen-plus", "github:openai/gpt-4o"]
+      TIER_MODEL_CHAINS: >-
+        {"light": ["ollama:gpt-oss:20b-cloud", "anyapi:anthropic/claude-haiku-4.5",
+        "anyapi:google/gemini-2.5-flash", "anyapi:google/gemma-4-26b-a4b-it:free",
+        "groq:llama-3.1-8b-instant", "hyperbolic:meta-llama/Llama-3.1-8B-Instruct",
+        "alibaba:qwen-turbo", "github:openai/gpt-4o-mini"],
+        "standard": ["ollama:gpt-oss:20b-cloud", "anyapi:anthropic/claude-haiku-4.5",
+        "anyapi:google/gemini-2.5-flash", "anyapi:google/gemma-4-26b-a4b-it:free",
+        "groq:llama-3.3-70b-versatile", "hyperbolic:meta-llama/Llama-3.3-70B-Instruct",
+        "alibaba:qwen-plus", "github:openai/gpt-4o-mini"],
+        "heavy": ["ollama:gpt-oss:120b-cloud", "anyapi:anthropic/claude-sonnet-5",
+        "anyapi:google/gemini-2.5-pro", "anyapi:google/gemma-4-26b-a4b-it:free",
+        "groq:openai/gpt-oss-120b", "hyperbolic:deepseek-ai/DeepSeek-V3",
+        "alibaba:qwen-max", "github:openai/gpt-4o"]}
+      GROUP_TOOL_MODEL_CHAIN: >-
+        ["ollama:gpt-oss:20b-cloud", "anyapi:google/gemini-2.5-flash",
+        "anyapi:google/gemma-4-26b-a4b-it:free", "groq:llama-3.1-8b-instant",
+        "hyperbolic:meta-llama/Llama-3.1-8B-Instruct", "alibaba:qwen-turbo",
+        "github:openai/gpt-4o-mini"]
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v3

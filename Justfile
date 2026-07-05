@@ -91,8 +91,11 @@ test:
     uv run pytest
 
 # Run the golden-set evals against the live stack (real models; empty .env = local Ollama)
-eval:
-    uv run python -m ai_tutor.evals
+# Pass model="provider:model" to pin every task to one model with no fallback chain
+# (isolating whether that specific model is good/bad, not the fallback chain).
+# Pass judge_model="provider:model" to also override the judge's model.
+eval model="" judge_model="":
+    EVAL_MODEL="{{model}}" EVAL_JUDGE_MODEL="{{judge_model}}" uv run python -m ai_tutor.evals
 
 # Live smoke check: one real gateway call (hits OpenRouter with your .env key —
 # costs a fraction of a cent). NOT part of `just test`, which is fully mocked.

@@ -32,21 +32,30 @@ class FakeClient:
         exc: Exception | None = None,
         usage_metadata: dict | None = None,
         stream_chunks: list[str] | None = None,
+        schema_reply: BaseModel | None = None,
+        returns_none: bool = False,
     ):
         self.reply = reply
         self.failures = failures
         self.exc = exc or RateLimitError("429")
         self.usage_metadata = usage_metadata
         self.stream_chunks = stream_chunks
+        self.schema_reply = schema_reply
+        self.returns_none = returns_none
         self.calls = 0
         self.last_messages = None
         self.structured_output_method: str | None = None
+        self._bound_schema: type[BaseModel] | None = None
 
     async def ainvoke(self, messages, **kwargs):
         self.calls += 1
         self.last_messages = messages
         if self.calls <= self.failures:
             raise self.exc
+        if self.returns_none:
+            return None
+        if self._bound_schema is not None:
+            return self.schema_reply or self._bound_schema.model_construct()
         return AIMessage(content=self.reply, usage_metadata=self.usage_metadata)
 
     async def astream(self, messages, **kwargs):
@@ -59,6 +68,7 @@ class FakeClient:
 
     def with_structured_output(self, schema, **kwargs):
         self.structured_output_method = kwargs.get("method")
+        self._bound_schema = schema
         return self
 
     def bind_tools(self, tools):
@@ -330,6 +340,35 @@ async def test_schema_call_leaves_other_providers_on_default_method():
     await gateway.chat("hi", model_chain=["openai:gpt-4o-mini"], schema=_SchemaOut)
     assert client.structured_output_method is None
     assert thinking_kwargs(None, 512) == {}
+
+
+async def test_schema_call_falls_back_when_result_is_not_the_schema():
+    # Some providers' structured-output modes (e.g. Ollama's forced
+    # "function_calling") can return None instead of raising when the model
+    # replies without a tool call — that must be treated as a failed
+    # attempt, not a silently-accepted bad result.
+    bad_client = FakeClient(returns_none=True)
+    good_client = FakeClient(schema_reply=_SchemaOut(answer="42"))
+    clients = {
+        "ollama:gpt-oss:20b-cloud": bad_client,
+        "openai:gpt-4o-mini": good_client,
+    }
+    gateway = make_gateway(clients)
+    result = await gateway.chat(
+        "hi",
+        model_chain=["ollama:gpt-oss:20b-cloud", "openai:gpt-4o-mini"],
+        schema=_SchemaOut,
+    )
+    assert result == _SchemaOut(answer="42")
+    assert bad_client.calls >= 1
+    assert good_client.calls == 1
+
+
+async def test_schema_call_raises_when_every_model_returns_a_bad_result():
+    clients = {"ollama:gpt-oss:20b-cloud": FakeClient(returns_none=True)}
+    gateway = make_gateway(clients)
+    with pytest.raises(AllProvidersFailedError):
+        await gateway.chat("hi", model_chain=["ollama:gpt-oss:20b-cloud"], schema=_SchemaOut)
 
 
 async def test_chat_forwards_thinking_to_client():

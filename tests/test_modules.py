@@ -48,6 +48,21 @@ def test_hint_output_unwraps_ollama_single_key_hint_objects():
     assert output.hints == ["Try factoring.", "Plain string hint still works."]
 
 
+def test_hint_output_unwraps_ollama_multi_key_hint_objects():
+    output = HintOutput.model_validate(
+        {
+            "hints": [
+                {"display_math": True, "text": "What does $x^2-9$ resemble?"},
+                "Plain string hint still works.",
+            ]
+        }
+    )
+    assert output.hints == [
+        "What does $x^2-9$ resemble?",
+        "Plain string hint still works.",
+    ]
+
+
 def test_solution_render_input_is_plain_text_without_an_image():
     module = SolutionModule(default_solution_config())
     content = module.render_input(SolutionInput(question="2+2"))

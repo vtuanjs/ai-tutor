@@ -21,6 +21,9 @@ class HintInput(BaseModel):
     image_url: str | None = None
 
 
+_HINT_TEXT_KEYS = ("text", "hint", "content", "value")
+
+
 class HintOutput(BaseModel):
     hints: list[str] = Field(min_length=1, max_length=3)
 
@@ -29,16 +32,26 @@ class HintOutput(BaseModel):
     def _unwrap_hint_objects(cls, value: object) -> object:
         # Ollama's function-calling structured-output method (forced for
         # Ollama models — see client_factory.structured_output_method) has
-        # been observed wrapping each list[str] item in a single-key object,
-        # e.g. {"hint": "..."}, instead of emitting a bare string. Unwrap that
-        # shape here rather than failing validation on an otherwise-correct
-        # response.
+        # been observed wrapping each list[str] item in an object instead of
+        # emitting a bare string: either a single-key wrapper, e.g.
+        # {"hint": "..."}, or a richer multi-key shape carrying a known
+        # text-bearing key alongside others, e.g.
+        # {"display_math": True, "text": "..."}. Unwrap either shape here
+        # rather than failing validation on an otherwise-correct response.
         if not isinstance(value, list):
             return value
-        return [
-            next(iter(item.values())) if isinstance(item, dict) and len(item) == 1 else item
-            for item in value
-        ]
+        return [cls._unwrap_hint_item(item) for item in value]
+
+    @staticmethod
+    def _unwrap_hint_item(item: object) -> object:
+        if not isinstance(item, dict):
+            return item
+        if len(item) == 1:
+            return next(iter(item.values()))
+        for key in _HINT_TEXT_KEYS:
+            if key in item and isinstance(item[key], str):
+                return item[key]
+        return item
 
 
 class HintModule(BaseModule[HintInput, HintOutput]):
