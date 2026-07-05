@@ -11,7 +11,7 @@ paths:
 - Everything crossing a boundary is a typed Pydantic model (module I/O, API bodies, graph state, settings). No dicts-as-contracts.
 - Module docstrings explain *why the layer exists*; keep that idiom for new files. Inline comments only for non-obvious constraints (e.g. why a cap exists), never narration.
 - Prompts are config: default prompt text lives as a module-level `DEFAULT_*_PROMPT` constant next to its module, surfaced through `TutorContext` with `langgraph_type: "prompt"` metadata.
-- Enums over raw strings for anything with a fixed vocabulary (`TaskType`, `ModelTier`, `Provider`, `Model`, `RoutingCommand`).
+- Enums over raw strings for anything with a fixed vocabulary (`TaskType`, `ModelTier`, `Provider`, `Model`, `RoutingCommand`, `evals.runner.Criterion`). If a raw string/number is repeated across call sites or named in a dict key (e.g. `CODE_CRITERIA`/`JUDGE_RUBRICS`/`CRITERION_THRESHOLDS`), it's a fixed vocabulary — give it an enum (`StrEnum` when the plain-string value still needs to flow in from elsewhere, e.g. `EvalCase.criteria`) rather than hardcoding the literal at each use. A repeated non-enumerable literal (a threshold, a limit, a magic number) still gets a named module-level constant instead of being inlined more than once.
 
 ## Testing
 

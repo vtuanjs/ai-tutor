@@ -17,8 +17,9 @@ from auth.security import decode_access_token
 # Path prefixes that require a valid bearer token. `/auth/register` and
 # `/auth/login` (bearer token doesn't exist yet) and `/health` (polled by the
 # health badge) stay public; everything else this app serves (static web UI)
-# is untouched since it never matches these prefixes.
-_PROTECTED_PREFIXES = ("/tutor", "/auth/me")
+# is untouched since it never matches these prefixes. `/files` covers the
+# generic uploaded-file endpoints (`src/api/router.py`).
+_PROTECTED_PREFIXES = ("/tutor", "/files", "/auth/me")
 
 _UNAUTHORIZED_BODY = {"detail": "Not authenticated"}
 _UNAUTHORIZED_HEADERS = {"WWW-Authenticate": "Bearer"}

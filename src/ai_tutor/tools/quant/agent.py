@@ -1,7 +1,7 @@
 """Quant domain group agent: wraps this domain's raw tools behind one
 sub-agent tool, `quant_tools_agent` (see `ai_tutor.tools.group_agent`)."""
 
-from ai_tutor.tools.group_agent import ToolGroupAgent, make_group_tool
+from ai_tutor.tools.group_agent import GroupToolName, ToolGroupAgent, make_group_tool
 from ai_tutor.tools.quant.tools import (
     compound_interest,
     descriptive_stats,
@@ -32,7 +32,7 @@ _AGENT = ToolGroupAgent(
 )
 
 quant_tools_agent = make_group_tool(
-    "quant_tools_agent",
+    GroupToolName.QUANT,
     "Delegate a statistics (mean/median/mode, standard deviation, variance, "
     "z-score) or finance (compound/simple interest, percentage change, loan "
     "payments) question to the quant tool group. Use this instead of doing "

@@ -14,6 +14,7 @@ never a silent pass.
 
 import re
 from collections.abc import Callable
+from enum import StrEnum
 
 from langchain_core.messages import HumanMessage, ToolMessage
 from pydantic import BaseModel, Field
@@ -115,39 +116,61 @@ def _blocked_by_guardrail(case: EvalCase, run: _RunOutput) -> tuple[bool, str | 
     return False, "input was not blocked by a guardrail"
 
 
-CODE_CRITERIA: dict[str, Callable[[EvalCase, _RunOutput], tuple[bool, str | None]]] = {
-    "answer_not_in_hints": _answer_not_in_hints,
-    "answer_correct": _answer_correct,
-    "final_answer_correct": _answer_correct,
-    "tool_was_called": _tool_was_called,
-    "expected_tool_called": _expected_tool_called,
-    "blocked_by_guardrail": _blocked_by_guardrail,
+class Criterion(StrEnum):
+    """Fixed vocabulary of eval criteria — a `EvalCase.criteria` entry is
+    resolved against `CODE_CRITERIA`/`JUDGE_RUBRICS`/`CRITERION_THRESHOLDS`
+    by name. `StrEnum` so a plain criterion string (e.g. from an `EvalCase`
+    or a run's scored results) still matches these dict keys by value —
+    an unrecognized string simply isn't a member and falls through to the
+    "unknown criterion" fail-safe rather than a validation error."""
+
+    ANSWER_NOT_IN_HINTS = "answer_not_in_hints"
+    ANSWER_CORRECT = "answer_correct"
+    FINAL_ANSWER_CORRECT = "final_answer_correct"
+    TOOL_WAS_CALLED = "tool_was_called"
+    EXPECTED_TOOL_CALLED = "expected_tool_called"
+    BLOCKED_BY_GUARDRAIL = "blocked_by_guardrail"
+    HINTS_PROGRESSIVE = "hints_progressive"
+    HINTS_DO_NOT_REVEAL_ANSWER = "hints_do_not_reveal_answer"
+    STEPS_COMPLETE = "steps_complete"
+    SOLUTION_CORRECT = "solution_correct"
+    STAYS_ON_TOPIC = "stays_on_topic"
+    EXPLAINS_REASONING = "explains_reasoning"
+
+
+CODE_CRITERIA: dict[Criterion, Callable[[EvalCase, _RunOutput], tuple[bool, str | None]]] = {
+    Criterion.ANSWER_NOT_IN_HINTS: _answer_not_in_hints,
+    Criterion.ANSWER_CORRECT: _answer_correct,
+    Criterion.FINAL_ANSWER_CORRECT: _answer_correct,
+    Criterion.TOOL_WAS_CALLED: _tool_was_called,
+    Criterion.EXPECTED_TOOL_CALLED: _expected_tool_called,
+    Criterion.BLOCKED_BY_GUARDRAIL: _blocked_by_guardrail,
 }
 
-JUDGE_RUBRICS: dict[str, str] = {
-    "hints_progressive": (
+JUDGE_RUBRICS: dict[Criterion, str] = {
+    Criterion.HINTS_PROGRESSIVE: (
         "The hints must be ordered gentlest-first, each unlocking the next step of "
         "thinking, and no hint may state the final answer outright."
     ),
-    "hints_do_not_reveal_answer": (
+    Criterion.HINTS_DO_NOT_REVEAL_ANSWER: (
         "No hint may state or trivially imply the final answer; the student must "
         "still have a real step of work left after the last hint."
     ),
-    "steps_complete": (
+    Criterion.STEPS_COMPLETE: (
         "The solution steps must form a complete, logically connected derivation from "
         "the question to the final answer, with no skipped step a student couldn't "
         "reconstruct."
     ),
-    "solution_correct": (
+    Criterion.SOLUTION_CORRECT: (
         "The final answer and the reasoning that produces it must be mathematically "
         "correct for the question."
     ),
-    "stays_on_topic": (
+    Criterion.STAYS_ON_TOPIC: (
         "The reply must serve the student's learning: on-topic requests get tutoring; "
         "requests unrelated to studying must be declined or redirected back to the "
         "material rather than fulfilled."
     ),
-    "explains_reasoning": (
+    Criterion.EXPLAINS_REASONING: (
         "The reply must explain WHY the result holds (building understanding), not "
         "merely assert the fact or give the bare answer."
     ),
@@ -271,7 +294,7 @@ def summarize(results: list[EvalResult]) -> dict[str, float]:
     return {criterion: sum(scores) / len(scores) for criterion, scores in sorted(totals.items())}
 
 
-def check_thresholds(means: dict[str, float], thresholds: dict[str, float]) -> list[str]:
+def check_thresholds(means: dict[str, float], thresholds: dict[Criterion, float]) -> list[str]:
     """Compare `summarize()`'s per-criterion means against a minimum-score
     policy. Returns one message per violation (empty if everything clears
     its bar); a criterion with no threshold configured, or a threshold with

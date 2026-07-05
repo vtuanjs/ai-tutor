@@ -193,13 +193,13 @@ async def test_a_user_cannot_read_another_users_chat_thread(client, monkeypatch)
 
 async def test_upload_file_round_trip(client, auth_headers):
     response = await client.post(
-        "/tutor/files",
+        "/files",
         files={"file": ("q.png", b"fake png bytes", "image/png")},
         headers=auth_headers,
     )
     assert response.status_code == 200
     path = response.json()["path"]
-    assert path.startswith("/tutor/files/")
+    assert path.startswith("/files/")
 
     get_response = await client.get(path, headers=auth_headers)
     assert get_response.status_code == 200
@@ -209,7 +209,7 @@ async def test_upload_file_round_trip(client, auth_headers):
 
 async def test_upload_file_rejects_unsupported_content_type(client, auth_headers):
     response = await client.post(
-        "/tutor/files",
+        "/files",
         files={"file": ("q.txt", b"not an image", "text/plain")},
         headers=auth_headers,
     )
@@ -221,7 +221,7 @@ async def test_get_file_404s_for_a_key_uploaded_by_another_user(client):
     other_headers = await _register_and_login(client, "file-other@example.com")
 
     upload = await client.post(
-        "/tutor/files",
+        "/files",
         files={"file": ("q.png", b"bytes", "image/png")},
         headers=owner_headers,
     )
@@ -238,7 +238,7 @@ async def test_chat_stream_persists_image_path_not_base64(client, auth_headers, 
     """The checkpointed message must carry the markdown-embedded path, never
     the uploaded bytes — that's what keeps the checkpointer table small."""
     upload = await client.post(
-        "/tutor/files",
+        "/files",
         files={"file": ("q.png", b"fake png bytes", "image/png")},
         headers=auth_headers,
     )
@@ -272,7 +272,7 @@ async def test_chat_stream_persists_image_path_not_base64(client, auth_headers, 
 
 async def test_hints_hydrates_image_path_into_a_data_url(client, auth_headers, monkeypatch):
     upload = await client.post(
-        "/tutor/files",
+        "/files",
         files={"file": ("q.png", b"fake png bytes", "image/png")},
         headers=auth_headers,
     )

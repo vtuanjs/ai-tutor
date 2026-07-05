@@ -11,10 +11,12 @@ from functools import lru_cache
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from ai_gateway.guardrails import GuardrailName
 from ai_gateway.model_tier import ModelTier
 from ai_gateway.settings import get_settings as get_gateway_settings
 from ai_gateway.weight_resolver import escalate_for_input_size
 from ai_tutor.task_type import TaskType
+from ai_tutor.tool_names import GroupToolName
 
 
 class TutorSettings(BaseSettings):
@@ -61,12 +63,12 @@ class TutorSettings(BaseSettings):
     task_tools: dict[TaskType, list[str]] = Field(
         default_factory=lambda: {
             TaskType.CHAT: [
-                "math_tools_agent",
-                "text_tools_agent",
-                "measurement_tools_agent",
-                "quant_tools_agent",
-                "datetime_tools_agent",
-                "physics_tools_agent",
+                GroupToolName.MATH,
+                GroupToolName.TEXT,
+                GroupToolName.MEASUREMENT,
+                GroupToolName.QUANT,
+                GroupToolName.DATETIME,
+                GroupToolName.PHYSICS,
             ],
         }
     )
@@ -77,7 +79,7 @@ class TutorSettings(BaseSettings):
     # TASK_GUARDRAILS='{"chat": ["pii_redactor"]}'.
     task_guardrails: dict[TaskType, list[str]] = Field(
         default_factory=lambda: {
-            TaskType.CHAT: ["pii_redactor", "prompt_injection_filter"],
+            TaskType.CHAT: [GuardrailName.PII_REDACTOR, GuardrailName.PROMPT_INJECTION_FILTER],
         }
     )
 
@@ -103,17 +105,6 @@ class TutorSettings(BaseSettings):
     # ai_tutor.agents.ai_tutor.memory.condense_history). Configurable via
     # env: KEEP_RECENT_TURNS.
     keep_recent_turns: int = 10
-
-    # Content types POST /tutor/files will accept for an uploaded image.
-    # Configurable via env, e.g.
-    # ALLOWED_IMAGE_CONTENT_TYPES='["image/png", "image/heic"]'.
-    allowed_image_content_types: frozenset[str] = frozenset(
-        {"image/png", "image/jpeg", "image/webp", "image/gif"}
-    )
-
-    # Max accepted size (bytes) for an image posted to POST /tutor/files.
-    # Configurable via env: MAX_UPLOAD_BYTES.
-    max_upload_bytes: int = 8 * 1024 * 1024
 
     # Plain psycopg DSN for the LangGraph checkpoint tables
     # (langgraph-checkpoint-postgres uses psycopg directly, not SQLAlchemy) —

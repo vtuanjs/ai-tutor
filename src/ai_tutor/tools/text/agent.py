@@ -1,7 +1,7 @@
 """Text domain group agent: wraps this domain's raw tools behind one
 sub-agent tool, `text_tools_agent` (see `ai_tutor.tools.group_agent`)."""
 
-from ai_tutor.tools.group_agent import ToolGroupAgent, make_group_tool
+from ai_tutor.tools.group_agent import GroupToolName, ToolGroupAgent, make_group_tool
 from ai_tutor.tools.text.tools import (
     change_case,
     count_occurrences,
@@ -36,7 +36,7 @@ _AGENT = ToolGroupAgent(
 )
 
 text_tools_agent = make_group_tool(
-    "text_tools_agent",
+    GroupToolName.TEXT,
     "Delegate a text manipulation question (reversing, case conversion, "
     "find-and-replace, word/character counts, palindrome checks, counting "
     "occurrences, base64 or URL encode/decode) to the text tool group. Use "

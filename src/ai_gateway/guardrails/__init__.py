@@ -22,12 +22,13 @@ task gets is config (`TutorSettings.task_guardrails`), mirroring
 
 from ai_gateway.guardrails.base import (
     Guardrail,
+    GuardrailName,
     GuardrailVerdict,
     PIIRedactor,
     PromptInjectionFilter,
 )
 
-GUARDRAIL_REGISTRY: dict[str, Guardrail] = {
+GUARDRAIL_REGISTRY: dict[GuardrailName, Guardrail] = {
     guardrail.name: guardrail for guardrail in (PIIRedactor(), PromptInjectionFilter())
 }
 
@@ -42,6 +43,7 @@ def resolve_guardrails(names: list[str] | None) -> list[Guardrail]:
 __all__ = [
     "GUARDRAIL_REGISTRY",
     "Guardrail",
+    "GuardrailName",
     "GuardrailVerdict",
     "PIIRedactor",
     "PromptInjectionFilter",

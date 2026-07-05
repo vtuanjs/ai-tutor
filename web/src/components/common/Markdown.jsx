@@ -26,11 +26,11 @@ export default function Markdown({ text }) {
       throwOnError: false,
     });
 
-    // <img src="/tutor/files/..."> can't carry our Bearer auth header, so
+    // <img src="/files/..."> can't carry our Bearer auth header, so
     // the raw path 401s — fetch it through the authenticated client and
     // swap in a blob URL instead. Revoke on the next render/unmount.
     const blobUrls = [];
-    for (const img of el.querySelectorAll('img[src^="/tutor/files/"]')) {
+    for (const img of el.querySelectorAll('img[src^="/files/"]')) {
       const path = img.getAttribute("src");
       fetchBlobUrl(path)
         .then((blobUrl) => {

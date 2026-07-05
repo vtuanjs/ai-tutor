@@ -11,7 +11,7 @@ from ai_tutor.tools.datetime.tools import (
     get_current_time,
     is_leap_year,
 )
-from ai_tutor.tools.group_agent import ToolGroupAgent, make_group_tool
+from ai_tutor.tools.group_agent import GroupToolName, ToolGroupAgent, make_group_tool
 
 _AGENT = ToolGroupAgent(
     name="datetime",
@@ -32,7 +32,7 @@ _AGENT = ToolGroupAgent(
 )
 
 datetime_tools_agent = make_group_tool(
-    "datetime_tools_agent",
+    GroupToolName.DATETIME,
     "Delegate a date arithmetic question (days between dates, adding days "
     "to a date, day of the week, leap years, age in years, business days) "
     "or a request for the current date/time to the datetime tool group. Use "

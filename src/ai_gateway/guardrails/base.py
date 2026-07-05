@@ -8,10 +8,21 @@ placeholders) is what the provider — and any trace — actually sees.
 
 import re
 from abc import ABC, abstractmethod
+from enum import StrEnum
 
 from pydantic import BaseModel
 
 from pkg.utils import redact_pii
+
+
+class GuardrailName(StrEnum):
+    """The `GUARDRAIL_REGISTRY` name each `Guardrail` is keyed under — also
+    retyped in `TutorSettings.task_guardrails`'s default, so it's `StrEnum`
+    (that field stays `list[str]`-typed, since env-configured guardrail
+    lists are plain JSON strings) rather than a bare string constant."""
+
+    PII_REDACTOR = "pii_redactor"
+    PROMPT_INJECTION_FILTER = "prompt_injection_filter"
 
 
 class GuardrailVerdict(BaseModel):
@@ -46,7 +57,7 @@ class PIIRedactor(Guardrail):
     always rewrites. Pattern set lives in `pkg.utils.redact_pii`, shared
     with `ai_gateway.tracing.LoggingTracer` (redacts error strings)."""
 
-    name = "pii_redactor"
+    name = GuardrailName.PII_REDACTOR
 
     async def check(self, text: str) -> GuardrailVerdict:
         redacted, redacted_types = redact_pii(text)
@@ -86,7 +97,7 @@ class PromptInjectionFilter(Guardrail):
     only unambiguous override/exfiltration phrasings block; everything
     else passes through unchanged."""
 
-    name = "prompt_injection_filter"
+    name = GuardrailName.PROMPT_INJECTION_FILTER
 
     async def check(self, text: str) -> GuardrailVerdict:
         for pattern in _INJECTION_PATTERNS:

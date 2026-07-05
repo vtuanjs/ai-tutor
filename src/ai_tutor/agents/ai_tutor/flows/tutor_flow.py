@@ -16,7 +16,7 @@ from langfuse import observe
 from ai_tutor.agents.ai_tutor.context import TutorContext
 from ai_tutor.agents.ai_tutor.memory import condense_history
 from ai_tutor.agents.ai_tutor.state import TutorState
-from ai_tutor.status import emit_status
+from ai_tutor.status import StatusStage, emit_status
 from ai_gateway import AIGateway, GatewayError, get_gateway
 from ai_gateway.guardrails import resolve_guardrails
 from ai_tutor.modules.base import ModuleConfig
@@ -97,7 +97,7 @@ class TutorFlow:
         # status here would just be overwritten before a render (or a human)
         # ever sees it. The lifecycle the UI then shows is:
         # orchestrating -> delegating/calling_tool -> answering.
-        emit_status("orchestrating")
+        emit_status(StatusStage.ORCHESTRATING)
         blocked = await self._apply_input_guardrails(history)
         if blocked is not None:
             return [blocked]
@@ -140,7 +140,7 @@ class TutorFlow:
             # model instead requests another tool, the status flips to
             # delegating/calling_tool just below.
             if round_num > 0:
-                emit_status("answering")
+                emit_status(StatusStage.ANSWERING)
             try:
                 reply = await self.gateway.chat(
                     messages,
@@ -168,9 +168,9 @@ class TutorFlow:
             produced.append(reply)
             for call in reply.tool_calls:
                 if call["name"] in _GROUP_TOOL_NAMES:
-                    emit_status("delegating", agent=call["name"])
+                    emit_status(StatusStage.DELEGATING, agent=call["name"])
                 else:
-                    emit_status("calling_tool", tool=call["name"])
+                    emit_status(StatusStage.CALLING_TOOL, tool=call["name"])
                 content = await self._execute_tool(tools_by_name, call["name"], call["args"])
                 logger.info(
                     "tool-loop round %d: tool %s result=%r", round_num, call["name"], content

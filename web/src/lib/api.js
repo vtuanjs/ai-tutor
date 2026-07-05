@@ -1,4 +1,4 @@
-// Authenticated client for /tutor/* (and /health, which ignores the header).
+// Authenticated client for /tutor/* and /files/* (and /health, which ignores the header).
 // Every call attaches the current access token; a 401 triggers exactly one
 // refresh-and-retry via lib/auth.js before giving up and forcing a re-login.
 import { getToken, handleSessionExpired, refreshAccessToken } from "./auth.js";
@@ -62,7 +62,7 @@ export async function uploadFile(url, file) {
   return res.json();
 }
 
-// Fetches an authenticated resource (e.g. /tutor/files/{key}) and returns a
+// Fetches an authenticated resource (e.g. /files/{key}) and returns a
 // local blob URL — plain <img src> can't carry our Bearer header, so
 // Markdown.jsx swaps attached-image tags to this instead of the raw path.
 // Caller must URL.revokeObjectURL it when done.

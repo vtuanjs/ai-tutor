@@ -63,7 +63,7 @@ class ObjectStore(Protocol):
 
 class UploadedFileStore(Protocol):
     """Contract for uploaded-file ownership metadata — which user uploaded
-    a given object key, so `GET /tutor/files/{key}` can 404 (not 403) on a
+    a given object key, so `GET /files/{key}` can 404 (not 403) on a
     key the caller doesn't own, same existence-hiding pattern as
     `ChatThreadStore.get_owner`."""
 

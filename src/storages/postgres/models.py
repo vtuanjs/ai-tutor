@@ -58,7 +58,7 @@ class RefreshToken(SQLModel, table=True):
 class UploadedFile(SQLModel, table=True):
     """Ownership metadata for a blob in the `ObjectStore` (RustFS today).
     The bytes themselves never touch Postgres — only who uploaded which
-    object key, so `GET /tutor/files/{key}` can scope access to the
+    object key, so `GET /files/{key}` can scope access to the
     uploader."""
 
     __tablename__ = "uploadedfiles"

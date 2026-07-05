@@ -13,10 +13,24 @@ context that isn't a full Pregel graph run (e.g. a `BaseTool.ainvoke()`
 called directly in a test, outside any graph) — that case is a no-op too.
 """
 
+from enum import StrEnum
+
 from langgraph.config import get_stream_writer
 
 
-def emit_status(status: str, **fields: str) -> None:
+class StatusStage(StrEnum):
+    """The chat lifecycle stages `emit_status` reports, streamed to the
+    client as `{"event": "status", ...}` (`api/app.py`'s `chat_stream`).
+    `StrEnum` so `json.dumps` on the emitted payload still serializes a
+    member as its plain string value."""
+
+    ORCHESTRATING = "orchestrating"
+    DELEGATING = "delegating"
+    CALLING_TOOL = "calling_tool"
+    ANSWERING = "answering"
+
+
+def emit_status(status: StatusStage, **fields: str) -> None:
     try:
         writer = get_stream_writer()
     except (RuntimeError, KeyError):

@@ -135,7 +135,7 @@ async def test_chat_image_block_is_attached_to_the_newest_message_only_for_the_c
     gateway = ScriptedGateway([AIMessage(content="I see a picture")])
     state = TutorState(
         routing_command=RoutingCommand.CHAT,
-        messages=[HumanMessage(content="what is this?\n\n![attached image](/tutor/files/abc.png)")],
+        messages=[HumanMessage(content="what is this?\n\n![attached image](/files/abc.png)")],
     )
     context = TutorContext(chat_image_block=image_block)
     flow = TutorFlow(state, context, gateway=gateway)
@@ -145,11 +145,11 @@ async def test_chat_image_block_is_attached_to_the_newest_message_only_for_the_c
     sent_messages = gateway.calls[0]["messages"]
     newest = sent_messages[-1]
     assert newest.content == [
-        {"type": "text", "text": "what is this?\n\n![attached image](/tutor/files/abc.png)"},
+        {"type": "text", "text": "what is this?\n\n![attached image](/files/abc.png)"},
         image_block,
     ]
     # The persisted state must never be mutated by the hydration step.
-    assert state.messages[0].content == "what is this?\n\n![attached image](/tutor/files/abc.png)"
+    assert state.messages[0].content == "what is this?\n\n![attached image](/files/abc.png)"
 
 
 async def test_no_chat_image_block_leaves_message_content_as_plain_text():

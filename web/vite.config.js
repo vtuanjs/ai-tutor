@@ -20,6 +20,7 @@ export default defineConfig(({ mode }) => {
       proxy: {
         "/health": apiUrl,
         "/tutor": apiUrl,
+        "/files": apiUrl,
         "/auth": apiUrl,
       },
     },

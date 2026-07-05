@@ -2,7 +2,7 @@
 sub-agent tool, `measurement_tools_agent` (see `ai_tutor.tools.group_agent`).
 """
 
-from ai_tutor.tools.group_agent import ToolGroupAgent, make_group_tool
+from ai_tutor.tools.group_agent import GroupToolName, ToolGroupAgent, make_group_tool
 from ai_tutor.tools.measurement.tools import (
     circle_properties,
     convert_length,
@@ -41,7 +41,7 @@ _AGENT = ToolGroupAgent(
 )
 
 measurement_tools_agent = make_group_tool(
-    "measurement_tools_agent",
+    GroupToolName.MEASUREMENT,
     "Delegate a unit conversion (length, weight, temperature, volume, "
     "speed) or geometry (area, perimeter, volume of circles, rectangles, "
     "triangles, trapezoids, spheres, cylinders) question to the measurement "

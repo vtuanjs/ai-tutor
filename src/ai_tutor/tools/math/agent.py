@@ -1,7 +1,7 @@
 """Math domain group agent: wraps this domain's raw tools behind one
 sub-agent tool, `math_tools_agent` (see `ai_tutor.tools.group_agent`)."""
 
-from ai_tutor.tools.group_agent import ToolGroupAgent, make_group_tool
+from ai_tutor.tools.group_agent import GroupToolName, ToolGroupAgent, make_group_tool
 from ai_tutor.tools.math.tools import (
     calculate,
     factorial,
@@ -32,7 +32,7 @@ _AGENT = ToolGroupAgent(
 )
 
 math_tools_agent = make_group_tool(
-    "math_tools_agent",
+    GroupToolName.MATH,
     "Delegate an arithmetic, equation-solving, or number-theory question "
     "(evaluating expressions, solving linear/quadratic equations, gcd/lcm, "
     "primality, prime factorization, factorial, Fibonacci) to the math tool "
