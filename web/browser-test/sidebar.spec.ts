@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { installApiMocks } from "./fixtures/mocks.js";
+import { installApiMocks } from "./fixtures/mocks";
 
 test("lists threads and restores a selected thread", async ({ page }) => {
   await installApiMocks(page, {

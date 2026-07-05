@@ -1,18 +1,27 @@
 import { useState } from "react";
-import { uploadFile } from "../lib/api.js";
+import { uploadFile } from "../lib/api";
+
+export interface ImageAttachment {
+  previewUrl: string | null;
+  path: string | null;
+  uploading: boolean;
+  error: string | null;
+  attach: (file: File | null | undefined) => Promise<void>;
+  clear: () => void;
+}
 
 // Tracks a single pending image attachment for the next chat message, hint,
 // or solution request: uploads immediately on select/paste (so submit
 // doesn't wait on it), keeps a local blob URL for an instant preview, and
 // holds the server-returned path (POST /files) to send alongside the
 // request.
-export function useImageAttachment() {
-  const [previewUrl, setPreviewUrl] = useState(null);
-  const [path, setPath] = useState(null);
+export function useImageAttachment(): ImageAttachment {
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [path, setPath] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
-  const [error, setError] = useState(null);
+  const [error, setError] = useState<string | null>(null);
 
-  async function attach(file) {
+  async function attach(file: File | null | undefined) {
     if (!file) return;
     setError(null);
     setPreviewUrl(URL.createObjectURL(file));

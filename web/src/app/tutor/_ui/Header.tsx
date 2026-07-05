@@ -1,8 +1,8 @@
 import { LogoutOutlined } from "@ant-design/icons";
 import { Badge, Button, Flex, Typography } from "antd";
-import { useAuth } from "../../../hooks/useAuth.js";
-import { logout } from "../../../lib/auth.js";
-import { useHealth } from "../_logic/useHealth.js";
+import { useAuth } from "../../../hooks/useAuth";
+import { logout } from "../../../lib/auth";
+import { useHealth } from "../_logic/useHealth";
 
 export default function Header() {
   const { user } = useAuth();

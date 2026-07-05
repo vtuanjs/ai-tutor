@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { installApiMocks } from "./fixtures/mocks.js";
+import { installApiMocks } from "./fixtures/mocks";
 
 test("submits a question and renders overview, steps, and final answer", async ({ page }) => {
   await installApiMocks(page, {

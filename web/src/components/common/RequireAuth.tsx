@@ -1,10 +1,11 @@
+import type { ReactNode } from "react";
 import { Flex, Spin } from "antd";
 import { Navigate, useLocation } from "react-router-dom";
-import { useAuth } from "../../hooks/useAuth.js";
+import { useAuth } from "../../hooks/useAuth";
 
 // Route guard for everything under /tutor: while the boot-time refresh+/auth/me
 // call is in flight, show a spinner rather than flashing the login page.
-export default function RequireAuth({ children }) {
+export default function RequireAuth({ children }: { children: ReactNode }) {
   const { status } = useAuth();
   const location = useLocation();
 

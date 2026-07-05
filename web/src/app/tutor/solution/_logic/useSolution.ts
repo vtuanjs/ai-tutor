@@ -1,18 +1,24 @@
 import { useState } from "react";
-import { postJSON } from "../../../../lib/api.js";
+import { postJSON } from "../../../../lib/api";
+import type { Solution } from "../../../../lib/types";
+
+interface SubmitArgs {
+  question: string;
+  image_path?: string | null;
+}
 
 export function useSolution() {
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState(null);
-  const [solution, setSolution] = useState(null);
+  const [error, setError] = useState<string | null>(null);
+  const [solution, setSolution] = useState<Solution | null>(null);
 
-  async function submit({ question, image_path }) {
+  async function submit({ question, image_path }: SubmitArgs) {
     setLoading(true);
     setError(null);
     setSolution(null);
     try {
       setSolution(
-        await postJSON("/tutor/solution", { question, image_path: image_path || null })
+        await postJSON<Solution>("/tutor/solution", { question, image_path: image_path || null })
       );
     } catch (err) {
       setError(String(err));

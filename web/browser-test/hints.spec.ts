@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { installApiMocks, installAuthMocks } from "./fixtures/mocks.js";
+import { installApiMocks, installAuthMocks } from "./fixtures/mocks";
 
 test("submits a question and renders hint cards", async ({ page }) => {
   await installApiMocks(page, { hints: { hints: ["Try factoring.", "What are the roots?"] } });

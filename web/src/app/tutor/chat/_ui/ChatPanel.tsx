@@ -1,16 +1,16 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ClipboardEvent } from "react";
 import { Button, Flex, Input, List, Typography } from "antd";
 import { PaperClipOutlined, PlusOutlined } from "@ant-design/icons";
-import Markdown from "../../../../components/common/Markdown.jsx";
-import { useChatThreads } from "../_logic/useChatThreads.js";
-import { useChatStream } from "../_logic/useChatStream.js";
-import { useImageAttachment } from "../../../../hooks/useImageAttachment.js";
-import { useImageDropZone } from "../../../../hooks/useImageDropZone.js";
+import Markdown from "../../../../components/common/Markdown";
+import { useChatThreads } from "../_logic/useChatThreads";
+import { useChatStream } from "../_logic/useChatStream";
+import { useImageAttachment } from "../../../../hooks/useImageAttachment";
+import { useImageDropZone } from "../../../../hooks/useImageDropZone";
 
 export default function ChatPanel() {
   const [input, setInput] = useState("");
-  const logRef = useRef(null);
-  const fileInputRef = useRef(null);
+  const logRef = useRef<HTMLDivElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
   const {
     threads,
     threadId,
@@ -44,7 +44,7 @@ export default function ChatPanel() {
     image.clear();
   }
 
-  function handlePaste(e) {
+  function handlePaste(e: ClipboardEvent<HTMLTextAreaElement>) {
     const file = [...e.clipboardData.files].find((f) => f.type.startsWith("image/"));
     if (file) image.attach(file);
   }
@@ -112,7 +112,7 @@ export default function ChatPanel() {
             accept="image/png,image/jpeg,image/webp,image/gif"
             style={{ display: "none" }}
             onChange={(e) => {
-              const file = e.target.files[0];
+              const file = e.target.files?.[0];
               if (file) image.attach(file);
               e.target.value = "";
             }}

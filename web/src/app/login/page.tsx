@@ -1,6 +1,6 @@
 import { LockOutlined, MailOutlined } from "@ant-design/icons";
 import { Alert, Button, Card, Flex, Form, Input, Typography } from "antd";
-import { useLoginForm } from "./_logic/useLoginForm.js";
+import { useLoginForm } from "./_logic/useLoginForm";
 
 export default function LoginPage() {
   const { onFinish, submitting, error } = useLoginForm();

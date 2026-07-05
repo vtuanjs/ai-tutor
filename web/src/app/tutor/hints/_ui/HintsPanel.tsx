@@ -1,14 +1,19 @@
 import { Alert, Button, Flex, Form, Input, List, Typography } from "antd";
-import Markdown from "../../../../components/common/Markdown.jsx";
-import ImageAttachmentField from "../../../../components/common/ImageAttachmentField.jsx";
-import { useImageAttachment } from "../../../../hooks/useImageAttachment.js";
-import { useHints } from "../_logic/useHints.js";
+import Markdown from "../../../../components/common/Markdown";
+import ImageAttachmentField from "../../../../components/common/ImageAttachmentField";
+import { useImageAttachment } from "../../../../hooks/useImageAttachment";
+import { useHints } from "../_logic/useHints";
+
+interface HintsFormValues {
+  question: string;
+  student_attempt?: string;
+}
 
 export default function HintsPanel() {
   const { submit, loading, error, hints } = useHints();
   const image = useImageAttachment();
 
-  function handleFinish(values) {
+  function handleFinish(values: HintsFormValues) {
     submit({ ...values, image_path: image.path });
     image.clear();
   }

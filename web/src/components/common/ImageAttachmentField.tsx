@@ -1,13 +1,14 @@
 import { useRef } from "react";
 import { Button, Flex, Typography } from "antd";
 import { PaperClipOutlined } from "@ant-design/icons";
-import { useImageDropZone } from "../../hooks/useImageDropZone.js";
+import { useImageDropZone } from "../../hooks/useImageDropZone";
+import type { ImageAttachment } from "../../hooks/useImageAttachment";
 
 // Shared attach-an-image control for the hints/solution forms — file picker,
 // drag-and-drop, and thumbnail preview, backed by the `useImageAttachment`
 // hook so upload happens immediately rather than blocking form submit.
-export default function ImageAttachmentField({ image }) {
-  const fileInputRef = useRef(null);
+export default function ImageAttachmentField({ image }: { image: ImageAttachment }) {
+  const fileInputRef = useRef<HTMLInputElement>(null);
   const { isDragging, dropHandlers } = useImageDropZone(image);
 
   return (
@@ -24,7 +25,7 @@ export default function ImageAttachmentField({ image }) {
         accept="image/png,image/jpeg,image/webp,image/gif"
         style={{ display: "none" }}
         onChange={(e) => {
-          const file = e.target.files[0];
+          const file = e.target.files?.[0];
           if (file) image.attach(file);
           e.target.value = "";
         }}

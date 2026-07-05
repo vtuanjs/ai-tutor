@@ -1,5 +1,5 @@
 # Production web image: builds the React UI (calling the backend directly
-# at VITE_API_URL, see src/lib/config.js) and serves the static bundle with
+# at VITE_API_URL, see src/lib/config.ts) and serves the static bundle with
 # nginx's own default config — no proxy needed since the browser talks to
 # the backend container directly. Separate image from the backend so each
 # can be built/deployed/scaled independently (see local/docker-compose.yml's

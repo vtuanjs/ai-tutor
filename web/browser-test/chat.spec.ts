@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { installApiMocks } from "./fixtures/mocks.js";
+import { installApiMocks } from "./fixtures/mocks";
 
 test("sends a message and renders the streamed markdown/math reply", async ({ page }) => {
   await installApiMocks(page, {
@@ -17,7 +17,7 @@ test("sends a message and renders the streamed markdown/math reply", async ({ pa
   await page.getByRole("button", { name: "Send" }).click();
 
   await expect(page.locator(".msg.user")).toHaveText("What is x squared?");
-  // KaTeX renders $x^2$ into a `.katex` element, proving Markdown.jsx ran.
+  // KaTeX renders $x^2$ into a `.katex` element, proving Markdown.tsx ran.
   await expect(page.locator(".msg.assistant .katex")).toBeVisible();
 });
 

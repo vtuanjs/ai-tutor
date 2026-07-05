@@ -1,9 +1,16 @@
-import { useState } from "react";
-import { streamChat } from "../../../../lib/api.js";
+import { useState, type Dispatch, type SetStateAction } from "react";
+import { streamChat } from "../../../../lib/api";
+import type { ChatMessage } from "../../../../lib/types";
+
+interface StatusEvent {
+  status: string;
+  agent?: string;
+  tool?: string;
+}
 
 // Maps the backend's `status` event kind (ai_tutor.status.emit_status) to
 // the live status line shown above the input while a reply is in flight.
-function statusText({ status, agent, tool }) {
+function statusText({ status, agent, tool }: StatusEvent): string | null {
   switch (status) {
     case "orchestrating":
       return "Orchestrating…";
@@ -20,11 +27,25 @@ function statusText({ status, agent, tool }) {
   }
 }
 
-export function useChatStream({ threadId, setActiveThreadId, messages, setMessages, onSent }) {
-  const [sending, setSending] = useState(false);
-  const [status, setStatus] = useState(null);
+interface UseChatStreamArgs {
+  threadId: string | null;
+  setActiveThreadId: (id: string) => void;
+  messages: ChatMessage[];
+  setMessages: Dispatch<SetStateAction<ChatMessage[]>>;
+  onSent?: () => void;
+}
 
-  async function send(text, imagePath) {
+export function useChatStream({
+  threadId,
+  setActiveThreadId,
+  messages,
+  setMessages,
+  onSent,
+}: UseChatStreamArgs) {
+  const [sending, setSending] = useState(false);
+  const [status, setStatus] = useState<string | null>(null);
+
+  async function send(text: string, imagePath: string | null) {
     if (!text || sending) return;
     setSending(true);
     setStatus(statusText({ status: "orchestrating" }));

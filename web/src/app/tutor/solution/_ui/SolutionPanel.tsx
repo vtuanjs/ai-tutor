@@ -1,20 +1,20 @@
 import { Alert, Button, Flex, Form, Input, Typography } from "antd";
-import Markdown from "../../../../components/common/Markdown.jsx";
-import ImageAttachmentField from "../../../../components/common/ImageAttachmentField.jsx";
-import { useImageAttachment } from "../../../../hooks/useImageAttachment.js";
-import { useSolution } from "../_logic/useSolution.js";
+import Markdown from "../../../../components/common/Markdown";
+import ImageAttachmentField from "../../../../components/common/ImageAttachmentField";
+import { useImageAttachment } from "../../../../hooks/useImageAttachment";
+import { useSolution } from "../_logic/useSolution";
 
 // Defensive backstop: the final answer is meant to already carry $...$/$$...$$
 // delimiters (see SolutionModule's prompt), but if the model ever omits them,
 // wrap the whole answer so KaTeX still renders it instead of showing raw LaTeX.
 const MATH_DELIMITER_RE = /\$|\\\(|\\\[/;
 
-function ensureMathDelimited(text) {
+function ensureMathDelimited(text: string): string {
   if (!text || MATH_DELIMITER_RE.test(text)) return text;
   return `$${text}$`;
 }
 
-function Card({ label, content, variant }) {
+function Card({ label, content, variant }: { label: string; content: string; variant?: string }) {
   return (
     <div className={`card${variant ? ` ${variant}` : ""}`}>
       <Typography.Text className="card-label">{label}</Typography.Text>
@@ -23,11 +23,15 @@ function Card({ label, content, variant }) {
   );
 }
 
+interface SolutionFormValues {
+  question: string;
+}
+
 export default function SolutionPanel() {
   const { submit, loading, error, solution } = useSolution();
   const image = useImageAttachment();
 
-  function handleFinish(values) {
+  function handleFinish(values: SolutionFormValues) {
     submit({ ...values, image_path: image.path });
     image.clear();
   }

@@ -1,8 +1,9 @@
 import { useSyncExternalStore } from "react";
-import { getAuthState, subscribeAuth } from "../lib/auth.js";
+import { getAuthState, subscribeAuth } from "../lib/auth";
+import type { AuthState } from "../lib/types";
 
-// Thin React binding over lib/auth.js's external store — `status` is one of
+// Thin React binding over lib/auth.ts's external store — `status` is one of
 // "loading" | "authenticated" | "unauthenticated".
-export function useAuth() {
+export function useAuth(): AuthState {
   return useSyncExternalStore(subscribeAuth, getAuthState);
 }

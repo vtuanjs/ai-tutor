@@ -1,29 +1,37 @@
 import { useEffect, useState } from "react";
-import { getJSON } from "../../../../lib/api.js";
+import { getJSON } from "../../../../lib/api";
+import type { ChatMessage, ChatThreadDetail, ChatThreadSummary } from "../../../../lib/types";
 
 const THREAD_STORAGE_KEY = "chatThreadId";
 
 export function useChatThreads() {
-  const [threads, setThreads] = useState([]);
-  const [threadId, setThreadId] = useState(() => sessionStorage.getItem(THREAD_STORAGE_KEY));
-  const [messages, setMessages] = useState([]);
+  const [threads, setThreads] = useState<ChatThreadSummary[]>([]);
+  const [threadId, setThreadId] = useState<string | null>(() =>
+    sessionStorage.getItem(THREAD_STORAGE_KEY)
+  );
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
 
   const refreshThreads = async () => {
     try {
-      setThreads(await getJSON("/tutor/chat/threads"));
+      setThreads(await getJSON<ChatThreadSummary[]>("/tutor/chat/threads"));
     } catch {
       // backend unreachable; leave the existing list as-is
     }
   };
 
-  async function loadThread(id) {
+  async function loadThread(id: string) {
     try {
-      const detail = await getJSON(`/tutor/chat/threads/${encodeURIComponent(id)}`);
+      const detail = await getJSON<ChatThreadDetail>(
+        `/tutor/chat/threads/${encodeURIComponent(id)}`
+      );
       setThreadId(id);
       sessionStorage.setItem(THREAD_STORAGE_KEY, id);
       setMessages(detail.messages);
     } catch (err) {
-      setMessages((prev) => [...prev, { role: "error", content: `Couldn't load conversation: ${err}` }]);
+      setMessages((prev) => [
+        ...prev,
+        { role: "error", content: `Couldn't load conversation: ${err}` },
+      ]);
     }
   }
 
@@ -33,7 +41,7 @@ export function useChatThreads() {
     setMessages([]);
   }
 
-  function setActiveThreadId(id) {
+  function setActiveThreadId(id: string) {
     setThreadId(id);
     sessionStorage.setItem(THREAD_STORAGE_KEY, id);
   }

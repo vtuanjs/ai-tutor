@@ -2,12 +2,28 @@
 // calls is stubbed here, so specs run against a UI wired to fake data rather
 // than a live FastAPI/LLM backend. Import `installApiMocks` and override
 // only the pieces a given test cares about.
+import type { Page } from "@playwright/test";
 
-export function sseBody(events) {
+interface SseEvent {
+  event: string;
+  data: string;
+}
+
+export function sseBody(events: SseEvent[]): string {
   return events.map(({ event, data }) => `event: ${event}\ndata: ${data}`).join("\n\n") + "\n\n";
 }
 
-const DEFAULTS = {
+interface MockConfig {
+  health: { status: string; circuits: Record<string, string> };
+  threads: unknown[];
+  threadDetails: Record<string, unknown>;
+  chatStreamEvents: SseEvent[];
+  hints: { hints: string[] };
+  solution: { overview: string; steps: string[]; final_answer: string };
+  user: { id: number; email: string; created_at: string };
+}
+
+const DEFAULTS: MockConfig = {
   health: { status: "ok", circuits: {} },
   threads: [],
   threadDetails: {},
@@ -25,9 +41,9 @@ const MOCK_ACCESS_TOKEN = "mock-access-token";
 
 // The app calls /auth/refresh + /auth/me on boot to establish a session —
 // mocking those two here is what makes every spec below land on the
-// authenticated tutor page without driving the login form. auth.spec.js
+// authenticated tutor page without driving the login form. auth.spec.ts
 // covers the login form itself with its own routes.
-export async function installAuthMocks(page, config = DEFAULTS) {
+export async function installAuthMocks(page: Page, config: MockConfig = DEFAULTS) {
   await page.route("**/auth/refresh", (route) =>
     route.fulfill({ json: { access_token: MOCK_ACCESS_TOKEN, token_type: "bearer" } })
   );
@@ -35,8 +51,8 @@ export async function installAuthMocks(page, config = DEFAULTS) {
   await page.route("**/auth/logout", (route) => route.fulfill({ status: 204, body: "" }));
 }
 
-export async function installApiMocks(page, overrides = {}) {
-  const config = { ...DEFAULTS, ...overrides };
+export async function installApiMocks(page: Page, overrides: Partial<MockConfig> = {}) {
+  const config: MockConfig = { ...DEFAULTS, ...overrides };
 
   await page.route("**/health", (route) => route.fulfill({ json: config.health }));
   await installAuthMocks(page, config);
