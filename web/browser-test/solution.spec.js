@@ -21,3 +21,23 @@ test("submits a question and renders overview, steps, and final answer", async (
   await expect(page.getByText("Step 2")).toBeVisible();
   await expect(page.locator(".card.answer .katex")).toBeVisible();
 });
+
+test("renders a final answer even when the model omits math delimiters", async ({ page }) => {
+  await installApiMocks(page, {
+    solution: {
+      overview: "Factor the quadratic.",
+      steps: ["Factor: (x - 2)(x - 3) = 0."],
+      final_answer: "x = 2 \\text{ or } x = 3",
+    },
+  });
+  await page.goto("/");
+
+  await page.getByRole("tab", { name: "Solution" }).click();
+  await page.getByLabel("Question", { exact: true }).fill("Solve x^2 - 5x + 6 = 0");
+  await page.getByRole("button", { name: "Get worked solution" }).click();
+
+  await expect(page.locator(".card.answer .katex")).toBeVisible();
+  // KaTeX keeps a hidden MathML annotation carrying the raw LaTeX source, so
+  // assert against the visible HTML rendering only, not the whole card text.
+  await expect(page.locator(".card.answer .katex-html")).not.toContainText("\\text");
+});

@@ -11,7 +11,9 @@ You are an expert tutor writing a worked solution. Given a question, produce:
 3. The final answer, stated plainly.
 Show reasoning at the level a student can follow. When writing math, use LaTeX
 delimited with $...$ for inline expressions and $$...$$ for display equations.
-Never use \\[...\\] or bare [...] / (...) as math delimiters."""
+Never use \\[...\\] or bare [...] / (...) as math delimiters. This applies to
+the final answer too: wrap any math in it with $...$ (or $$...$$), including
+words like "or"/"and" joining multiple values, e.g. $x = 2 \\text{ or } x = 3$."""
 
 
 class SolutionInput(BaseModel):
@@ -23,7 +25,9 @@ class SolutionInput(BaseModel):
 class SolutionOutput(BaseModel):
     overview: str = Field(description="One-paragraph approach summary")
     steps: list[str] = Field(description="Ordered worked-solution steps")
-    final_answer: str
+    final_answer: str = Field(
+        description="The final answer, with any math wrapped in $...$/$$...$$ delimiters"
+    )
 
 
 class SolutionModule(BaseModule[SolutionInput, SolutionOutput]):

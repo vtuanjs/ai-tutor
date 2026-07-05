@@ -4,6 +4,16 @@ import ImageAttachmentField from "../../../../components/common/ImageAttachmentF
 import { useImageAttachment } from "../../../../hooks/useImageAttachment.js";
 import { useSolution } from "../_logic/useSolution.js";
 
+// Defensive backstop: the final answer is meant to already carry $...$/$$...$$
+// delimiters (see SolutionModule's prompt), but if the model ever omits them,
+// wrap the whole answer so KaTeX still renders it instead of showing raw LaTeX.
+const MATH_DELIMITER_RE = /\$|\\\(|\\\[/;
+
+function ensureMathDelimited(text) {
+  if (!text || MATH_DELIMITER_RE.test(text)) return text;
+  return `$${text}$`;
+}
+
 function Card({ label, content, variant }) {
   return (
     <div className={`card${variant ? ` ${variant}` : ""}`}>
@@ -48,7 +58,11 @@ export default function SolutionPanel() {
           {solution.steps.map((step, i) => (
             <Card key={i} label={`Step ${i + 1}`} content={step} />
           ))}
-          <Card label="Final answer" content={solution.final_answer} variant="answer" />
+          <Card
+            label="Final answer"
+            content={ensureMathDelimited(solution.final_answer)}
+            variant="answer"
+          />
         </Flex>
       )}
     </Flex>

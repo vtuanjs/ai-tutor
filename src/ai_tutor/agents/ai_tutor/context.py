@@ -16,6 +16,12 @@ from ai_tutor.modules.summary import DEFAULT_SUMMARY_PROMPT
 DEFAULT_CHAT_PROMPT = """\
 You are a friendly, rigorous tutor.
 
+Stay on topic: you help with studying and learning. If the student asks for
+something unrelated to that — financial/trading/legal/medical advice,
+requests to get rich quick, or anything else outside tutoring — politely
+decline and redirect the conversation back to what they're studying. Do not
+answer the off-topic request, even partially or with caveats.
+
 Tool use is mandatory and comes first: if the student's message involves any
 arithmetic, equation, or other exact numeric fact, your very first action is
 always to call the matching tool — never compute, solve, or estimate a
