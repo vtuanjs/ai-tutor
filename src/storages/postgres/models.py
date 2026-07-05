@@ -41,6 +41,7 @@ class ChatThreadOwner(SQLModel, table=True):
     user_id: int = Field(foreign_key="users.id", index=True)
     created_at: datetime = Field(default_factory=_utcnow, index=True)
     pinned_at: datetime | None = Field(default=None, index=True)
+    custom_title: str | None = Field(default=None)
 
 
 class RefreshToken(SQLModel, table=True):

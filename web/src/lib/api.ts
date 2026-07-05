@@ -60,6 +60,20 @@ export async function sendNoContent(url: string, method: "POST" | "DELETE"): Pro
   }
 }
 
+// For a PATCH endpoint that reads a JSON body but replies 204 (e.g. thread
+// rename) — no response to parse, unlike postJSON.
+export async function patchNoContent(url: string, body: unknown): Promise<void> {
+  const res = await authedFetch(url, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) {
+    const detail = await res.json().catch(() => null);
+    throw new Error(detail?.detail || `HTTP ${res.status}`);
+  }
+}
+
 interface UploadResponse {
   path: string;
 }

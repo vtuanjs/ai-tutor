@@ -1,7 +1,10 @@
 import type { UIEvent } from "react";
-import { Badge, Button, Flex, List, Menu, Typography } from "antd";
+import { useState } from "react";
+import { Badge, Button, Flex, Input, List, Menu, Popconfirm, Typography } from "antd";
 import {
   BulbOutlined,
+  DeleteOutlined,
+  EditOutlined,
   LogoutOutlined,
   MenuFoldOutlined,
   MenuUnfoldOutlined,
@@ -34,6 +37,8 @@ interface SidebarProps {
   onLoadMoreThreads: () => void;
   onLoadThread: (id: string) => void;
   onTogglePinned: (id: string, pinned: boolean) => void;
+  onRenameThread: (id: string, title: string) => void;
+  onDeleteThread: (id: string) => void;
   onNewChat: () => void;
 }
 
@@ -49,10 +54,25 @@ export default function Sidebar({
   onLoadMoreThreads,
   onLoadThread,
   onTogglePinned,
+  onRenameThread,
+  onDeleteThread,
   onNewChat,
 }: SidebarProps) {
   const { user } = useAuth();
   const { circuits, unreachable } = useHealth();
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editingValue, setEditingValue] = useState("");
+
+  function startEditing(id: string, currentTitle: string) {
+    setEditingId(id);
+    setEditingValue(currentTitle);
+  }
+
+  function commitRename(id: string) {
+    setEditingId(null);
+    const title = editingValue.trim();
+    if (title) onRenameThread(id, title);
+  }
 
   const entries = Object.entries(circuits || {});
   const open = entries.filter(([, state]) => state !== "closed");
@@ -124,9 +144,22 @@ export default function Sidebar({
                       }`}
                       onClick={() => onLoadThread(thread.thread_id)}
                     >
-                      <Typography.Text ellipsis className="chat-thread-title">
-                        {thread.title || "(untitled)"}
-                      </Typography.Text>
+                      {editingId === thread.thread_id ? (
+                        <Input
+                          size="small"
+                          autoFocus
+                          className="chat-thread-title-input"
+                          value={editingValue}
+                          onChange={(e) => setEditingValue(e.target.value)}
+                          onPressEnter={() => commitRename(thread.thread_id)}
+                          onBlur={() => commitRename(thread.thread_id)}
+                          onClick={(e) => e.stopPropagation()}
+                        />
+                      ) : (
+                        <Typography.Text ellipsis className="chat-thread-title">
+                          {thread.title || "(untitled)"}
+                        </Typography.Text>
+                      )}
                       <Button
                         type="text"
                         size="small"
@@ -138,6 +171,30 @@ export default function Sidebar({
                           onTogglePinned(thread.thread_id, !thread.pinned);
                         }}
                       />
+                      <Button
+                        type="text"
+                        size="small"
+                        className="chat-thread-rename"
+                        aria-label="Rename conversation"
+                        icon={<EditOutlined />}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          startEditing(thread.thread_id, thread.title);
+                        }}
+                      />
+                      <Popconfirm
+                        title="Delete this conversation?"
+                        onConfirm={() => onDeleteThread(thread.thread_id)}
+                      >
+                        <Button
+                          type="text"
+                          size="small"
+                          className="chat-thread-delete"
+                          aria-label="Delete conversation"
+                          icon={<DeleteOutlined />}
+                          onClick={(e) => e.stopPropagation()}
+                        />
+                      </Popconfirm>
                     </List.Item>
                   )}
                 />

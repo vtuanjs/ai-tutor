@@ -56,6 +56,24 @@ class PostgresChatThreadStore:
         await self._session.refresh(owner)
         return owner
 
+    async def rename(self, thread_id: str, title: str) -> ChatThreadOwner | None:
+        owner = await self._session.get(ChatThreadOwner, thread_id)
+        if owner is None:
+            return None
+        owner.custom_title = title
+        self._session.add(owner)
+        await self._session.commit()
+        await self._session.refresh(owner)
+        return owner
+
+    async def delete_owner(self, thread_id: str) -> bool:
+        owner = await self._session.get(ChatThreadOwner, thread_id)
+        if owner is None:
+            return False
+        await self._session.delete(owner)
+        await self._session.commit()
+        return True
+
     async def list_owners_for_user(
         self, user_id: int, *, limit: int, offset: int
     ) -> tuple[Sequence[ChatThreadOwner], bool]:

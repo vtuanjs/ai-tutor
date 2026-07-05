@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { getJSON, sendNoContent } from "../../../../lib/api";
+import { getJSON, patchNoContent, sendNoContent } from "../../../../lib/api";
 import type {
   ChatMessage,
   ChatThreadDetail,
@@ -110,6 +110,25 @@ export function useChatThreads() {
     }
   }
 
+  async function renameThread(id: string, title: string) {
+    setThreads((prev) => prev.map((t) => (t.thread_id === id ? { ...t, title } : t)));
+    try {
+      await patchNoContent(`/tutor/chat/threads/${encodeURIComponent(id)}`, { title });
+    } finally {
+      refreshThreads();
+    }
+  }
+
+  async function deleteThread(id: string) {
+    setThreads((prev) => prev.filter((t) => t.thread_id !== id));
+    if (threadId === id) startNewChat();
+    try {
+      await sendNoContent(`/tutor/chat/threads/${encodeURIComponent(id)}`, "DELETE");
+    } finally {
+      refreshThreads();
+    }
+  }
+
   function startNewChat() {
     setThreadId(null);
     sessionStorage.removeItem(THREAD_STORAGE_KEY);
@@ -135,6 +154,8 @@ export function useChatThreads() {
     loadingMoreThreads,
     loadMoreThreads,
     togglePinned,
+    renameThread,
+    deleteThread,
     threadId,
     messages,
     setMessages,

@@ -80,3 +80,41 @@ test("pinning an older thread moves it above a newer one", async ({ page }) => {
   await expect(items.nth(0)).toContainText("Newer thread");
   await expect(items.nth(1)).toContainText("Older thread");
 });
+
+test("renaming a thread updates its sidebar title", async ({ page }) => {
+  await installApiMocks(page, {
+    threads: [
+      { thread_id: "abc", title: "Solve x^2 = 4", created_at: "2026-01-01T00:00:00Z", pinned: false },
+    ],
+    threadDetails: { abc: [{ role: "user", content: "Solve x^2 = 4" }] },
+  });
+  await page.goto("/");
+
+  const item = page.locator(".chat-thread-item");
+  await item.getByRole("button", { name: "Rename conversation" }).click();
+
+  const input = item.getByRole("textbox");
+  await input.fill("My custom title");
+  await input.press("Enter");
+
+  await expect(page.getByText("My custom title")).toBeVisible();
+});
+
+test("deleting a thread removes it from the sidebar", async ({ page }) => {
+  await installApiMocks(page, {
+    threads: [
+      { thread_id: "abc", title: "Solve x^2 = 4", created_at: "2026-01-01T00:00:00Z", pinned: false },
+      { thread_id: "def", title: "Explain derivatives", created_at: "2026-01-02T00:00:00Z", pinned: false },
+    ],
+  });
+  await page.goto("/");
+
+  const items = page.locator(".chat-thread-item");
+  await expect(items).toHaveCount(2);
+
+  await items.filter({ hasText: "Solve x^2 = 4" }).getByRole("button", { name: "Delete conversation" }).click();
+  await page.getByRole("button", { name: "OK" }).click();
+
+  await expect(items).toHaveCount(1);
+  await expect(page.getByText("Solve x^2 = 4")).toHaveCount(0);
+});

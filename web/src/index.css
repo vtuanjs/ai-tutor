@@ -128,13 +128,23 @@ body {
   min-width: 0;
 }
 
-.chat-thread-pin {
+.chat-thread-pin,
+.chat-thread-rename,
+.chat-thread-delete {
   flex-shrink: 0;
   opacity: 0.35;
 }
 .chat-thread-item:hover .chat-thread-pin,
+.chat-thread-item:hover .chat-thread-rename,
+.chat-thread-item:hover .chat-thread-delete,
 .chat-thread-pin.pinned {
   opacity: 1;
+}
+
+.chat-thread-title-input {
+  max-width: 100%;
+  flex: 1;
+  min-width: 0;
 }
 
 .chat-thread-list {

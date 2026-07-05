@@ -47,6 +47,8 @@ export default function TutorPage() {
           onLoadMoreThreads={chatThreads.loadMoreThreads}
           onLoadThread={handleLoadThread}
           onTogglePinned={chatThreads.togglePinned}
+          onRenameThread={chatThreads.renameThread}
+          onDeleteThread={chatThreads.deleteThread}
           onNewChat={handleNewChat}
         />
       </Layout.Sider>

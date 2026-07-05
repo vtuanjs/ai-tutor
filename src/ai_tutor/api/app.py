@@ -30,7 +30,13 @@ from sse_starlette.sse import EventSourceResponse
 from ai_gateway.settings import get_settings as get_gateway_settings
 from ai_tutor.agents.ai_tutor.graph import graph, graph_builder
 from ai_tutor.api import service
-from ai_tutor.api.schemas import ChatRequest, ChatThreadDetail, ChatThreadPage, QuestionRequest
+from ai_tutor.api.schemas import (
+    ChatRequest,
+    ChatThreadDetail,
+    ChatThreadPage,
+    QuestionRequest,
+    RenameThreadRequest,
+)
 from ai_tutor.modules.hint import HintOutput
 from ai_tutor.modules.solution import SolutionOutput
 from ai_tutor.settings import get_settings as get_tutor_settings
@@ -177,3 +183,22 @@ async def unpin_chat_thread(
     chat_thread_store: ChatThreadStore = Depends(get_chat_thread_store),
 ) -> None:
     await service.set_chat_thread_pinned(thread_id, current_user, chat_thread_store, pinned=False)
+
+
+@app.patch("/tutor/chat/threads/{thread_id}", status_code=204)
+async def rename_chat_thread(
+    thread_id: str,
+    body: RenameThreadRequest,
+    current_user: User = Depends(get_current_user),
+    chat_thread_store: ChatThreadStore = Depends(get_chat_thread_store),
+) -> None:
+    await service.rename_chat_thread(thread_id, current_user, chat_thread_store, title=body.title)
+
+
+@app.delete("/tutor/chat/threads/{thread_id}", status_code=204)
+async def delete_chat_thread(
+    thread_id: str,
+    current_user: User = Depends(get_current_user),
+    chat_thread_store: ChatThreadStore = Depends(get_chat_thread_store),
+) -> None:
+    await service.delete_chat_thread(chat_graph, thread_id, current_user, chat_thread_store)

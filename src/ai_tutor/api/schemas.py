@@ -20,6 +20,10 @@ class ChatRequest(BaseModel):
     image_path: str | None = None
 
 
+class RenameThreadRequest(BaseModel):
+    title: str
+
+
 class ChatMessage(BaseModel):
     role: str
     content: str

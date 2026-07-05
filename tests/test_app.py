@@ -327,6 +327,67 @@ async def test_pin_chat_thread_404s_for_a_thread_the_caller_does_not_own(client,
     assert response.status_code == 404
 
 
+async def test_rename_chat_thread_overrides_the_derived_title(client, auth_headers, monkeypatch):
+    messages_by_thread: dict = {}
+    thread_id = await _create_owned_thread(
+        client, auth_headers, monkeypatch, messages_by_thread, reply="original question"
+    )
+
+    rename_response = await client.patch(
+        f"/tutor/chat/threads/{thread_id}", json={"title": "Custom title"}, headers=auth_headers
+    )
+    assert rename_response.status_code == 204
+
+    threads = await client.get("/tutor/chat/threads", headers=auth_headers)
+    assert threads.json()["threads"][0]["title"] == "Custom title"
+
+
+async def test_rename_chat_thread_requires_authentication(client):
+    response = await client.patch("/tutor/chat/threads/some-id", json={"title": "x"})
+    assert response.status_code == 401
+
+
+async def test_rename_chat_thread_404s_for_a_thread_the_caller_does_not_own(client, monkeypatch):
+    owner_headers = await _register_and_login(client, "rename-owner@example.com")
+    other_headers = await _register_and_login(client, "rename-other@example.com")
+    thread_id = await _create_owned_thread(client, owner_headers, monkeypatch, {})
+
+    response = await client.patch(
+        f"/tutor/chat/threads/{thread_id}", json={"title": "nope"}, headers=other_headers
+    )
+    assert response.status_code == 404
+
+
+async def test_delete_chat_thread_removes_it_and_its_history(client, auth_headers, monkeypatch):
+    messages_by_thread: dict = {}
+    thread_id = await _create_owned_thread(
+        client, auth_headers, monkeypatch, messages_by_thread, reply="throwaway thread"
+    )
+
+    delete_response = await client.delete(f"/tutor/chat/threads/{thread_id}", headers=auth_headers)
+    assert delete_response.status_code == 204
+
+    threads = await client.get("/tutor/chat/threads", headers=auth_headers)
+    assert thread_id not in [t["thread_id"] for t in threads.json()["threads"]]
+
+    get_response = await client.get(f"/tutor/chat/threads/{thread_id}", headers=auth_headers)
+    assert get_response.status_code == 404
+
+
+async def test_delete_chat_thread_requires_authentication(client):
+    response = await client.delete("/tutor/chat/threads/some-id")
+    assert response.status_code == 401
+
+
+async def test_delete_chat_thread_404s_for_a_thread_the_caller_does_not_own(client, monkeypatch):
+    owner_headers = await _register_and_login(client, "delete-owner@example.com")
+    other_headers = await _register_and_login(client, "delete-other@example.com")
+    thread_id = await _create_owned_thread(client, owner_headers, monkeypatch, {})
+
+    response = await client.delete(f"/tutor/chat/threads/{thread_id}", headers=other_headers)
+    assert response.status_code == 404
+
+
 class _FakeSnapshot:
     def __init__(self, messages):
         self.values = {"messages": messages}
@@ -337,22 +398,31 @@ class _FakeChatGraph:
     tests below — only `aget_state` is exercised (per-page title lookups);
     ordering/paging is now done by `_FakeChatThreadStore` (mirroring the
     real Postgres `ORDER BY ... LIMIT/OFFSET` query), not by scanning the
-    checkpointer."""
+    checkpointer. `checkpointer.adelete_thread` is faked too, for the
+    delete-thread unit test below."""
 
     def __init__(self, messages_by_thread: dict[str, list]):
         self._messages_by_thread = messages_by_thread
+        self.deleted_thread_ids: list[str] = []
+        self.checkpointer = self
 
     async def aget_state(self, config):
         thread_id = config["configurable"]["thread_id"]
         return _FakeSnapshot(self._messages_by_thread[thread_id])
 
+    async def adelete_thread(self, thread_id: str) -> None:
+        self.deleted_thread_ids.append(thread_id)
+
 
 class _FakeOwner:
-    def __init__(self, thread_id: str, created_at, pinned_at=None, user_id: int = 1):
+    def __init__(
+        self, thread_id: str, created_at, pinned_at=None, user_id: int = 1, custom_title=None
+    ):
         self.thread_id = thread_id
         self.created_at = created_at
         self.pinned_at = pinned_at
         self.user_id = user_id
+        self.custom_title = custom_title
 
 
 class _FakeChatThreadStore:
@@ -385,6 +455,19 @@ class _FakeChatThreadStore:
             return None
         owner.pinned_at = datetime.now(UTC) if pinned else None
         return owner
+
+    async def rename(self, thread_id, title):
+        owner = self._owners.get(thread_id)
+        if owner is None:
+            return None
+        owner.custom_title = title
+        return owner
+
+    async def delete_owner(self, thread_id):
+        if thread_id not in self._owners:
+            return False
+        del self._owners[thread_id]
+        return True
 
 
 class _FakeUser:
@@ -440,6 +523,54 @@ async def test_set_chat_thread_pinned_404s_for_a_thread_the_caller_does_not_own(
     with pytest.raises(service_module.HTTPException) as exc_info:
         await service_module.set_chat_thread_pinned("t0", _FakeUser(), store, pinned=True)
     assert exc_info.value.status_code == 404
+
+
+async def test_list_chat_threads_prefers_custom_title_over_derived_title():
+    messages_by_thread = {"t0": [HumanMessage(content="original question")]}
+    owner = _FakeOwner("t0", datetime(2026, 1, 1, tzinfo=UTC), custom_title="Renamed")
+    chat_graph = _FakeChatGraph(messages_by_thread)
+    store = _FakeChatThreadStore([owner])
+
+    page = await service_module.list_chat_threads(chat_graph, _FakeUser(), store, limit=10)
+    assert page.threads[0].title == "Renamed"
+
+
+async def test_rename_chat_thread_updates_the_stored_title():
+    owner = _FakeOwner("t0", datetime(2026, 1, 1, tzinfo=UTC))
+    store = _FakeChatThreadStore([owner])
+
+    await service_module.rename_chat_thread("t0", _FakeUser(), store, title="New title")
+    assert (await store.get_owner("t0")).custom_title == "New title"
+
+
+async def test_rename_chat_thread_service_404s_for_a_thread_the_caller_does_not_own():
+    owner = _FakeOwner("t0", datetime(2026, 1, 1, tzinfo=UTC), user_id=2)
+    store = _FakeChatThreadStore([owner])
+
+    with pytest.raises(service_module.HTTPException) as exc_info:
+        await service_module.rename_chat_thread("t0", _FakeUser(), store, title="nope")
+    assert exc_info.value.status_code == 404
+
+
+async def test_delete_chat_thread_removes_the_owner_row_and_the_checkpoint():
+    owner = _FakeOwner("t0", datetime(2026, 1, 1, tzinfo=UTC))
+    store = _FakeChatThreadStore([owner])
+    chat_graph = _FakeChatGraph({})
+
+    await service_module.delete_chat_thread(chat_graph, "t0", _FakeUser(), store)
+    assert await store.get_owner("t0") is None
+    assert chat_graph.deleted_thread_ids == ["t0"]
+
+
+async def test_delete_chat_thread_service_404s_for_a_thread_the_caller_does_not_own():
+    owner = _FakeOwner("t0", datetime(2026, 1, 1, tzinfo=UTC), user_id=2)
+    store = _FakeChatThreadStore([owner])
+    chat_graph = _FakeChatGraph({})
+
+    with pytest.raises(service_module.HTTPException) as exc_info:
+        await service_module.delete_chat_thread(chat_graph, "t0", _FakeUser(), store)
+    assert exc_info.value.status_code == 404
+    assert chat_graph.deleted_thread_ids == []
 
 
 async def test_upload_file_round_trip(client, auth_headers):

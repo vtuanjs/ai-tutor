@@ -64,10 +64,13 @@ export async function installApiMocks(page: Page, overrides: Partial<MockConfig>
   await page.route("**/health", (route) => route.fulfill({ json: config.health }));
   await installAuthMocks(page, config);
 
-  // Mutable so a spec can pin/unpin and see GET /tutor/chat/threads reflect
-  // it — mirrors the backend's pinned-first ordering (see
-  // ChatThreadStore.list_owners_for_user) closely enough for a UI test.
+  // Mutable so a spec can pin/unpin/rename/delete and see GET
+  // /tutor/chat/threads reflect it — mirrors the backend's pinned-first
+  // ordering (see ChatThreadStore.list_owners_for_user) closely enough for
+  // a UI test.
   const pinnedIds = new Set(config.threads.filter((t) => t.pinned).map((t) => t.thread_id));
+  const titleOverrides = new Map<string, string>();
+  const deletedIds = new Set<string>();
 
   await page.route("**/tutor/**", async (route) => {
     const request = route.request();
@@ -75,7 +78,12 @@ export async function installApiMocks(page: Page, overrides: Partial<MockConfig>
 
     if (pathname === "/tutor/chat/threads" && request.method() === "GET") {
       const threads = config.threads
-        .map((t) => ({ ...t, pinned: pinnedIds.has(t.thread_id) }))
+        .filter((t) => !deletedIds.has(t.thread_id))
+        .map((t) => ({
+          ...t,
+          pinned: pinnedIds.has(t.thread_id),
+          title: titleOverrides.get(t.thread_id) ?? t.title,
+        }))
         .sort((a, b) => Number(b.pinned) - Number(a.pinned));
       return route.fulfill({ json: { threads, has_more: false } });
     }
@@ -94,6 +102,17 @@ export async function installApiMocks(page: Page, overrides: Partial<MockConfig>
       return route.fulfill({
         json: { thread_id: threadMatch[1], messages, has_more: false, next_before: null },
       });
+    }
+
+    if (threadMatch && request.method() === "PATCH") {
+      const { title } = request.postDataJSON() as { title: string };
+      titleOverrides.set(decodeURIComponent(threadMatch[1]), title);
+      return route.fulfill({ status: 204, body: "" });
+    }
+
+    if (threadMatch && request.method() === "DELETE") {
+      deletedIds.add(decodeURIComponent(threadMatch[1]));
+      return route.fulfill({ status: 204, body: "" });
     }
 
     if (pathname === "/tutor/chat/stream" && request.method() === "POST") {

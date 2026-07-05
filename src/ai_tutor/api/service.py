@@ -156,6 +156,34 @@ async def set_chat_thread_pinned(
     await chat_thread_store.set_pinned(thread_id, pinned)
 
 
+async def rename_chat_thread(
+    thread_id: str, current_user: User, chat_thread_store: ChatThreadStore, *, title: str
+) -> None:
+    """404s (not 403) for a thread the caller doesn't own, same
+    existence-hiding rule as `get_chat_thread`."""
+    owner = await chat_thread_store.get_owner(thread_id)
+    if owner is None or owner.user_id != current_user.id:
+        raise HTTPException(status_code=404, detail=f"Thread {thread_id!r} not found")
+    await chat_thread_store.rename(thread_id, title)
+
+
+async def delete_chat_thread(
+    chat_graph: CompiledStateGraph,
+    thread_id: str,
+    current_user: User,
+    chat_thread_store: ChatThreadStore,
+) -> None:
+    """404s (not 403) for a thread the caller doesn't own, same
+    existence-hiding rule as `get_chat_thread`. Removes both the ownership
+    row and the thread's checkpointed history — the checkpointer has no
+    notion of ownership, so this is the one place that must delete both."""
+    owner = await chat_thread_store.get_owner(thread_id)
+    if owner is None or owner.user_id != current_user.id:
+        raise HTTPException(status_code=404, detail=f"Thread {thread_id!r} not found")
+    await chat_thread_store.delete_owner(thread_id)
+    await chat_graph.checkpointer.adelete_thread(thread_id)
+
+
 async def build_chat_state_and_context(
     body: ChatRequest, object_store: ObjectStore
 ) -> tuple[TutorState, TutorContext]:
@@ -261,9 +289,9 @@ async def list_chat_threads(
         snapshot = await chat_graph.aget_state({"configurable": {"thread_id": owner.thread_id}})
         messages = snapshot.values.get("messages", [])
         first_user_message = next((m for m in messages if isinstance(m, HumanMessage)), None)
-        if first_user_message is None:
+        if first_user_message is None and owner.custom_title is None:
             continue
-        title = message_text(first_user_message)[:_THREAD_TITLE_MAX_LEN]
+        title = owner.custom_title or message_text(first_user_message)[:_THREAD_TITLE_MAX_LEN]
         threads.append(
             ChatThreadSummary(
                 thread_id=owner.thread_id,
