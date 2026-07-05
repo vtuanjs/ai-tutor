@@ -417,6 +417,24 @@ async def test_build_chat_model_rides_openai_wire_format_for_groq(monkeypatch):
     assert seen_kwargs["api_key"] == "gsk-test"
 
 
+async def test_build_chat_model_rides_openai_wire_format_for_hyperbolic(monkeypatch):
+    from ai_gateway.client_factory import build_chat_model
+    from ai_gateway.settings import Settings
+
+    seen_kwargs = {}
+
+    def fake_init_chat_model(model, **kwargs):
+        seen_kwargs.update(kwargs)
+        return "client"
+
+    monkeypatch.setattr("ai_gateway.client_factory.init_chat_model", fake_init_chat_model)
+    settings = Settings(_env_file=None, HYPERBOLIC_API_KEY="hyp-test")
+    build_chat_model(settings, "hyperbolic:meta-llama/Llama-3.3-70B-Instruct", 0.0)
+    assert seen_kwargs["model_provider"] == "openai"
+    assert seen_kwargs["base_url"] == "https://api.hyperbolic.xyz/v1"
+    assert seen_kwargs["api_key"] == "hyp-test"
+
+
 async def test_build_chat_model_sends_ollama_cloud_key_as_bearer_header(monkeypatch):
     from ai_gateway.client_factory import build_chat_model
     from ai_gateway.settings import Settings

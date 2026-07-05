@@ -34,6 +34,9 @@ MODEL_PRICING_USD_PER_MILLION: dict[Model, tuple[float, float]] = {
     Model.GROQ_LLAMA_3_1_8B: (0.05, 0.08),
     Model.GROQ_LLAMA_3_3_70B: (0.59, 0.79),
     Model.GROQ_GPT_OSS_120B: (0.15, 0.75),
+    Model.HYPERBOLIC_LLAMA_3_1_8B: (0.10, 0.10),
+    Model.HYPERBOLIC_LLAMA_3_3_70B: (0.40, 0.40),
+    Model.HYPERBOLIC_DEEPSEEK_V3: (0.25, 1.00),
 }
 
 

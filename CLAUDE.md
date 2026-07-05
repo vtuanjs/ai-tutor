@@ -13,7 +13,7 @@ Project skills in `.claude/skills/` cover the recurring workflows — invoke the
 
 ## What this is
 
-Multi-agent AI tutor backend built on **LangGraph**, with a **multi-provider AI gateway** (circuit breaker + fallback chains). Every task, tiered or not, is cloud-first — OpenAI, Anthropic, Google, Alibaba (DashScope/Qwen), and Groq (fast open-weight models) are tried in order — with Ollama Cloud (`OLLAMA_API_KEY`, free tier available) as the last-resort fallback if every other cloud provider is unreachable, fails, or has no key configured. Local Ollama is no longer in any default chain — dropped as too weak a fallback model; `just ollama-up` + overriding `OLLAMA_API_URL` back to `http://localhost:11434` still lets a developer run fully offline if they want to.
+Multi-agent AI tutor backend built on **LangGraph**, with a **multi-provider AI gateway** (circuit breaker + fallback chains). Every task, tiered or not, is cloud-first — OpenAI, Anthropic, Google, Alibaba (DashScope/Qwen), Groq (fast open-weight models), GitHub Models (free-tier OpenAI/Meta/Microsoft catalog), and Hyperbolic (low-cost GPU-cloud host for open-weight models) are tried in order — with Ollama Cloud (`OLLAMA_API_KEY`, free tier available) as the last-resort fallback if every other cloud provider is unreachable, fails, or has no key configured. Local Ollama is no longer in any default chain — dropped as too weak a fallback model; `just ollama-up` + overriding `OLLAMA_API_URL` back to `http://localhost:11434` still lets a developer run fully offline if they want to.
 
 ## Commands
 

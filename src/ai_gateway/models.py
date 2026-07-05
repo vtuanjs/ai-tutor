@@ -59,6 +59,14 @@ class Model(str, Enum):
     GROQ_LLAMA_3_3_70B = "llama-3.3-70b-versatile"
     GROQ_GPT_OSS_120B = "openai/gpt-oss-120b"
 
+    # Hyperbolic (https://hyperbolic.ai) — a GPU-cloud host serving
+    # open-weight models at low cost, OpenAI-wire-format (see
+    # Provider.HYPERBOLIC). Text-only (no vision), tool-calling supported —
+    # both match MODEL_CAPABILITIES' defaults, so no explicit entry needed.
+    HYPERBOLIC_LLAMA_3_1_8B = "meta-llama/Llama-3.1-8B-Instruct"
+    HYPERBOLIC_LLAMA_3_3_70B = "meta-llama/Llama-3.3-70B-Instruct"
+    HYPERBOLIC_DEEPSEEK_V3 = "deepseek-ai/DeepSeek-V3"
+
     def __str__(self) -> str:
         return self.value
 
@@ -124,6 +132,9 @@ MODEL_CONTEXT_WINDOW: dict[Model, int] = {
     Model.GROQ_GPT_OSS_120B: 131_072,
     Model.OLLAMA_GPT_OSS_20B_CLOUD: 131_072,
     Model.OLLAMA_GPT_OSS_120B_CLOUD: 131_072,
+    Model.HYPERBOLIC_LLAMA_3_1_8B: 131_072,
+    Model.HYPERBOLIC_LLAMA_3_3_70B: 131_072,
+    Model.HYPERBOLIC_DEEPSEEK_V3: 131_072,
 }
 
 
@@ -161,4 +172,7 @@ MODEL_MAX_COMPLETION_TOKENS: dict[Model, int] = {
     Model.GROQ_GPT_OSS_120B: 8_192,
     Model.OLLAMA_GPT_OSS_20B_CLOUD: 8_192,
     Model.OLLAMA_GPT_OSS_120B_CLOUD: 8_192,
+    Model.HYPERBOLIC_LLAMA_3_1_8B: 8_192,
+    Model.HYPERBOLIC_LLAMA_3_3_70B: 8_192,
+    Model.HYPERBOLIC_DEEPSEEK_V3: 8_192,
 }

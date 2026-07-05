@@ -33,6 +33,10 @@ jobs:
     if: github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     env:
       OLLAMA_API_KEY: ${{ secrets.OLLAMA_API_KEY }}
+      LANGFUSE_SECRET_KEY: ${{ secrets.LANGFUSE_SECRET_KEY }}
+      LANGFUSE_PUBLIC_KEY: ${{ secrets.LANGFUSE_PUBLIC_KEY }}
+      LANGFUSE_BASE_URL: ${{ secrets.LANGFUSE_BASE_URL }}
+      OTEL_SERVICE_NAME: ai-tutor
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v3

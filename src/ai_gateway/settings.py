@@ -29,6 +29,8 @@ class Settings(BaseSettings):
     alibaba_api_key: str = ""
     anyapi_api_key: str = ""
     groq_api_key: str = ""
+    github_model_key: str = Field(default="", validation_alias="GITHUB_MODEL_KEY")
+    hyperbolic_api_key: str = Field(default="", validation_alias="HYPERBOLIC_API_KEY")
 
     # Optional override of OpenAI's own endpoint (api.openai.com) — e.g. a
     # corporate proxy in front of it. Leave unset for the default. Not used to
@@ -99,6 +101,29 @@ class Settings(BaseSettings):
         validation_alias="GROQ_API_URL",
     )
 
+    # GitHub Models (https://github.com/marketplace/models) — a free-tier,
+    # rate-limited catalog of OpenAI/Meta/Microsoft/etc. models, authenticated
+    # with a GitHub PAT and speaking the OpenAI-compatible wire format.
+    # Separate provider from openai_base_url (own credentials, own circuit
+    # breaker), same shape as Provider.ALIBABA/ANYAPI/GROQ — see
+    # Provider.GITHUB and client_factory.build_chat_model. Model ids reuse the
+    # same "openai/gpt-4o-mini"/"openai/gpt-4o" slugs as Provider.OPENROUTER
+    # (GitHub Models' catalog uses the same "publisher/model-name" format).
+    github_base_url: str = Field(
+        default="https://models.github.ai/inference",
+        validation_alias="GITHUB_MODELS_API_URL",
+    )
+
+    # Hyperbolic (https://hyperbolic.ai) — a GPU-cloud host serving open-weight
+    # models (Llama, DeepSeek, Qwen, ...) at low cost, OpenAI-compatible wire
+    # format. Separate provider from openai_base_url (own credentials, own
+    # circuit breaker), same shape as Provider.ALIBABA/ANYAPI/GROQ/GITHUB —
+    # see Provider.HYPERBOLIC and client_factory.build_chat_model.
+    hyperbolic_base_url: str = Field(
+        default="https://api.hyperbolic.xyz/v1",
+        validation_alias="HYPERBOLIC_API_URL",
+    )
+
     # Ollama Cloud (https://ollama.com) — the free/paid hosted last-resort
     # fallback (see Ollama Cloud pricing: a free tier exists, rate-limited).
     # Requires OLLAMA_API_KEY below; client_factory.build_chat_model sends it
@@ -118,7 +143,9 @@ class Settings(BaseSettings):
     default_model_chain: list[str] = Field(
         default_factory=lambda: [
             Provider.OPENROUTER.model_id(Model.GPT_4O_MINI),
+            Provider.GITHUB.model_id(Model.GPT_4O),
             Provider.GROQ.model_id(Model.GROQ_LLAMA_3_3_70B),
+            Provider.HYPERBOLIC.model_id(Model.HYPERBOLIC_LLAMA_3_3_70B),
             Provider.ANYAPI.model_id(Model.ANYAPI_CLAUDE_HAIKU_4_5),
             Provider.ANYAPI.model_id(Model.ANYAPI_GEMINI_2_5_FLASH),
             Provider.ALIBABA.model_id(Model.QWEN_PLUS),
@@ -147,7 +174,9 @@ class Settings(BaseSettings):
         default_factory=lambda: {
             ModelTier.LIGHT: [
                 Provider.OPENROUTER.model_id(Model.GPT_4O_MINI),
+                Provider.GITHUB.model_id(Model.GPT_4O_MINI),
                 Provider.GROQ.model_id(Model.GROQ_LLAMA_3_1_8B),
+                Provider.HYPERBOLIC.model_id(Model.HYPERBOLIC_LLAMA_3_1_8B),
                 Provider.ANYAPI.model_id(Model.ANYAPI_CLAUDE_HAIKU_4_5),
                 Provider.ANYAPI.model_id(Model.ANYAPI_GEMINI_2_5_FLASH),
                 Provider.ALIBABA.model_id(Model.QWEN_TURBO),
@@ -156,7 +185,9 @@ class Settings(BaseSettings):
             ],
             ModelTier.STANDARD: [
                 Provider.OPENROUTER.model_id(Model.GPT_4O_MINI),
+                Provider.GITHUB.model_id(Model.GPT_4O_MINI),
                 Provider.GROQ.model_id(Model.GROQ_LLAMA_3_3_70B),
+                Provider.HYPERBOLIC.model_id(Model.HYPERBOLIC_LLAMA_3_3_70B),
                 Provider.ANYAPI.model_id(Model.ANYAPI_CLAUDE_HAIKU_4_5),
                 Provider.ANYAPI.model_id(Model.ANYAPI_GEMINI_2_5_FLASH),
                 Provider.ALIBABA.model_id(Model.QWEN_PLUS),
@@ -165,7 +196,9 @@ class Settings(BaseSettings):
             ],
             ModelTier.HEAVY: [
                 Provider.OPENROUTER.model_id(Model.GPT_4O),
+                Provider.GITHUB.model_id(Model.GPT_4O),
                 Provider.GROQ.model_id(Model.GROQ_GPT_OSS_120B),
+                Provider.HYPERBOLIC.model_id(Model.HYPERBOLIC_DEEPSEEK_V3),
                 Provider.ANYAPI.model_id(Model.ANYAPI_CLAUDE_SONNET_5),
                 Provider.ANYAPI.model_id(Model.ANYAPI_GEMINI_2_5_PRO),
                 Provider.ALIBABA.model_id(Model.QWEN_MAX),

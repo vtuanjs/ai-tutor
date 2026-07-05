@@ -25,6 +25,8 @@ PROVIDER_KEY_FIELDS = {
     Provider.ANYAPI: "anyapi_api_key",
     Provider.GROQ: "groq_api_key",
     Provider.OLLAMA: "ollama_api_key",
+    Provider.GITHUB: "github_model_key",
+    Provider.HYPERBOLIC: "hyperbolic_api_key",
 }
 
 
@@ -101,6 +103,18 @@ def build_chat_model(
         # ride "openai" with its own base_url/key, same pattern as Alibaba.
         kwargs["model_provider"] = "openai"
         kwargs["base_url"] = settings.groq_base_url
+    if provider_enum == Provider.GITHUB:
+        # GitHub Models (https://github.com/marketplace/models) speaks the
+        # OpenAI wire format too — ride "openai" with its own base_url/key,
+        # same pattern as Alibaba/AnyAPI/Groq.
+        kwargs["model_provider"] = "openai"
+        kwargs["base_url"] = settings.github_base_url
+    if provider_enum == Provider.HYPERBOLIC:
+        # Hyperbolic (https://hyperbolic.ai) speaks the OpenAI wire format
+        # too — ride "openai" with its own base_url/key, same pattern as
+        # Alibaba/AnyAPI/Groq/GitHub.
+        kwargs["model_provider"] = "openai"
+        kwargs["base_url"] = settings.hyperbolic_base_url
     if thinking:
         kwargs.update(thinking_kwargs(provider_enum, thinking_budget_tokens))
     return init_chat_model(model, **kwargs)
