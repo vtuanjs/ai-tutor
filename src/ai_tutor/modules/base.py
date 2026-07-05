@@ -51,7 +51,7 @@ class BaseModule(ABC, Generic[InputT, OutputT]):
         `ai_gateway.multimodal.image_content_block`) when the input carries
         an image."""
 
-    async def run(self, data: InputT) -> OutputT:
+    async def run(self, data: InputT, *, config: dict | None = None) -> OutputT:
         result = await self.gateway.chat(
             [
                 SystemMessage(content=self.config.system_prompt),
@@ -63,5 +63,6 @@ class BaseModule(ABC, Generic[InputT, OutputT]):
             max_tokens=self.config.max_tokens,
             thinking=self.config.thinking,
             thinking_budget_tokens=self.config.thinking_budget_tokens,
+            config=config,
         )
         return result  # type: ignore[return-value] — gateway parsed into output_schema

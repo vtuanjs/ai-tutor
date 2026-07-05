@@ -43,7 +43,8 @@ class TutorFlow:
         self.context = context
         self.gateway = gateway or get_gateway()
 
-    async def generate_hints(self) -> HintOutput:
+    @observe(name="generate_hints")
+    async def generate_hints(self, *, config: dict | None = None) -> HintOutput:
         module = HintModule(
             ModuleConfig(
                 model_chain=self.context.hint_model_chain,
@@ -58,10 +59,12 @@ class TutorFlow:
                 question=self.state.question or "",
                 student_attempt=self.state.student_attempt,
                 image_url=self.state.question_image_url,
-            )
+            ),
+            config=config,
         )
 
-    async def generate_solution(self) -> SolutionOutput:
+    @observe(name="generate_solution")
+    async def generate_solution(self, *, config: dict | None = None) -> SolutionOutput:
         module = SolutionModule(
             ModuleConfig(
                 model_chain=self.context.solution_model_chain,
@@ -76,11 +79,12 @@ class TutorFlow:
         return await module.run(
             SolutionInput(
                 question=self.state.question or "", image_url=self.state.question_image_url
-            )
+            ),
+            config=config,
         )
 
     @observe(name="chat_reply")
-    async def chat_reply(self) -> list[BaseMessage]:
+    async def chat_reply(self, *, config: dict | None = None) -> list[BaseMessage]:
         """One conversational turn over the accumulated message history.
 
         Runs a bounded tool loop (Reason -> Act -> Observe) when the context
@@ -113,6 +117,7 @@ class TutorFlow:
             temperature=self.context.memory_temperature,
             system_prompt=self.context.memory_system_prompt,
             max_tokens=self.context.memory_max_tokens,
+            config=config,
         )
         self.state.chat_summary = summary
 
@@ -148,6 +153,7 @@ class TutorFlow:
                     temperature=self.context.chat_temperature,
                     tools=tools,
                     max_tokens=self.context.chat_max_tokens,
+                    config=config,
                 )
             except GatewayError:
                 # No tool-capable model available (e.g. keyless local dev on
@@ -194,6 +200,7 @@ class TutorFlow:
                 model_chain=self.context.chat_model_chain,
                 temperature=self.context.chat_temperature,
                 max_tokens=self.context.chat_max_tokens,
+                config=config,
             )
         except GatewayError:
             logger.warning("Final post-tool-loop gateway call failed; no model available")

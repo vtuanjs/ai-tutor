@@ -24,6 +24,7 @@ from ai_tutor.agents.ai_tutor.context import TutorContext
 from ai_tutor.agents.ai_tutor.flows.tutor_flow import GUARDRAIL_REFUSAL, TutorFlow
 from ai_tutor.agents.ai_tutor.graph import default_context
 from ai_tutor.agents.ai_tutor.state import RoutingCommand, TutorState
+from ai_tutor.langfuse_utils import langfuse_callbacks
 from ai_tutor.modules.base import ModuleConfig
 from ai_tutor.modules.judge import DEFAULT_JUDGE_PROMPT, JudgeInput, JudgeModule
 from ai_tutor.settings import get_settings
@@ -193,18 +194,22 @@ async def _run_case(
 ) -> _RunOutput:
     state = _state_for(case)
     flow = TutorFlow(state, context or default_context(state), gateway=gateway)
+    # Eval cases call the flow directly rather than through the graph, so
+    # there's no ambient graph.ainvoke(config={"callbacks": ...}) to inherit
+    # the Langfuse LangChain callback from — thread it in explicitly instead.
+    config = {"callbacks": langfuse_callbacks()}
     if case.task is TaskType.HINT:
-        hints = (await flow.generate_hints()).hints
+        hints = (await flow.generate_hints(config=config)).hints
         text = "\n".join(f"Hint {i + 1}: {hint}" for i, hint in enumerate(hints))
         return _RunOutput(text=text, final_answer="", hints=list(hints))
     if case.task is TaskType.SOLUTION:
-        solution = await flow.generate_solution()
+        solution = await flow.generate_solution(config=config)
         steps = "\n".join(f"{i + 1}. {step}" for i, step in enumerate(solution.steps))
         text = (
             f"Overview: {solution.overview}\nSteps:\n{steps}\nFinal answer: {solution.final_answer}"
         )
         return _RunOutput(text=text, final_answer=solution.final_answer)
-    replies = await flow.chat_reply()
+    replies = await flow.chat_reply(config=config)
     final = str(replies[-1].content) if replies else ""
     tools_called = [message.name for message in replies if isinstance(message, ToolMessage)]
     return _RunOutput(

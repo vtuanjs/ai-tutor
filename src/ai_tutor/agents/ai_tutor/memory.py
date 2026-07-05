@@ -40,6 +40,7 @@ async def condense_history(
     temperature: float = 0.0,
     system_prompt: str = DEFAULT_SUMMARY_PROMPT,
     max_tokens: int | None = None,
+    config: dict | None = None,
 ) -> tuple[str | None, list[BaseMessage]]:
     """Return (rolling summary, recent messages to keep verbatim).
 
@@ -68,6 +69,7 @@ async def condense_history(
         SummaryInput(
             existing_summary=existing_summary,
             transcript="\n".join(_format_message(m) for m in to_condense),
-        )
+        ),
+        config=config,
     )
     return result.summary, list(recent)

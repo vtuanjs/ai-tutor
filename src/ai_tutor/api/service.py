@@ -8,14 +8,12 @@ FastAPI's routing decorators.
 
 import json
 import logging
-import os
 import re
 from enum import StrEnum
 
 from fastapi import HTTPException
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage
 from langfuse import propagate_attributes
-from langfuse.langchain import CallbackHandler as LangfuseCallbackHandler
 from langgraph.graph.state import CompiledStateGraph
 
 from ai_tutor.agents.ai_tutor.context import TutorContext
@@ -29,6 +27,7 @@ from ai_tutor.api.schemas import (
     ChatThreadSummary,
     QuestionRequest,
 )
+from ai_tutor.langfuse_utils import langfuse_callbacks
 from ai_tutor.modules.hint import HintOutput
 from ai_tutor.modules.solution import SolutionOutput
 from api import FILES_PATH_PREFIX
@@ -75,17 +74,6 @@ async def hydrate_image_url(image_path: str | None, object_store: ObjectStore) -
         return None
     data, content_type = await object_store.get(object_key_from_path(image_path))
     return image_content_block(data, content_type)["image_url"]["url"]
-
-
-def langfuse_callbacks() -> list:
-    """Node/tool-call tracing for graph invocations, via Langfuse's LangChain
-    callback handler. Only attached when Langfuse cloud creds are set
-    (LANGFUSE_PUBLIC_KEY/LANGFUSE_SECRET_KEY/LANGFUSE_BASE_URL) — otherwise
-    this is a no-op, same "keyless = free local dev" pattern as the model
-    providers in ai_gateway.settings."""
-    if not os.environ.get("LANGFUSE_PUBLIC_KEY"):
-        return []
-    return [LangfuseCallbackHandler()]
 
 
 def message_text(message: BaseMessage) -> str:
