@@ -56,6 +56,9 @@ body {
   border-radius: 8px;
   padding: 8px 10px !important;
   border-bottom: none !important;
+  display: flex !important;
+  align-items: center;
+  gap: 4px;
 }
 .chat-thread-item:hover {
   background: rgba(255, 255, 255, 0.06);
@@ -65,6 +68,29 @@ body {
 }
 .chat-thread-title {
   max-width: 100%;
+  flex: 1;
+  min-width: 0;
+}
+
+.chat-thread-pin {
+  flex-shrink: 0;
+  opacity: 0.35;
+}
+.chat-thread-item:hover .chat-thread-pin,
+.chat-thread-pin.pinned {
+  opacity: 1;
+}
+
+.chat-thread-list {
+  overflow-y: auto;
+  max-height: 65vh;
+}
+
+.chat-thread-list-status {
+  display: block;
+  text-align: center;
+  padding: 8px 0;
+  font-size: 0.85em;
 }
 
 .chat-main {
@@ -84,6 +110,12 @@ body {
   border: 1px solid rgba(255, 255, 255, 0.08);
   border-radius: 10px;
   margin-bottom: 0.9rem;
+}
+
+.chat-log-status {
+  text-align: center;
+  font-size: 0.85em;
+  padding-bottom: 0.3rem;
 }
 
 .chat-main.drag-active .chat-log {

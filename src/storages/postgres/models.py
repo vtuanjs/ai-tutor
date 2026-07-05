@@ -28,13 +28,19 @@ class User(SQLModel, table=True):
 class ChatThreadOwner(SQLModel, table=True):
     """Maps a LangGraph chat `thread_id` to the user who started it, so
     `/tutor/chat/*` can scope listing/reading to the caller — the
-    checkpointer itself has no notion of ownership."""
+    checkpointer itself has no notion of ownership. The sidebar's ordering
+    is a real `ORDER BY pinned_at DESC NULLS LAST, created_at DESC
+    LIMIT/OFFSET` SQL query (`PostgresChatThreadStore.list_owners_for_user`)
+    rather than sorting in application code: pinned threads (`pinned_at` set
+    via `set_pinned`) float to the top, most-recently-pinned first, then
+    everything else newest-created first."""
 
     __tablename__ = "chatthreadowners"
 
     thread_id: str = Field(primary_key=True)
     user_id: int = Field(foreign_key="users.id", index=True)
-    created_at: datetime = Field(default_factory=_utcnow)
+    created_at: datetime = Field(default_factory=_utcnow, index=True)
+    pinned_at: datetime | None = Field(default=None, index=True)
 
 
 class RefreshToken(SQLModel, table=True):

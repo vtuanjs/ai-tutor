@@ -50,6 +50,16 @@ export async function postJSON<T>(url: string, body: unknown): Promise<T> {
   return res.json();
 }
 
+// For no-body POST/DELETE endpoints that reply 204 (e.g. thread pin/unpin)
+// — no JSON response to parse, unlike postJSON.
+export async function sendNoContent(url: string, method: "POST" | "DELETE"): Promise<void> {
+  const res = await authedFetch(url, { method });
+  if (!res.ok) {
+    const detail = await res.json().catch(() => null);
+    throw new Error(detail?.detail || `HTTP ${res.status}`);
+  }
+}
+
 interface UploadResponse {
   path: string;
 }

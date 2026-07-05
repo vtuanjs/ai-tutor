@@ -22,12 +22,29 @@ if config.config_file_name is not None:
 target_metadata = SQLModel.metadata
 
 
+# Tables LangGraph's AsyncPostgresSaver.setup() creates/owns for its own
+# checkpointing (see `lifespan` in ai_tutor/api/app.py) — not modeled in
+# SQLModel.metadata, so autogenerate would otherwise propose dropping them
+# every time, same reasoning as goose_seed_revisions below.
+_LANGGRAPH_CHECKPOINT_TABLES = {
+    "checkpoints",
+    "checkpoint_blobs",
+    "checkpoint_writes",
+    "checkpoint_migrations",
+}
+
+
 def include_object(object, name, type_, reflected, compare_to):
     # goose_seed_revisions is goose's own tracking table for db/seed/*.sql
     # (see `just seed`) — not part of the app's schema, so autogenerate
     # must never propose dropping/altering it.
     if type_ == "table" and name == "goose_seed_revisions":
         return False
+    if type_ == "table" and name in _LANGGRAPH_CHECKPOINT_TABLES:
+        return False
+    if type_ == "index" and getattr(object, "table", None) is not None:
+        if object.table.name in _LANGGRAPH_CHECKPOINT_TABLES:
+            return False
     return True
 
 

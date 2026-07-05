@@ -17,7 +17,9 @@ test("signs in and lands on the tutor page", async ({ page }) => {
   );
   await page.route("**/auth/me", (route) => route.fulfill({ json: USER }));
   await page.route("**/health", (route) => route.fulfill({ json: { status: "ok", circuits: {} } }));
-  await page.route("**/tutor/chat/threads", (route) => route.fulfill({ json: [] }));
+  await page.route("**/tutor/chat/threads*", (route) =>
+    route.fulfill({ json: { threads: [], has_more: false } })
+  );
 
   await page.goto("/login");
   await page.getByLabel("Email").fill(USER.email);
@@ -50,7 +52,9 @@ test("sign out returns to the login page", async ({ page }) => {
   await page.route("**/auth/me", (route) => route.fulfill({ json: USER }));
   await page.route("**/auth/logout", (route) => route.fulfill({ status: 204, body: "" }));
   await page.route("**/health", (route) => route.fulfill({ json: { status: "ok", circuits: {} } }));
-  await page.route("**/tutor/chat/threads", (route) => route.fulfill({ json: [] }));
+  await page.route("**/tutor/chat/threads*", (route) =>
+    route.fulfill({ json: { threads: [], has_more: false } })
+  );
 
   await page.goto("/");
   await expect(page.getByText(USER.email)).toBeVisible();

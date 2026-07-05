@@ -13,9 +13,16 @@ export function sseBody(events: SseEvent[]): string {
   return events.map(({ event, data }) => `event: ${event}\ndata: ${data}`).join("\n\n") + "\n\n";
 }
 
+interface MockThread {
+  thread_id: string;
+  title: string;
+  created_at: string;
+  pinned: boolean;
+}
+
 interface MockConfig {
   health: { status: string; circuits: Record<string, string> };
-  threads: unknown[];
+  threads: MockThread[];
   threadDetails: Record<string, unknown>;
   chatStreamEvents: SseEvent[];
   hints: { hints: string[] };
@@ -57,19 +64,36 @@ export async function installApiMocks(page: Page, overrides: Partial<MockConfig>
   await page.route("**/health", (route) => route.fulfill({ json: config.health }));
   await installAuthMocks(page, config);
 
+  // Mutable so a spec can pin/unpin and see GET /tutor/chat/threads reflect
+  // it — mirrors the backend's pinned-first ordering (see
+  // ChatThreadStore.list_owners_for_user) closely enough for a UI test.
+  const pinnedIds = new Set(config.threads.filter((t) => t.pinned).map((t) => t.thread_id));
+
   await page.route("**/tutor/**", async (route) => {
     const request = route.request();
     const { pathname } = new URL(request.url());
 
     if (pathname === "/tutor/chat/threads" && request.method() === "GET") {
-      return route.fulfill({ json: config.threads });
+      const threads = config.threads
+        .map((t) => ({ ...t, pinned: pinnedIds.has(t.thread_id) }))
+        .sort((a, b) => Number(b.pinned) - Number(a.pinned));
+      return route.fulfill({ json: { threads, has_more: false } });
     }
 
-    const threadMatch = pathname.match(/^\/tutor\/chat\/threads\/(.+)$/);
+    const pinMatch = pathname.match(/^\/tutor\/chat\/threads\/([^/]+)\/pin$/);
+    if (pinMatch && (request.method() === "POST" || request.method() === "DELETE")) {
+      if (request.method() === "POST") pinnedIds.add(pinMatch[1]);
+      else pinnedIds.delete(pinMatch[1]);
+      return route.fulfill({ status: 204, body: "" });
+    }
+
+    const threadMatch = pathname.match(/^\/tutor\/chat\/threads\/([^/]+)$/);
     if (threadMatch && request.method() === "GET") {
       const messages = config.threadDetails[decodeURIComponent(threadMatch[1])];
       if (!messages) return route.fulfill({ status: 404, json: { detail: "Thread not found" } });
-      return route.fulfill({ json: { thread_id: threadMatch[1], messages } });
+      return route.fulfill({
+        json: { thread_id: threadMatch[1], messages, has_more: false, next_before: null },
+      });
     }
 
     if (pathname === "/tutor/chat/stream" && request.method() === "POST") {

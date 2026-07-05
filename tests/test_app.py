@@ -4,12 +4,15 @@ UI's live status line must be driven by `status` SSE events emitted mid-flow
 via `emit_status`; and chat threads must stay scoped to the user that
 created them."""
 
+from datetime import UTC, datetime
+
 import pytest
-from langchain_core.messages import AIMessage
+from langchain_core.messages import AIMessage, HumanMessage
 from langgraph.checkpoint.memory import InMemorySaver
 
 from ai_gateway import GatewayError
 from ai_tutor.api import app as app_module
+from ai_tutor.api import service as service_module
 from ai_tutor.status import emit_status
 
 
@@ -189,6 +192,254 @@ async def test_a_user_cannot_read_another_users_chat_thread(client, monkeypatch)
 
     assert owner_response.status_code == 200
     assert other_response.status_code == 404
+
+
+async def test_get_chat_thread_paginates_messages_scroll_up_style(
+    client, auth_headers, monkeypatch
+):
+    """Older messages are fetched page-by-page via `before`/`next_before`,
+    newest page first — the shape the web client uses to lazy-load history
+    as the user scrolls up."""
+
+    async def fake_astream(state, config, context=None, stream_mode=None):
+        yield ("updates", {"chat": {"messages": [AIMessage(content="ok")]}})
+
+    monkeypatch.setattr(app_module.chat_graph, "astream", fake_astream)
+    async with client.stream(
+        "POST", "/tutor/chat/stream", json={"message": "hi"}, headers=auth_headers
+    ) as response:
+        body = b""
+        async for chunk in response.aiter_bytes():
+            body += chunk
+    thread_line = next(line for line in body.decode().splitlines() if line.startswith("data:"))
+    thread_id = thread_line.removeprefix("data:").strip()
+
+    full_history = []
+    for i in range(5):
+        full_history.append(HumanMessage(content=f"q{i}"))
+        full_history.append(AIMessage(content=f"a{i}"))
+
+    class FakeSnapshot:
+        values = {"messages": full_history}
+
+    async def fake_aget_state(config):
+        return FakeSnapshot()
+
+    monkeypatch.setattr(app_module.chat_graph, "aget_state", fake_aget_state)
+
+    page1 = await client.get(f"/tutor/chat/threads/{thread_id}?limit=4", headers=auth_headers)
+    body1 = page1.json()
+    assert [m["content"] for m in body1["messages"]] == ["q3", "a3", "q4", "a4"]
+    assert body1["has_more"] is True
+    assert body1["next_before"] == 6
+
+    page2 = await client.get(
+        f"/tutor/chat/threads/{thread_id}?limit=4&before={body1['next_before']}",
+        headers=auth_headers,
+    )
+    body2 = page2.json()
+    assert [m["content"] for m in body2["messages"]] == ["q1", "a1", "q2", "a2"]
+    assert body2["has_more"] is True
+    assert body2["next_before"] == 2
+
+    page3 = await client.get(
+        f"/tutor/chat/threads/{thread_id}?limit=4&before={body2['next_before']}",
+        headers=auth_headers,
+    )
+    body3 = page3.json()
+    assert [m["content"] for m in body3["messages"]] == ["q0", "a0"]
+    assert body3["has_more"] is False
+    assert body3["next_before"] is None
+
+
+async def _create_owned_thread(
+    client, headers, monkeypatch, messages_by_thread: dict, reply: str = "ok"
+) -> str:
+    """Creates a thread via the real streaming endpoint (so ownership is a
+    real DB row), and registers its first message in `messages_by_thread` so
+    a single shared `aget_state` fake (see the caller) can answer
+    `list_chat_threads`' per-thread title lookup for every thread created
+    this way."""
+
+    async def fake_astream(state, config, context=None, stream_mode=None):
+        yield ("updates", {"chat": {"messages": [AIMessage(content=reply)]}})
+
+    async def fake_aget_state(config):
+        thread_id = config["configurable"]["thread_id"]
+
+        class FakeSnapshot:
+            values = {"messages": messages_by_thread[thread_id]}
+
+        return FakeSnapshot()
+
+    monkeypatch.setattr(app_module.chat_graph, "astream", fake_astream)
+    monkeypatch.setattr(app_module.chat_graph, "aget_state", fake_aget_state)
+    async with client.stream(
+        "POST", "/tutor/chat/stream", json={"message": reply}, headers=headers
+    ) as response:
+        body = b""
+        async for chunk in response.aiter_bytes():
+            body += chunk
+    thread_line = next(line for line in body.decode().splitlines() if line.startswith("data:"))
+    thread_id = thread_line.removeprefix("data:").strip()
+    messages_by_thread[thread_id] = [HumanMessage(content=reply)]
+    return thread_id
+
+
+async def test_pin_and_unpin_chat_thread_reorders_the_sidebar(client, auth_headers, monkeypatch):
+    messages_by_thread: dict = {}
+    older = await _create_owned_thread(
+        client, auth_headers, monkeypatch, messages_by_thread, reply="older thread"
+    )
+    newer = await _create_owned_thread(
+        client, auth_headers, monkeypatch, messages_by_thread, reply="newer thread"
+    )
+
+    before = await client.get("/tutor/chat/threads", headers=auth_headers)
+    assert [t["thread_id"] for t in before.json()["threads"]] == [newer, older]
+
+    pin_response = await client.post(f"/tutor/chat/threads/{older}/pin", headers=auth_headers)
+    assert pin_response.status_code == 204
+
+    after_pin = await client.get("/tutor/chat/threads", headers=auth_headers)
+    threads = after_pin.json()["threads"]
+    assert [t["thread_id"] for t in threads] == [older, newer]
+    assert [t["pinned"] for t in threads] == [True, False]
+
+    unpin_response = await client.delete(f"/tutor/chat/threads/{older}/pin", headers=auth_headers)
+    assert unpin_response.status_code == 204
+
+    after_unpin = await client.get("/tutor/chat/threads", headers=auth_headers)
+    assert [t["thread_id"] for t in after_unpin.json()["threads"]] == [newer, older]
+
+
+async def test_pin_chat_thread_requires_authentication(client):
+    response = await client.post("/tutor/chat/threads/some-id/pin")
+    assert response.status_code == 401
+
+
+async def test_pin_chat_thread_404s_for_a_thread_the_caller_does_not_own(client, monkeypatch):
+    owner_headers = await _register_and_login(client, "pin-owner@example.com")
+    other_headers = await _register_and_login(client, "pin-other@example.com")
+    thread_id = await _create_owned_thread(client, owner_headers, monkeypatch, {})
+
+    response = await client.post(f"/tutor/chat/threads/{thread_id}/pin", headers=other_headers)
+    assert response.status_code == 404
+
+
+class _FakeSnapshot:
+    def __init__(self, messages):
+        self.values = {"messages": messages}
+
+
+class _FakeChatGraph:
+    """Stands in for `chat_graph` in the `list_chat_threads` pagination
+    tests below — only `aget_state` is exercised (per-page title lookups);
+    ordering/paging is now done by `_FakeChatThreadStore` (mirroring the
+    real Postgres `ORDER BY ... LIMIT/OFFSET` query), not by scanning the
+    checkpointer."""
+
+    def __init__(self, messages_by_thread: dict[str, list]):
+        self._messages_by_thread = messages_by_thread
+
+    async def aget_state(self, config):
+        thread_id = config["configurable"]["thread_id"]
+        return _FakeSnapshot(self._messages_by_thread[thread_id])
+
+
+class _FakeOwner:
+    def __init__(self, thread_id: str, created_at, pinned_at=None, user_id: int = 1):
+        self.thread_id = thread_id
+        self.created_at = created_at
+        self.pinned_at = pinned_at
+        self.user_id = user_id
+
+
+class _FakeChatThreadStore:
+    def __init__(self, owners: list):
+        self._owners = {o.thread_id: o for o in owners}
+
+    def _sorted_owners(self):
+        # Pinned first (most-recently-pinned first), then newest-created
+        # first — same invariant the real `ORDER BY pinned_at DESC NULLS
+        # LAST, created_at DESC` query guarantees.
+        return sorted(
+            self._owners.values(),
+            key=lambda o: (o.pinned_at is None, -(o.pinned_at or o.created_at).timestamp()),
+        )
+
+    async def list_owners_for_user(self, user_id: int, *, limit: int, offset: int):
+        owners = self._sorted_owners()
+        page = owners[offset : offset + limit]
+        return page, offset + limit < len(owners)
+
+    async def get_owner(self, thread_id):
+        return self._owners.get(thread_id)
+
+    async def create_owner(self, *, thread_id, user_id):
+        raise NotImplementedError
+
+    async def set_pinned(self, thread_id, pinned):
+        owner = self._owners.get(thread_id)
+        if owner is None:
+            return None
+        owner.pinned_at = datetime.now(UTC) if pinned else None
+        return owner
+
+
+class _FakeUser:
+    id = 1
+
+
+async def test_list_chat_threads_paginates_newest_first():
+    messages_by_thread = {f"t{i}": [HumanMessage(content=f"question {i}")] for i in range(5)}
+    owners = [_FakeOwner(f"t{i}", datetime(2026, 1, i + 1, tzinfo=UTC)) for i in range(5)]
+    chat_graph = _FakeChatGraph(messages_by_thread)
+    store = _FakeChatThreadStore(owners)
+
+    page1 = await service_module.list_chat_threads(
+        chat_graph, _FakeUser(), store, limit=2, offset=0
+    )
+    assert [t.thread_id for t in page1.threads] == ["t4", "t3"]
+    assert page1.has_more is True
+
+    page2 = await service_module.list_chat_threads(
+        chat_graph, _FakeUser(), store, limit=2, offset=2
+    )
+    assert [t.thread_id for t in page2.threads] == ["t2", "t1"]
+    assert page2.has_more is True
+
+    page3 = await service_module.list_chat_threads(
+        chat_graph, _FakeUser(), store, limit=2, offset=4
+    )
+    assert [t.thread_id for t in page3.threads] == ["t0"]
+    assert page3.has_more is False
+
+
+async def test_list_chat_threads_puts_pinned_threads_first():
+    messages_by_thread = {f"t{i}": [HumanMessage(content=f"question {i}")] for i in range(3)}
+    owners = [_FakeOwner(f"t{i}", datetime(2026, 1, i + 1, tzinfo=UTC)) for i in range(3)]
+    chat_graph = _FakeChatGraph(messages_by_thread)
+    store = _FakeChatThreadStore(owners)
+
+    # t0 is the oldest thread — pinning it should float it above t1/t2
+    # despite them being created later.
+    await service_module.set_chat_thread_pinned("t0", _FakeUser(), store, pinned=True)
+
+    page = await service_module.list_chat_threads(
+        chat_graph, _FakeUser(), store, limit=10, offset=0
+    )
+    assert [t.thread_id for t in page.threads] == ["t0", "t2", "t1"]
+    assert [t.pinned for t in page.threads] == [True, False, False]
+
+
+async def test_set_chat_thread_pinned_404s_for_a_thread_the_caller_does_not_own():
+    owner = _FakeOwner("t0", datetime(2026, 1, 1, tzinfo=UTC), user_id=2)
+    store = _FakeChatThreadStore([owner])
+
+    with pytest.raises(service_module.HTTPException) as exc_info:
+        await service_module.set_chat_thread_pinned("t0", _FakeUser(), store, pinned=True)
+    assert exc_info.value.status_code == 404
 
 
 async def test_upload_file_round_trip(client, auth_headers):

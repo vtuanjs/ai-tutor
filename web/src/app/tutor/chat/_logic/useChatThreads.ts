@@ -1,32 +1,71 @@
 import { useEffect, useState } from "react";
-import { getJSON } from "../../../../lib/api";
-import type { ChatMessage, ChatThreadDetail, ChatThreadSummary } from "../../../../lib/types";
+import { getJSON, sendNoContent } from "../../../../lib/api";
+import type {
+  ChatMessage,
+  ChatThreadDetail,
+  ChatThreadPage,
+  ChatThreadSummary,
+} from "../../../../lib/types";
 
 const THREAD_STORAGE_KEY = "chatThreadId";
+const THREAD_LIST_PAGE_SIZE = 20;
+const MESSAGE_PAGE_SIZE = 30;
 
 export function useChatThreads() {
   const [threads, setThreads] = useState<ChatThreadSummary[]>([]);
+  const [threadsHasMore, setThreadsHasMore] = useState(false);
+  const [loadingMoreThreads, setLoadingMoreThreads] = useState(false);
   const [threadId, setThreadId] = useState<string | null>(() =>
     sessionStorage.getItem(THREAD_STORAGE_KEY)
   );
   const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [hasMoreMessages, setHasMoreMessages] = useState(false);
+  const [nextBefore, setNextBefore] = useState<number | null>(null);
+  const [loadingMoreMessages, setLoadingMoreMessages] = useState(false);
 
+  // Re-fetches from the top, but at least as many threads as are already
+  // showing — otherwise a resync after sending a message (see `onSent` in
+  // ChatPanel) would silently drop threads the user had already scrolled
+  // past the first page to load.
   const refreshThreads = async () => {
     try {
-      setThreads(await getJSON<ChatThreadSummary[]>("/tutor/chat/threads"));
+      const limit = Math.max(threads.length, THREAD_LIST_PAGE_SIZE);
+      const page = await getJSON<ChatThreadPage>(
+        `/tutor/chat/threads?limit=${limit}&offset=0`
+      );
+      setThreads(page.threads);
+      setThreadsHasMore(page.has_more);
     } catch {
       // backend unreachable; leave the existing list as-is
     }
   };
 
+  async function loadMoreThreads() {
+    if (!threadsHasMore || loadingMoreThreads) return;
+    setLoadingMoreThreads(true);
+    try {
+      const page = await getJSON<ChatThreadPage>(
+        `/tutor/chat/threads?limit=${THREAD_LIST_PAGE_SIZE}&offset=${threads.length}`
+      );
+      setThreads((prev) => [...prev, ...page.threads]);
+      setThreadsHasMore(page.has_more);
+    } catch {
+      // leave the list as-is; scrolling again retries
+    } finally {
+      setLoadingMoreThreads(false);
+    }
+  }
+
   async function loadThread(id: string) {
     try {
       const detail = await getJSON<ChatThreadDetail>(
-        `/tutor/chat/threads/${encodeURIComponent(id)}`
+        `/tutor/chat/threads/${encodeURIComponent(id)}?limit=${MESSAGE_PAGE_SIZE}`
       );
       setThreadId(id);
       sessionStorage.setItem(THREAD_STORAGE_KEY, id);
       setMessages(detail.messages);
+      setHasMoreMessages(detail.has_more);
+      setNextBefore(detail.next_before);
     } catch (err) {
       setMessages((prev) => [
         ...prev,
@@ -35,10 +74,48 @@ export function useChatThreads() {
     }
   }
 
+  async function loadOlderMessages() {
+    if (!threadId || !hasMoreMessages || nextBefore === null || loadingMoreMessages) return;
+    setLoadingMoreMessages(true);
+    try {
+      const detail = await getJSON<ChatThreadDetail>(
+        `/tutor/chat/threads/${encodeURIComponent(threadId)}?limit=${MESSAGE_PAGE_SIZE}&before=${nextBefore}`
+      );
+      setMessages((prev) => [...detail.messages, ...prev]);
+      setHasMoreMessages(detail.has_more);
+      setNextBefore(detail.next_before);
+    } catch {
+      // leave history as-is; scrolling again retries
+    } finally {
+      setLoadingMoreMessages(false);
+    }
+  }
+
+  // Optimistically flips the flag (and floats pinned threads to the top,
+  // roughly matching the backend's `ORDER BY pinned_at DESC NULLS LAST,
+  // created_at DESC`) so the sidebar reacts immediately; `refreshThreads`
+  // reconciles with the server's actual ordering right after.
+  async function togglePinned(id: string, pinned: boolean) {
+    setThreads((prev) => {
+      const next = prev.map((t) => (t.thread_id === id ? { ...t, pinned } : t));
+      return [...next.filter((t) => t.pinned), ...next.filter((t) => !t.pinned)];
+    });
+    try {
+      await sendNoContent(
+        `/tutor/chat/threads/${encodeURIComponent(id)}/pin`,
+        pinned ? "POST" : "DELETE"
+      );
+    } finally {
+      refreshThreads();
+    }
+  }
+
   function startNewChat() {
     setThreadId(null);
     sessionStorage.removeItem(THREAD_STORAGE_KEY);
     setMessages([]);
+    setHasMoreMessages(false);
+    setNextBefore(null);
   }
 
   function setActiveThreadId(id: string) {
@@ -54,9 +131,16 @@ export function useChatThreads() {
 
   return {
     threads,
+    threadsHasMore,
+    loadingMoreThreads,
+    loadMoreThreads,
+    togglePinned,
     threadId,
     messages,
     setMessages,
+    hasMoreMessages,
+    loadingMoreMessages,
+    loadOlderMessages,
     loadThread,
     startNewChat,
     setActiveThreadId,

@@ -24,6 +24,7 @@ from ai_tutor.api.schemas import (
     ChatMessage,
     ChatRequest,
     ChatThreadDetail,
+    ChatThreadPage,
     ChatThreadSummary,
     QuestionRequest,
 )
@@ -58,6 +59,12 @@ _CHUNK_RE = re.compile(r"\S+\s*")
 # Sidebar thread titles are derived from the first user message; keep them
 # short enough to fit a single line in the list.
 _THREAD_TITLE_MAX_LEN = 60
+
+# Default page sizes for the sidebar thread list and a thread's message
+# history — both support scroll-driven lazy loading on the web client (see
+# ChatThreadPage/ChatThreadDetail.has_more).
+DEFAULT_THREAD_LIST_LIMIT = 20
+DEFAULT_MESSAGE_PAGE_LIMIT = 30
 
 
 def object_key_from_path(path: str) -> str:
@@ -136,6 +143,17 @@ async def resolve_chat_thread_id(
         thread_id = uuid7()
         await chat_thread_store.create_owner(thread_id=thread_id, user_id=current_user.id)
     return thread_id
+
+
+async def set_chat_thread_pinned(
+    thread_id: str, current_user: User, chat_thread_store: ChatThreadStore, *, pinned: bool
+) -> None:
+    """404s (not 403) for a thread the caller doesn't own, same
+    existence-hiding rule as `get_chat_thread`."""
+    owner = await chat_thread_store.get_owner(thread_id)
+    if owner is None or owner.user_id != current_user.id:
+        raise HTTPException(status_code=404, detail=f"Thread {thread_id!r} not found")
+    await chat_thread_store.set_pinned(thread_id, pinned)
 
 
 async def build_chat_state_and_context(
@@ -221,34 +239,40 @@ async def list_chat_threads(
     chat_graph: CompiledStateGraph,
     current_user: User,
     chat_thread_store: ChatThreadStore,
-) -> list[ChatThreadSummary]:
-    """Sidebar listing: one entry per chat thread the checkpointer knows
-    about that belongs to the caller, newest first. Titled from the first
-    user message."""
+    *,
+    limit: int = DEFAULT_THREAD_LIST_LIMIT,
+    offset: int = 0,
+) -> ChatThreadPage:
+    """Sidebar listing: one entry per chat thread that belongs to the
+    caller — pinned threads first, then newest-created first — titled from
+    the first user message. `limit`/`offset` are pushed down as a real
+    `ORDER BY pinned_at DESC NULLS LAST, created_at DESC LIMIT OFFSET` SQL
+    query (`ChatThreadStore.list_owners_for_user`) — only the requested
+    page's owner rows are fetched from Postgres, and only that page's
+    checkpoints are read to build a title, so lazy-loading the sidebar
+    doesn't cost more than the page it renders."""
     user_id_var.set(str(current_user.id))
-    owned_thread_ids = await chat_thread_store.list_thread_ids_for_user(current_user.id)
-
-    thread_ids: list[str] = []
-    seen: set[str] = set()
-    async for checkpoint_tuple in chat_graph.checkpointer.alist(None):
-        thread_id = checkpoint_tuple.config["configurable"]["thread_id"]
-        if thread_id not in seen and thread_id in owned_thread_ids:
-            seen.add(thread_id)
-            thread_ids.append(thread_id)
+    owners, has_more = await chat_thread_store.list_owners_for_user(
+        current_user.id, limit=limit, offset=offset
+    )
 
     threads = []
-    for thread_id in thread_ids:
-        snapshot = await chat_graph.aget_state({"configurable": {"thread_id": thread_id}})
+    for owner in owners:
+        snapshot = await chat_graph.aget_state({"configurable": {"thread_id": owner.thread_id}})
         messages = snapshot.values.get("messages", [])
         first_user_message = next((m for m in messages if isinstance(m, HumanMessage)), None)
         if first_user_message is None:
             continue
         title = message_text(first_user_message)[:_THREAD_TITLE_MAX_LEN]
         threads.append(
-            ChatThreadSummary(thread_id=thread_id, title=title, updated_at=snapshot.created_at)
+            ChatThreadSummary(
+                thread_id=owner.thread_id,
+                title=title,
+                created_at=owner.created_at.isoformat(),
+                pinned=owner.pinned_at is not None,
+            )
         )
-    threads.sort(key=lambda t: t.updated_at, reverse=True)
-    return threads
+    return ChatThreadPage(threads=threads, has_more=has_more)
 
 
 async def get_chat_thread(
@@ -256,10 +280,22 @@ async def get_chat_thread(
     thread_id: str,
     current_user: User,
     chat_thread_store: ChatThreadStore,
+    *,
+    limit: int = DEFAULT_MESSAGE_PAGE_LIMIT,
+    before: int | None = None,
 ) -> ChatThreadDetail:
-    """Full message history for a thread, so the client can restore it and
-    continue the conversation. 404s (not 403) for a thread the caller
-    doesn't own, so ownership doesn't leak thread existence."""
+    """A page of message history for a thread, so the client can restore it
+    and continue the conversation. 404s (not 403) for a thread the caller
+    doesn't own, so ownership doesn't leak thread existence.
+
+    The checkpointer only ever returns the full message list in one shot —
+    there's no partial-retrieval query underneath — so pagination is a slice
+    taken after that single fetch. It still pays off: it caps response
+    payload size and DOM node count on a long-running thread. `before`
+    (an index into the full chronological list) selects the page ending
+    just before it, defaulting to the most recent `limit` messages; the
+    response's `next_before` is the index to pass on the next call to walk
+    further back, scroll-up lazy-load style, until `has_more` is False."""
     owner = await chat_thread_store.get_owner(thread_id)
     if owner is None or owner.user_id != current_user.id:
         raise HTTPException(status_code=404, detail=f"Thread {thread_id!r} not found")
@@ -273,4 +309,12 @@ async def get_chat_thread(
     ]
     if not messages:
         raise HTTPException(status_code=404, detail=f"Thread {thread_id!r} not found")
-    return ChatThreadDetail(thread_id=thread_id, messages=messages)
+    end = len(messages) if before is None else max(0, min(before, len(messages)))
+    start = max(0, end - limit)
+    has_more = start > 0
+    return ChatThreadDetail(
+        thread_id=thread_id,
+        messages=messages[start:end],
+        has_more=has_more,
+        next_before=start if has_more else None,
+    )

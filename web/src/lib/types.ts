@@ -25,12 +25,20 @@ export interface ChatMessage {
 export interface ChatThreadSummary {
   thread_id: string;
   title: string;
-  updated_at: string;
+  created_at: string;
+  pinned: boolean;
+}
+
+export interface ChatThreadPage {
+  threads: ChatThreadSummary[];
+  has_more: boolean;
 }
 
 export interface ChatThreadDetail {
   thread_id: string;
   messages: ChatMessage[];
+  has_more: boolean;
+  next_before: number | null;
 }
 
 export interface Solution {

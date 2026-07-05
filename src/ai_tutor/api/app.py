@@ -19,7 +19,7 @@ import logging
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import Depends, FastAPI
+from fastapi import Depends, FastAPI, Query
 from fastapi.middleware.cors import CORSMiddleware
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
@@ -30,7 +30,7 @@ from sse_starlette.sse import EventSourceResponse
 from ai_gateway.settings import get_settings as get_gateway_settings
 from ai_tutor.agents.ai_tutor.graph import graph, graph_builder
 from ai_tutor.api import service
-from ai_tutor.api.schemas import ChatRequest, ChatThreadDetail, ChatThreadSummary, QuestionRequest
+from ai_tutor.api.schemas import ChatRequest, ChatThreadDetail, ChatThreadPage, QuestionRequest
 from ai_tutor.modules.hint import HintOutput
 from ai_tutor.modules.solution import SolutionOutput
 from ai_tutor.settings import get_settings as get_tutor_settings
@@ -136,18 +136,44 @@ async def chat_stream(
     )
 
 
-@app.get("/tutor/chat/threads", response_model=list[ChatThreadSummary])
+@app.get("/tutor/chat/threads", response_model=ChatThreadPage)
 async def list_chat_threads(
+    limit: int = Query(service.DEFAULT_THREAD_LIST_LIMIT, ge=1, le=100),
+    offset: int = Query(0, ge=0),
     current_user: User = Depends(get_current_user),
     chat_thread_store: ChatThreadStore = Depends(get_chat_thread_store),
-) -> list[ChatThreadSummary]:
-    return await service.list_chat_threads(chat_graph, current_user, chat_thread_store)
+) -> ChatThreadPage:
+    return await service.list_chat_threads(
+        chat_graph, current_user, chat_thread_store, limit=limit, offset=offset
+    )
 
 
 @app.get("/tutor/chat/threads/{thread_id}", response_model=ChatThreadDetail)
 async def get_chat_thread(
     thread_id: str,
+    limit: int = Query(service.DEFAULT_MESSAGE_PAGE_LIMIT, ge=1, le=200),
+    before: int | None = Query(None, ge=0),
     current_user: User = Depends(get_current_user),
     chat_thread_store: ChatThreadStore = Depends(get_chat_thread_store),
 ) -> ChatThreadDetail:
-    return await service.get_chat_thread(chat_graph, thread_id, current_user, chat_thread_store)
+    return await service.get_chat_thread(
+        chat_graph, thread_id, current_user, chat_thread_store, limit=limit, before=before
+    )
+
+
+@app.post("/tutor/chat/threads/{thread_id}/pin", status_code=204)
+async def pin_chat_thread(
+    thread_id: str,
+    current_user: User = Depends(get_current_user),
+    chat_thread_store: ChatThreadStore = Depends(get_chat_thread_store),
+) -> None:
+    await service.set_chat_thread_pinned(thread_id, current_user, chat_thread_store, pinned=True)
+
+
+@app.delete("/tutor/chat/threads/{thread_id}/pin", status_code=204)
+async def unpin_chat_thread(
+    thread_id: str,
+    current_user: User = Depends(get_current_user),
+    chat_thread_store: ChatThreadStore = Depends(get_chat_thread_store),
+) -> None:
+    await service.set_chat_thread_pinned(thread_id, current_user, chat_thread_store, pinned=False)

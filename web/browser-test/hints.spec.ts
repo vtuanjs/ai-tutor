@@ -27,7 +27,9 @@ test("requires a question before submitting", async ({ page }) => {
 test("shows an error alert when the request fails", async ({ page }) => {
   await page.route("**/health", (route) => route.fulfill({ json: { status: "ok", circuits: {} } }));
   await installAuthMocks(page);
-  await page.route("**/tutor/chat/threads", (route) => route.fulfill({ json: [] }));
+  await page.route("**/tutor/chat/threads*", (route) =>
+    route.fulfill({ json: { threads: [], has_more: false } })
+  );
   await page.route("**/tutor/hints", (route) =>
     route.fulfill({ status: 503, json: { detail: "All providers failed" } })
   );

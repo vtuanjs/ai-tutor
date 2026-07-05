@@ -28,9 +28,19 @@ class ChatMessage(BaseModel):
 class ChatThreadSummary(BaseModel):
     thread_id: str
     title: str
-    updated_at: str
+    created_at: str
+    pinned: bool
+
+
+class ChatThreadPage(BaseModel):
+    threads: list[ChatThreadSummary]
+    has_more: bool
 
 
 class ChatThreadDetail(BaseModel):
     thread_id: str
     messages: list[ChatMessage]
+    has_more: bool
+    # Pass back as `before` to fetch the next (older) page; `None` once
+    # `has_more` is False.
+    next_before: int | None = None
