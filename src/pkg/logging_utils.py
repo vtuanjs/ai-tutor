@@ -91,7 +91,7 @@ def configure_rotating_file_logging(
         return
 
     if not root_logger.handlers:
-        # No pre-existing console handler (e.g. `just start`) — add one so
+        # No pre-existing console handler (e.g. `just dev`) — add one so
         # console output isn't lost, stamped with the same filters.
         add_handler(logging.StreamHandler())
 

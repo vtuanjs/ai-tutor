@@ -1,28 +1,16 @@
-import { defineConfig, loadEnv } from "vite";
+import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 
-// Backend runs separately (`just dev`, langgraph dev, which mounts the
-// FastAPI app). The dev server proxies API calls there so the app can be
-// built as if it's served from the same origin, matching production (FastAPI
-// serves `web/dist` directly, no proxy needed). Backend URL comes from
-// VITE_API_URL (web/.env.development), loaded here via Vite's loadEnv since
-// this file runs in Node, not the browser.
-export default defineConfig(({ mode }) => {
-  const env = loadEnv(mode, process.cwd(), "");
-  const apiUrl = env.VITE_API_URL || "http://localhost:2024";
-
-  return {
-    plugins: [react()],
-    build: {
-      outDir: "dist",
-    },
-    server: {
-      proxy: {
-        "/health": apiUrl,
-        "/tutor": apiUrl,
-        "/files": apiUrl,
-        "/auth": apiUrl,
-      },
-    },
-  };
+// The app always calls the backend at an absolute URL (VITE_API_URL, see
+// src/lib/config.js) rather than relying on this dev server as a proxy —
+// so this file only needs to pick its own port. Backend runs separately
+// (`just dev`/`just start`, on :3000) — see web/.env.development.
+export default defineConfig({
+  plugins: [react()],
+  build: {
+    outDir: "dist",
+  },
+  server: {
+    port: 8000,
+  },
 });

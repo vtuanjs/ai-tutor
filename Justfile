@@ -17,6 +17,17 @@ up:
 down:
     docker compose -f local/docker-compose.yml down
 
+# Build and start the containerized app (backend + web, on top of infra
+# above) via the "app" profile in local/docker-compose.yml — a production-
+# shaped run (no --reload, separate backend/web images) instead of `just
+# dev` running straight off the host checkout.
+up-app:
+    docker compose -f local/docker-compose.yml --profile app up -d --build
+
+# Stop the containerized app + infra
+down-app:
+    docker compose -f local/docker-compose.yml --profile app down
+
 # Apply pending Alembic migrations (user accounts, chat thread ownership)
 db-migrate:
     uv run alembic upgrade head
@@ -64,20 +75,17 @@ ollama-up models="qwen3:4b":
 ollama-down:
     pkill -f "ollama serve" || true
 
-# Run the LangGraph dev server (graph API + Studio + FastAPI app)
+# Run the FastAPI app on :3000 (--reload)
 dev:
-    uv run langgraph dev --no-browser
+    uv run uvicorn ai_tutor.api.app:app --reload --port 3000
 
-# Run just the FastAPI app (serves web/dist if built — run `just web-build` first)
-start:
-    uv run uvicorn ai_tutor.api.app:app --reload
-
-# Vite dev server for the React+antd web UI (hot reload; proxies /health,
-# /tutor to the backend on :8000 — run `just start` or `just dev` alongside)
+# Vite dev server for the React+antd web UI on :8000 (hot reload; calls the
+# backend on :3000 directly — run `just dev` alongside)
 web-dev:
     cd web && npm run dev
 
-# Build the web UI into web/dist, served by the FastAPI app at "/"
+# Build the web UI into web/dist (used by CI/local build checks — the "app"
+# profile's web image builds it independently, see web/Dockerfile)
 web-build:
     cd web && npm run build
 

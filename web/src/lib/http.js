@@ -4,6 +4,8 @@
 // its retry-after-401 fallback). `credentials: "include"` is required on
 // every call so the browser sends/receives the HttpOnly refresh-token cookie.
 
+import { apiUrl } from "./config.js";
+
 export class HttpError extends Error {
   constructor(status, message) {
     super(message);
@@ -17,13 +19,13 @@ async function parseErrorMessage(res) {
 }
 
 export async function rawGet(url, headers) {
-  const res = await fetch(url, { headers, credentials: "include" });
+  const res = await fetch(apiUrl(url), { headers, credentials: "include" });
   if (!res.ok) throw new HttpError(res.status, await parseErrorMessage(res));
   return res.status === 204 ? null : res.json();
 }
 
 export async function rawPost(url, body, headers) {
-  const res = await fetch(url, {
+  const res = await fetch(apiUrl(url), {
     method: "POST",
     headers: { "Content-Type": "application/json", ...headers },
     body: body !== undefined ? JSON.stringify(body) : undefined,

@@ -28,7 +28,7 @@ Layer rules:
 - **Tools** (`src/ai_tutor/tools/`) — LangChain `@tool`s the model may request, one package per domain: `math` (`calculate` safe AST arithmetic, `solve_equation`, primality/factorization/gcd-lcm/factorial/fibonacci), `text` (string manipulation + base64/URL encoding), `measurement` (unit conversion + geometry), `quant` (descriptive statistics + finance), `datetime` (calendar arithmetic + current time), `physics` (kinematics/energy/circuits) — ~50 raw tools total. Each domain package has `tools.py` (the raw tools), `agent.py` (its group tool, see below), and `__init__.py` (re-exports both plus `RAW_TOOLS`). All raw and group tools are registered by name in `TOOL_REGISTRY` (the whitelist); which tools each task gets is config (`TutorSettings.task_tools`, env `TASK_TOOLS`). The model only requests calls — execution happens in `TutorFlow`'s tool loop, capped at `MAX_TOOL_ROUNDS`, with tool errors returned to the model as structured strings, never raised. When tools are passed, the gateway narrows the model chain to tool-capable models (`MODEL_CAPABILITIES`); if none is available the flow degrades to plain chat.
 - **Tool groups** (`src/ai_tutor/tools/group_agent.py` + each domain's `agent.py`) — a `ToolGroupAgent` wraps one domain's raw tools behind a single `<domain>_tools_agent` tool with its own bounded Reason→Act→Observe loop and isolated message history (own `AIGateway.chat` calls, own tool-call transcript, never appended to the caller's history). `TutorSettings.task_tools` grants `chat` only the six group tools, not the ~50 raw ones they wrap — so the chat call's prompt carries one small schema per domain instead of every tool in every domain, and only the sub-agent's single-line answer crosses back into the main conversation. This is the fix for tool-schema/transcript bloat as the raw tool count grows; add a new domain by adding a package here and listing its group tool in `ai_tutor.tools.GROUP_TOOLS`.
 - **Flows** (`agents/*/flows/`) — compose modules and the tool loop into multi-step orchestration, keeping graph nodes thin. `TutorFlow.chat_reply`/`_execute_tool` carry Langfuse `@observe` spans; `ai_tutor.api.app._langfuse_callbacks()` additionally attaches Langfuse's LangChain `CallbackHandler` to graph invocations so every node and tool call is auto-traced. Both are no-ops with no `LANGFUSE_PUBLIC_KEY` set (see `.env.example`).
-- **Graph** (`agents/ai_tutor/graph.py`) — a command router: the client sets `routing_command` (`chat` | `hint` | `solution`) and each invocation runs one capability node. With checkpointing (via `langgraph dev`/Platform), thread state persists across calls.
+- **Graph** (`agents/ai_tutor/graph.py`) — a command router: the client sets `routing_command` (`chat` | `hint` | `solution`) and each invocation runs one capability node. With the Postgres-backed checkpointer `ai_tutor.api.app` wires up (`chat_graph`), thread state persists across calls and across process restarts.
 - **Context** (`agents/ai_tutor/context.py`) — runtime-injectable config: model chains, temperatures, and **prompts as config** (tagged `langgraph_type: "prompt"` so they're editable in LangGraph Studio without redeploying).
 - **Guardrails** (`src/ai_tutor/guardrails/`) — `Guardrail` ABC + `GuardrailVerdict` + `GUARDRAIL_REGISTRY`; `TutorFlow.chat_reply` runs the configured pipeline on the latest user message before any tokens are spent, granted per task via `TutorSettings.task_guardrails` (env `TASK_GUARDRAILS`). `PIIRedactor` rewrites emails/phones/SSNs/Luhn-valid card numbers to typed numbered placeholders (`<EMAIL_1>`), tuned for precision so pasted math data survives; `PromptInjectionFilter` blocks high-confidence instruction-override/system-prompt-exfiltration phrasings and returns a refusal without calling the model.
 - **Storages** (`src/storages/`) — the persistence dependency-injection seam: `Protocol` interfaces (`UserStore`, `ChatThreadStore`, `ObjectStore` in `interface.py`) that callers depend on, a Postgres/`SQLModel` implementation under `postgres/` (Alembic-migrated) plus a RustFS (S3-compatible) implementation under `rustfs/` for uploaded images, and `providers.py` as the one place a `Protocol` is wired to a concrete backend via FastAPI `Depends`.
@@ -72,20 +72,20 @@ just db-migrate  # apply Alembic migrations (user accounts, chat thread ownershi
 just seed        # apply seed data (db/seed/*.sql) via goose, e.g. a local demo user
 ```
 
-- **postgres** (`:5433`) — backs the custom FastAPI app's `chat_graph` checkpointer (conversation history, via `langgraph-checkpoint-postgres`, tables created automatically on startup) plus user accounts for auth (`langgraph dev`'s own graph API uses in-memory checkpointing and doesn't need it). Run `just db-migrate` once after `just up` before the first register/login call.
+- **postgres** (`:5433`) — backs the custom FastAPI app's `chat_graph` checkpointer (conversation history, via `langgraph-checkpoint-postgres`, tables created automatically on startup) plus user accounts for auth. Run `just db-migrate` once after `just up` before the first register/login call.
 - **rustfs** (`:9000` S3 API, `:9001` console) — self-hosted S3-compatible object store backing `POST /tutor/files` (uploaded images for chat/hints/solution). Bucket is created automatically on startup, same "no manual setup" pattern as the checkpointer tables.
 - Seed data lives in `db/seed/*.sql` and is applied with [goose](https://github.com/pressly/goose) (`mise`-managed), tracked in its own `goose_seed_revisions` table — separate from Alembic's schema migrations. `just db-makeseed name` scaffolds a new sequential seed file; `just seed-down` rolls back the most recent one.
 
 ## Run
 
 ```bash
-just dev    # LangGraph dev server (graph API + Studio + custom FastAPI app)
-just start  # or just the FastAPI app
+just dev      # the FastAPI app (uvicorn, --reload) on :3000
+just web-dev  # the web UI (Vite, hot reload) on :8000, alongside it
 ```
 
 Endpoints:
 
-- `GET /` — web UI (`web/`): chat with token streaming, image paste/upload attachments, hints, worked solutions, circuit-state health badge
+- Web UI (`web/`), served as its own process/service — never mounted into the FastAPI app: chat with token streaming, image paste/upload attachments, hints, worked solutions, circuit-state health badge
 - `GET /health` — liveness + circuit breaker state per provider
 - `POST /auth/register` — `{"email": "...", "password": "..."}` → created user
 - `POST /auth/login` — `{"email": "...", "password": "..."}` → `{"access_token": "...", "token_type": "bearer"}`; also sets an HttpOnly refresh-token cookie (scoped to `/auth`)

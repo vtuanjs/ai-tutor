@@ -1,6 +1,7 @@
 // Authenticated client for /tutor/* and /files/* (and /health, which ignores the header).
 // Every call attaches the current access token; a 401 triggers exactly one
 // refresh-and-retry via lib/auth.js before giving up and forcing a re-login.
+import { apiUrl } from "./config.js";
 import { getToken, handleSessionExpired, refreshAccessToken } from "./auth.js";
 
 function withAuthHeaders(options, token) {
@@ -10,7 +11,8 @@ function withAuthHeaders(options, token) {
 }
 
 async function authedFetch(url, options = {}) {
-  let res = await fetch(url, withAuthHeaders(options, getToken()));
+  const fullUrl = apiUrl(url);
+  let res = await fetch(fullUrl, withAuthHeaders(options, getToken()));
   if (res.status !== 401) return res;
 
   let token;
@@ -21,7 +23,7 @@ async function authedFetch(url, options = {}) {
     throw new Error("Session expired");
   }
 
-  res = await fetch(url, withAuthHeaders(options, token));
+  res = await fetch(fullUrl, withAuthHeaders(options, token));
   if (res.status === 401) {
     handleSessionExpired();
     throw new Error("Session expired");

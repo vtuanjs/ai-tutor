@@ -114,6 +114,14 @@ class TutorSettings(BaseSettings):
     # Postgres from `just up`. Configurable via env: CHECKPOINT_DATABASE_URL.
     checkpoint_database_url: str = "postgresql://ai_tutor:ai_tutor@localhost:5433/ai_tutor"
 
+    # Origins allowed to call this API cross-origin with credentials (the
+    # refresh-token cookie, the Authorization header) — the web UI is always
+    # a separate origin from this backend, e.g. local/docker-compose.yml's
+    # "app" profile (web on :8000, backend on :3000; see web/src/lib/config.js)
+    # and dev mode (`just web-dev` on :8000, `just dev` on :3000). Configurable
+    # via env, e.g. CORS_ALLOWED_ORIGINS='["https://tutor.example.com"]'.
+    cors_allowed_origins: list[str] = Field(default_factory=lambda: ["http://localhost:8000"])
+
     def model_chain_for(self, task: TaskType, input_chars: int = 0) -> list[str] | None:
         if task in self.task_model_chains:
             return self.task_model_chains[task]

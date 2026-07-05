@@ -1,25 +1,26 @@
 """Custom FastAPI surface in front of the ai_tutor graph.
 
-Registered in langgraph.json under "http.app", so `langgraph dev` serves it
-alongside the standard LangGraph run/stream API. The hints/solution endpoints
-invoke `graph` directly (stateless per request). The chat endpoints use
+Run directly with uvicorn (`just dev`, or the production Dockerfile's uvicorn
+invocation) — the web UI is a separate service (`just web-dev` or the "app"
+profile's nginx container), never served from this app. The hints/solution
+endpoints invoke
+`graph` directly (stateless per request). The chat endpoints use
 `chat_graph`, a separate compilation of the same graph builder with a
 Postgres-backed checkpointer (wired up in `lifespan` below), so a `thread_id`
 threads conversation history across calls — and across process restarts —
 and the sidebar can list/restore threads.
 
 This module owns app wiring only (logging setup, lifespan, middleware,
-routes, static mount) — routes are thin Depends-wiring that delegate to
+routes) — routes are thin Depends-wiring that delegate to
 `ai_tutor.api.service` for the actual request handling.
 """
 
 import logging
-import os
 from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import Depends, FastAPI
-from fastapi.staticfiles import StaticFiles
+from fastapi.middleware.cors import CORSMiddleware
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 from psycopg.rows import dict_row
@@ -41,12 +42,10 @@ from pkg.logging_utils import configure_app_logging
 from storages import ChatThreadStore, ObjectStore, User, get_chat_thread_store, get_object_store
 from storages.rustfs import ensure_bucket
 
-# `langgraph dev` configures the root logger (via uvicorn's log_config)
-# before importing this module, so plain logging.basicConfig() here would be
-# a silent no-op — it only applies handlers when the root logger has none
-# yet. Attach our handler/level directly instead so file logging works
-# under both `just dev` (langgraph dev) and `just start` (uvicorn on this
-# app alone).
+# uvicorn configures the root logger (via its own log_config) before
+# importing this module, so plain logging.basicConfig() here would be a
+# silent no-op — it only applies handlers when the root logger has none yet.
+# Attach our handler/level directly instead so file logging actually works.
 _settings = get_gateway_settings()
 configure_app_logging(
     log_dir=Path(__file__).resolve().parents[3] / "logs",
@@ -87,15 +86,22 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="AI Tutor", version="0.1.0", lifespan=lifespan)
-# Added in reverse-of-execution order: RequestIDMiddleware must be outermost
-# so request_id is set (for logging) before JWTAuthMiddleware runs — and
-# Starlette runs the *last*-added middleware first.
+# Added in reverse-of-execution order — Starlette runs the *last*-added
+# middleware first: RequestIDMiddleware outermost so request_id is set (for
+# logging) before anything else runs; CORSMiddleware next so it can answer a
+# cross-origin preflight OPTIONS request itself, before JWTAuthMiddleware
+# would otherwise reject it for lacking a bearer token.
 app.add_middleware(JWTAuthMiddleware)
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=get_tutor_settings().cors_allowed_origins,
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 app.add_middleware(RequestIDMiddleware)
 app.include_router(auth_router)
 app.include_router(api_router)
-
-_WEB_DIST = Path(__file__).resolve().parents[3] / "web" / "dist"
 
 
 @app.post("/tutor/hints", response_model=HintOutput)
@@ -145,18 +151,3 @@ async def get_chat_thread(
     chat_thread_store: ChatThreadStore = Depends(get_chat_thread_store),
 ) -> ChatThreadDetail:
     return await service.get_chat_thread(chat_graph, thread_id, current_user, chat_thread_store)
-
-
-# Mounted last (and at "/") so it only catches requests that don't match an
-# API route above — Starlette checks routes in registration order. Serves
-# the built React app (`cd web && npm run build`); a missing build (e.g.
-# fresh checkout without Node) just means "/" 404s, API routes still work.
-#
-# Skipped under `langgraph dev`: it merges LangGraph's own API routes
-# (/assistants, /info, ...) in *after* this app's routes, so a "/" mount
-# here would match every path first (Mount matching ignores HTTP method)
-# and shadow them, breaking Studio. `langgraph dev` sets this env var —
-# it's langgraph-cli's own internal flag (unrelated to the tracing backend).
-_RUNNING_UNDER_LANGGRAPH_DEV = os.environ.get("LANGSMITH_LANGGRAPH_API_VARIANT") == "local_dev"
-if _WEB_DIST.is_dir() and not _RUNNING_UNDER_LANGGRAPH_DEV:
-    app.mount("/", StaticFiles(directory=_WEB_DIST, html=True), name="web")
