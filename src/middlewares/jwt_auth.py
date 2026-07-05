@@ -18,7 +18,7 @@ from auth.security import decode_access_token
 # `/auth/login` (bearer token doesn't exist yet) and `/health` (polled by the
 # health badge) stay public; everything else this app serves (static web UI)
 # is untouched since it never matches these prefixes. `/files` covers the
-# generic uploaded-file endpoints (`src/api/router.py`).
+# generic uploaded-file endpoints (`src/platform_api/router.py`).
 _PROTECTED_PREFIXES = ("/tutor", "/files", "/auth/me")
 
 _UNAUTHORIZED_BODY = {"detail": "Not authenticated"}

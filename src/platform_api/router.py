@@ -8,11 +8,11 @@ from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from fastapi.responses import Response
 
 from ai_gateway import get_gateway
-from api.schemas import UploadedFileResponse
-from api.settings import get_upload_settings
 from auth import get_current_user
 from middlewares import user_id_var
 from pkg.utils import uuid7
+from platform_api.schemas import UploadedFileResponse
+from platform_api.settings import get_upload_settings
 from storages import (
     ObjectStore,
     UploadedFileStore,
@@ -21,7 +21,7 @@ from storages import (
     get_uploaded_file_store,
 )
 
-router = APIRouter(tags=["api"])
+router = APIRouter(tags=["platform"])
 
 FILES_PATH_PREFIX = "/files/"
 

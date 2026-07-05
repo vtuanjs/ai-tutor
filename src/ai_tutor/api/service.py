@@ -31,9 +31,9 @@ from ai_tutor.api.schemas import (
 from ai_tutor.langfuse_utils import langfuse_callbacks
 from ai_tutor.modules.hint import HintOutput
 from ai_tutor.modules.solution import SolutionOutput
-from api import FILES_PATH_PREFIX
 from middlewares import thread_id_var, user_id_var
 from pkg.utils import uuid7
+from platform_api import FILES_PATH_PREFIX
 from storages import ChatThreadStore, ObjectStore, User
 
 logger = logging.getLogger(__name__)

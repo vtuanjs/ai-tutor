@@ -40,11 +40,11 @@ from ai_tutor.api.schemas import (
 from ai_tutor.modules.hint import HintOutput
 from ai_tutor.modules.solution import SolutionOutput
 from ai_tutor.settings import get_settings as get_tutor_settings
-from api import router as api_router
 from auth import get_current_user
 from auth.router import router as auth_router
 from middlewares import JWTAuthMiddleware, RequestContextFilter, RequestIDMiddleware
 from pkg.logging_utils import configure_app_logging
+from platform_api import router as platform_api_router
 from storages import ChatThreadStore, ObjectStore, User, get_chat_thread_store, get_object_store
 from storages.rustfs import ensure_bucket
 
@@ -107,7 +107,7 @@ app.add_middleware(
 )
 app.add_middleware(RequestIDMiddleware)
 app.include_router(auth_router)
-app.include_router(api_router)
+app.include_router(platform_api_router)
 
 
 @app.post("/tutor/hints", response_model=HintOutput)
