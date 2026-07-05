@@ -35,7 +35,7 @@ class ChatThreadOwner(SQLModel, table=True):
     via `set_pinned`) float to the top, most-recently-pinned first, then
     everything else newest-created first."""
 
-    __tablename__ = "chatthreadowners"
+    __tablename__ = "chat_thread_owners"
 
     thread_id: str = Field(primary_key=True)
     user_id: int = Field(foreign_key="users.id", index=True)
@@ -51,7 +51,7 @@ class RefreshToken(SQLModel, table=True):
     rotated in place on `/auth/refresh` — one live row per issuance, not an
     audit trail of every past token."""
 
-    __tablename__ = "refreshtokens"
+    __tablename__ = "refresh_tokens"
 
     id: int | None = Field(default=None, primary_key=True)
     user_id: int = Field(foreign_key="users.id", index=True)
@@ -68,7 +68,7 @@ class UploadedFile(SQLModel, table=True):
     object key, so `GET /files/{key}` can scope access to the
     uploader."""
 
-    __tablename__ = "uploadedfiles"
+    __tablename__ = "uploaded_files"
 
     id: int | None = Field(default=None, primary_key=True)
     user_id: int = Field(foreign_key="users.id", index=True)
