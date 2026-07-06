@@ -19,6 +19,11 @@ class HintInput(BaseModel):
     student_attempt: str | None = None
     # A `data:` URI for an image of the question, if the student attached one.
     image_url: str | None = None
+    # Exact tool results gathered ahead of this call (see
+    # TutorFlow._gather_tool_context) — e.g. a computed value from
+    # math_tools_agent — so the hint can build on a verified number instead
+    # of the model doing the arithmetic itself.
+    tool_context: str | None = None
 
 
 _HINT_TEXT_KEYS = ("text", "hint", "content", "value")
@@ -61,6 +66,10 @@ class HintModule(BaseModule[HintInput, HintOutput]):
         parts = [f"Question:\n{data.question}"]
         if data.student_attempt:
             parts.append(f"Student's attempt so far:\n{data.student_attempt}")
+        if data.tool_context:
+            parts.append(
+                f"Verified tool results (rely on these, don't recompute):\n{data.tool_context}"
+            )
         text = "\n\n".join(parts)
         if not data.image_url:
             return text

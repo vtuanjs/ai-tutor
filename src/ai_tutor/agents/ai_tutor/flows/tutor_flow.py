@@ -47,6 +47,22 @@ class TutorFlow:
 
     @observe(name="generate_hints")
     async def generate_hints(self, *, config: dict | None = None) -> HintOutput:
+        question = self.state.question or ""
+        blocked = await self._is_blocked_by_guardrails(
+            [question, self.state.student_attempt], self.context.hint_guardrail_names
+        )
+        if blocked:
+            return HintOutput(hints=[GUARDRAIL_REFUSAL])
+        tool_context = await self._gather_tool_context(
+            question=question,
+            extra_context=self.state.student_attempt,
+            image_url=self.state.question_image_url,
+            tool_names=self.context.hint_tool_names,
+            model_chain=self.context.hint_model_chain,
+            temperature=self.context.hint_temperature,
+            max_tokens=self.context.hint_max_tokens,
+            config=config,
+        )
         module = HintModule(
             ModuleConfig(
                 model_chain=self.context.hint_model_chain,
@@ -58,15 +74,32 @@ class TutorFlow:
         )
         return await module.run(
             HintInput(
-                question=self.state.question or "",
+                question=question,
                 student_attempt=self.state.student_attempt,
                 image_url=self.state.question_image_url,
+                tool_context=tool_context,
             ),
             config=config,
         )
 
     @observe(name="generate_solution")
     async def generate_solution(self, *, config: dict | None = None) -> SolutionOutput:
+        question = self.state.question or ""
+        blocked = await self._is_blocked_by_guardrails(
+            [question], self.context.solution_guardrail_names
+        )
+        if blocked:
+            return SolutionOutput(overview=GUARDRAIL_REFUSAL, steps=[], final_answer="")
+        tool_context = await self._gather_tool_context(
+            question=question,
+            extra_context=None,
+            image_url=self.state.question_image_url,
+            tool_names=self.context.solution_tool_names,
+            model_chain=self.context.solution_model_chain,
+            temperature=self.context.solution_temperature,
+            max_tokens=self.context.solution_max_tokens,
+            config=config,
+        )
         module = SolutionModule(
             ModuleConfig(
                 model_chain=self.context.solution_model_chain,
@@ -80,7 +113,9 @@ class TutorFlow:
         )
         return await module.run(
             SolutionInput(
-                question=self.state.question or "", image_url=self.state.question_image_url
+                question=question,
+                image_url=self.state.question_image_url,
+                tool_context=tool_context,
             ),
             config=config,
         )
@@ -280,3 +315,103 @@ class TutorFlow:
         if content != history[-1].content:
             history[-1] = HumanMessage(content=content)
         return None
+
+    async def _is_blocked_by_guardrails(
+        self, texts: list[str | None], guardrail_names: list[str]
+    ) -> bool:
+        """Same policy check as `_apply_input_guardrails`, for hint/solution:
+        a single question (plus an optional student attempt) rather than a
+        message history. No PII rewriting here — unlike chat, the "rewritten"
+        text has nowhere to be persisted back to (`state.question` isn't
+        checkpointed the way `state.messages` is), so this only decides
+        whether to refuse."""
+        guardrails = resolve_guardrails(guardrail_names)
+        if not guardrails:
+            return False
+        for text in texts:
+            if not text:
+                continue
+            for guardrail in guardrails:
+                verdict = await guardrail.check(text)
+                if not verdict.allowed:
+                    logger.warning("Guardrail %s blocked input: %s", guardrail.name, verdict.reason)
+                    return True
+        return False
+
+    async def _gather_tool_context(
+        self,
+        *,
+        question: str,
+        extra_context: str | None,
+        image_url: str | None,
+        tool_names: list[str],
+        model_chain: list[str] | None,
+        temperature: float,
+        max_tokens: int | None,
+        config: dict | None,
+    ) -> str | None:
+        """Run a small bounded tool round ahead of a single-shot
+        structured-output call (HintModule/SolutionModule), so a hint or
+        worked solution can rely on an exact computed value instead of the
+        model doing arithmetic itself. Unlike `chat_reply`'s multi-turn
+        Reason->Act->Observe loop over conversation history, this always
+        starts from a fresh one-off exchange (there's no history to loop
+        over) but still allows up to `max_tool_rounds` rounds, since a
+        question can need more than one tool call (e.g. compute, then
+        convert units). Returns the concatenated tool results as plain text,
+        or None if no tools were granted or none were called."""
+        tools = resolve_tools(tool_names)
+        if not tools:
+            return None
+        tools_by_name = {tool.name: tool for tool in tools}
+        parts = [f"Question:\n{question}"]
+        if extra_context:
+            parts.append(extra_context)
+        content: str | list[dict] = "\n\n".join(parts)
+        if image_url:
+            content = [
+                {"type": "text", "text": content},
+                {"type": "image_url", "image_url": {"url": image_url}},
+            ]
+        messages: list = [
+            SystemMessage(
+                content=(
+                    "Decide whether this question needs any exact computation "
+                    "(arithmetic, equation solving, unit conversion, or similar). "
+                    "If so, call the matching tool(s) before replying. If nothing "
+                    "needs a tool, reply with a short acknowledgement and no "
+                    "tool calls."
+                )
+            ),
+            HumanMessage(content=content),
+        ]
+        results: list[str] = []
+        max_tool_rounds = get_tutor_settings().max_tool_rounds
+        for _ in range(max_tool_rounds):
+            try:
+                reply = await self.gateway.chat(
+                    messages,
+                    model_chain=model_chain,
+                    temperature=temperature,
+                    tools=tools,
+                    max_tokens=max_tokens,
+                    config=config,
+                )
+            except GatewayError:
+                logger.warning("No tool-capable model in chain; skipping tool context")
+                break
+            requested_calls = getattr(reply, "tool_calls", None)
+            if not requested_calls:
+                break
+            messages.append(reply)
+            for call in reply.tool_calls:
+                if call["name"] in _GROUP_TOOL_NAMES:
+                    emit_status(StatusStage.DELEGATING, agent=call["name"])
+                else:
+                    emit_status(StatusStage.CALLING_TOOL, tool=call["name"])
+                result = await self._execute_tool(tools_by_name, call["name"], call["args"])
+                results.append(f"{call['name']}: {result}")
+                messages.append(
+                    ToolMessage(content=result, tool_call_id=call["id"], name=call["name"])
+                )
+        return "\n".join(results) if results else None

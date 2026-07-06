@@ -46,7 +46,11 @@ def default_context(state: TutorState) -> TutorContext:
         ),
         memory_model_chain=settings.model_chain_for(TaskType.MEMORY, input_chars=chat_chars),
         chat_tool_names=settings.tools_for(TaskType.CHAT),
+        hint_tool_names=settings.tools_for(TaskType.HINT),
+        solution_tool_names=settings.tools_for(TaskType.SOLUTION),
         chat_guardrail_names=settings.guardrails_for(TaskType.CHAT),
+        hint_guardrail_names=settings.guardrails_for(TaskType.HINT),
+        solution_guardrail_names=settings.guardrails_for(TaskType.SOLUTION),
     )
 
 

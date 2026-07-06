@@ -90,12 +90,15 @@ class TutorSettings(BaseSettings):
     # task may call; tasks not listed get none. Configurable via env, e.g.
     # TASK_TOOLS='{"chat": ["calculate"]}'.
     #
-    # Chat is granted the *group* tools (one per domain package under
-    # ai_tutor.tools, e.g. ai_tutor.tools.math), not the ~60 raw
+    # Every listed task is granted the *group* tools (one per domain package
+    # under ai_tutor.tools, e.g. ai_tutor.tools.math), not the ~60 raw
     # per-capability tools they wrap — each group tool delegates to its own
     # sub-agent with an isolated tool loop (ai_tutor.tools.group_agent), so
-    # the chat call's prompt carries one small schema per domain instead of
-    # every underlying tool's schema and tool-call transcript.
+    # the call's prompt carries one small schema per domain instead of every
+    # underlying tool's schema and tool-call transcript. Hint and solution
+    # get the same domain groups as chat (minus escalation, which exists to
+    # rescue an ongoing conversational exchange — a hint/solution miss just
+    # falls back to the model's own reasoning for that one field instead).
     task_tools: dict[TaskType, list[str]] = Field(
         default_factory=lambda: {
             TaskType.CHAT: [
@@ -108,6 +111,24 @@ class TutorSettings(BaseSettings):
                 GroupToolName.CHEMISTRY,
                 GroupToolName.ESCALATION,
             ],
+            TaskType.HINT: [
+                GroupToolName.MATH,
+                GroupToolName.TEXT,
+                GroupToolName.MEASUREMENT,
+                GroupToolName.QUANT,
+                GroupToolName.DATETIME,
+                GroupToolName.PHYSICS,
+                GroupToolName.CHEMISTRY,
+            ],
+            TaskType.SOLUTION: [
+                GroupToolName.MATH,
+                GroupToolName.TEXT,
+                GroupToolName.MEASUREMENT,
+                GroupToolName.QUANT,
+                GroupToolName.DATETIME,
+                GroupToolName.PHYSICS,
+                GroupToolName.CHEMISTRY,
+            ],
         }
     )
 
@@ -118,6 +139,8 @@ class TutorSettings(BaseSettings):
     task_guardrails: dict[TaskType, list[str]] = Field(
         default_factory=lambda: {
             TaskType.CHAT: [GuardrailName.PII_REDACTOR, GuardrailName.PROMPT_INJECTION_FILTER],
+            TaskType.HINT: [GuardrailName.PII_REDACTOR, GuardrailName.PROMPT_INJECTION_FILTER],
+            TaskType.SOLUTION: [GuardrailName.PII_REDACTOR, GuardrailName.PROMPT_INJECTION_FILTER],
         }
     )
 

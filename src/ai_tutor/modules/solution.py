@@ -20,6 +20,11 @@ class SolutionInput(BaseModel):
     question: str
     # A `data:` URI for an image of the question, if one was attached.
     image_url: str | None = None
+    # Exact tool results gathered ahead of this call (see
+    # TutorFlow._gather_tool_context) — e.g. a computed value from
+    # physics_tools_agent — so the worked solution can build on a verified
+    # number instead of the model doing the arithmetic itself.
+    tool_context: str | None = None
 
 
 class SolutionOutput(BaseModel):
@@ -35,6 +40,10 @@ class SolutionModule(BaseModule[SolutionInput, SolutionOutput]):
 
     def render_input(self, data: SolutionInput) -> str | list[dict]:
         text = f"Question:\n{data.question}"
+        if data.tool_context:
+            text += (
+                f"\n\nVerified tool results (rely on these, don't recompute):\n{data.tool_context}"
+            )
         if not data.image_url:
             return text
         return [

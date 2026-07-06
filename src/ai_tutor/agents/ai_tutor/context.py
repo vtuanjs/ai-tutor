@@ -64,13 +64,22 @@ class TutorContext(BaseModel):
     # Rolling-summary memory (ai_tutor.agents.ai_tutor.memory.condense_history).
     memory_model_chain: list[str] | None = None
 
-    # Tools (by ai_tutor.tools.TOOL_REGISTRY name) the chat capability may
-    # call. Empty -> plain chat, no tool loop.
+    # Tools (by ai_tutor.tools.TOOL_REGISTRY name) each capability may call.
+    # Empty -> plain chat / no pre-generation tool round. Hint/solution never
+    # run chat's full Reason->Act->Observe loop over conversation history —
+    # see TutorFlow._gather_tool_context — but can still call tools once
+    # ahead of their single structured-output call, so a hint or worked
+    # solution can rely on an exact computed value instead of the model's
+    # own arithmetic.
     chat_tool_names: list[str] = Field(default_factory=list)
+    hint_tool_names: list[str] = Field(default_factory=list)
+    solution_tool_names: list[str] = Field(default_factory=list)
 
-    # Guardrails (by ai_gateway.guardrails.GUARDRAIL_REGISTRY name) run on the
-    # latest user message before the model is called. Empty -> no checks.
+    # Guardrails (by ai_gateway.guardrails.GUARDRAIL_REGISTRY name) run on
+    # user-supplied input before the model is called. Empty -> no checks.
     chat_guardrail_names: list[str] = Field(default_factory=list)
+    hint_guardrail_names: list[str] = Field(default_factory=list)
+    solution_guardrail_names: list[str] = Field(default_factory=list)
 
     # A LangChain image content block (see ai_gateway.multimodal.
     # image_content_block) for an image attached to the newest chat turn.
