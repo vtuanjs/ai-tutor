@@ -1,13 +1,19 @@
 """SQLModel/asyncpg-backed implementation of the `storages.interface`
 contracts. Depends on an injected `AsyncSession` — never constructs its own
 engine/session, so callers (and tests) control the session's lifetime and
-backend (see `storages.providers.get_user_store`, `tests/conftest.py`).
+backend (see `storages.providers.get_user_store`, `tests/conftest.py`) —
+except `PostgresEmbeddingCacheStore` below, a deliberate exception for the
+same reason `storages.providers.get_escalation_store` already is one:
+called deep in a tool-execution path with no ambient request-scoped
+session to inject.
 """
 
+import logging
 from datetime import UTC, datetime
-from typing import Sequence
+from typing import Any, Sequence
 
 import sqlalchemy as sa
+from sqlalchemy.ext.asyncio import async_sessionmaker
 from sqlmodel import select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
@@ -19,6 +25,9 @@ from storages.postgres.models import (
     UploadedFile,
     User,
 )
+from storages.postgres.session import get_engine
+
+logger = logging.getLogger(__name__)
 
 
 class PostgresUserStore:
@@ -163,8 +172,8 @@ class PostgresEscalationStore:
         question: str,
         model_chain: list[str],
         thinking_budget_tokens: int,
-        steps: list[str],
-        final_answer: str,
+        reply_schema: str,
+        reply_payload: dict,
         embedding: list[float] | None,
         thread_id: str | None,
         user_id: int | None,
@@ -175,8 +184,8 @@ class PostgresEscalationStore:
             question=question,
             model_chain=model_chain,
             thinking_budget_tokens=thinking_budget_tokens,
-            steps=steps,
-            final_answer=final_answer,
+            reply_schema=reply_schema,
+            reply_payload=reply_payload,
             embedding=embedding,
             thread_id=thread_id,
             user_id=user_id,
@@ -292,3 +301,87 @@ class PostgresEscalationStore:
         await self._session.delete(escalation)
         await self._session.commit()
         return True
+
+
+class PostgresEmbeddingCacheStore:
+    """`storages.interface.EmbeddingCacheStore` backed by the same
+    pgvector-backed `tool_escalations` table as `PostgresEscalationStore`
+    (which this class composes internally, one per call) — the one
+    Postgres table this project already has for embedding-similarity
+    lookups, reused here rather than building a second one. `tool_group`
+    scopes the underlying table (an audit-trail/admin-review namespace, see
+    `ToolEscalation`) and is bound at construction, one instance per logical
+    call, along with the extra fields the generic `EmbeddingCacheStore`
+    contract has no room for: the question text, the model chain/thinking
+    budget that will answer it, and request tracing ids — the caller reads
+    these from `middlewares.request_id`'s context vars and passes them in
+    (this module can't import `middlewares` itself: `middlewares` imports
+    `auth`, which imports `storages`, so that import would be circular).
+    `namespace` (per-call, from `ai_gateway.cache.SemanticCache`) is the
+    schema class name — stored as `reply_schema` and checked back on
+    lookup, so a hit is never returned for the wrong output shape even if
+    `tool_group` ever mixes schema types. Best-effort like the store it
+    wraps: a lookup/save failure degrades to "always miss," never an error
+    surfaced to the caller.
+
+    Opens its own session per call rather than taking one injected — see
+    the module docstring for why, same reasoning as
+    `storages.providers.get_escalation_store`.
+    """
+
+    def __init__(
+        self,
+        *,
+        tool_group: str,
+        question: str,
+        model_chain: list[str],
+        thinking_budget_tokens: int,
+        thread_id: str | None = None,
+        user_id: int | None = None,
+        request_id: str | None = None,
+    ) -> None:
+        self._tool_group = tool_group
+        self._question = question
+        self._model_chain = model_chain
+        self._thinking_budget_tokens = thinking_budget_tokens
+        self._thread_id = thread_id
+        self._user_id = user_id
+        self._request_id = request_id
+
+    def _session_factory(self) -> async_sessionmaker:
+        return async_sessionmaker(get_engine(), class_=AsyncSession, expire_on_commit=False)
+
+    async def find_similar(
+        self, *, namespace: str, embedding: list[float], threshold: float
+    ) -> dict[str, Any] | None:
+        try:
+            async with self._session_factory()() as session:
+                hit = await PostgresEscalationStore(session).find_similar(
+                    tool_group=self._tool_group, embedding=embedding, threshold=threshold
+                )
+        except Exception as exc:  # noqa: BLE001 — best-effort, caller just misses
+            logger.warning("PostgresEmbeddingCacheStore: reuse lookup failed: %s", exc)
+            return None
+        if hit is None or hit.reply_schema != namespace:
+            return None
+        return hit.reply_payload
+
+    async def save(
+        self, *, namespace: str, embedding: list[float], payload: dict[str, Any]
+    ) -> None:
+        try:
+            async with self._session_factory()() as session:
+                await PostgresEscalationStore(session).save(
+                    tool_group=self._tool_group,
+                    question=self._question,
+                    model_chain=self._model_chain,
+                    thinking_budget_tokens=self._thinking_budget_tokens,
+                    reply_schema=namespace,
+                    reply_payload=payload,
+                    embedding=embedding,
+                    thread_id=self._thread_id,
+                    user_id=self._user_id,
+                    request_id=self._request_id,
+                )
+        except Exception as exc:  # noqa: BLE001 — persistence is best-effort, never blocks the reply
+            logger.warning("PostgresEmbeddingCacheStore: persistence failed: %s", exc)

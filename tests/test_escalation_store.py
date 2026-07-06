@@ -26,8 +26,8 @@ async def _save(store, *, question="q", embedding=None, tool_group="escalation")
         question=question,
         model_chain=["openrouter:openai/gpt-4o"],
         thinking_budget_tokens=2048,
-        steps=["step 1", "step 2"],
-        final_answer="42",
+        reply_schema="EscalationOutput",
+        reply_payload={"steps": ["step 1", "step 2"], "final_answer": "42"},
         embedding=embedding,
         thread_id="thread-1",
         user_id=7,
@@ -40,8 +40,8 @@ class TestSave:
         row = await _save(store, embedding=[1.0, 0.0])
         assert row.id
         assert row.question == "q"
-        assert row.steps == ["step 1", "step 2"]
-        assert row.final_answer == "42"
+        assert row.reply_schema == "EscalationOutput"
+        assert row.reply_payload == {"steps": ["step 1", "step 2"], "final_answer": "42"}
         assert row.embedding == [1.0, 0.0]
         assert row.thread_id == "thread-1"
         assert row.user_id == 7

@@ -43,7 +43,12 @@ def _patch_store(monkeypatch, store):
 
 async def test_list_prints_pending_rows(monkeypatch, capsys):
     row = SimpleNamespace(
-        id="abc", tool_group="escalation", created_at="2026-01-01", question="q", final_answer="42"
+        id="abc",
+        tool_group="escalation",
+        created_at="2026-01-01",
+        question="q",
+        reply_schema="EscalationOutput",
+        reply_payload={"final_answer": "42"},
     )
     store = FakeEscalationStore(pending=[row])
     _patch_store(monkeypatch, store)

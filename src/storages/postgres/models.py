@@ -102,18 +102,26 @@ class UploadedFile(SQLModel, table=True):
 
 
 class ToolEscalation(SQLModel, table=True):
-    """A computational question none of the domain tool groups could answer
-    with their own tools, and the stronger-model, thinking-mode answer
-    generated instead (`ai_tutor.tools.escalation`). Reviewed later to
-    decide whether a recurring gap deserves a real tool — `promoted_at`
-    marks that decision, so `WHERE promoted_at IS NULL` finds the backlog.
-    Before that, `embedding` lets a semantically similar future question
-    reuse this row's answer instead of paying for another escalation (see
+    """A generic embedding-similarity cache entry with an audit trail,
+    named for its original (and still only) caller — a computational
+    question none of the domain tool groups could answer with their own
+    tools, and the stronger-model, thinking-mode answer generated instead
+    (`ai_tutor.tools.escalation`). `reply_schema`/`reply_payload` store the
+    cached reply generically (the output-model's class name + its
+    `model_dump(mode="json")`), so this table can back any
+    `ai_gateway.cache.SemanticCache` use, not just escalation's — see
+    `storages.postgres.PostgresEmbeddingCacheStore`. `tool_group` scopes
+    lookups/listing (today always `"escalation"`, but any caller-chosen
+    namespace works). Reviewed later to decide whether a recurring gap
+    deserves a real tool — `promoted_at` marks that decision, so `WHERE
+    promoted_at IS NULL` finds the backlog. Before that, `embedding` lets a
+    semantically similar future question reuse this row's answer instead of
+    paying for another expensive call (see
     `PostgresEscalationStore.find_similar`) — a pgvector `vector(EMBEDDING_DIM)`
     column on Postgres (`EmbeddingType`), so that lookup runs as a SQL
-    cosine-distance query instead of pulling rows into Python. `steps`/
-    `model_chain` are plain `JSON` columns (not Postgres `ARRAY`) so this
-    table also works against the in-memory SQLite engine
+    cosine-distance query instead of pulling rows into Python. `reply_payload`/
+    `model_chain` are plain `JSON` columns (not Postgres `ARRAY`/native JSONB
+    quirks) so this table also works against the in-memory SQLite engine
     `tests/conftest.py` uses for every other Postgres-backed test."""
 
     __tablename__ = "tool_escalations"
@@ -123,8 +131,8 @@ class ToolEscalation(SQLModel, table=True):
     question: str
     model_chain: list[str] = Field(sa_column=Column(JSON, nullable=False))
     thinking_budget_tokens: int
-    steps: list[str] = Field(sa_column=Column(JSON, nullable=False))
-    final_answer: str
+    reply_schema: str
+    reply_payload: dict = Field(sa_column=Column(JSON, nullable=False))
     embedding: list[float] | None = Field(
         default=None, sa_column=Column(EmbeddingType, nullable=True)
     )

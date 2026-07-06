@@ -16,6 +16,7 @@ from sqlmodel.ext.asyncio.session import AsyncSession
 from storages.interface import (
     ChatCacheStore,
     ChatThreadStore,
+    EmbeddingCacheStore,
     EscalationStore,
     ObjectStore,
     RefreshTokenStore,
@@ -24,6 +25,7 @@ from storages.interface import (
 )
 from storages.postgres import (
     PostgresChatThreadStore,
+    PostgresEmbeddingCacheStore,
     PostgresEscalationStore,
     PostgresRefreshTokenStore,
     PostgresUploadedFileStore,
@@ -74,12 +76,45 @@ def get_chat_cache_store() -> ChatCacheStore | None:
 async def get_escalation_store() -> AsyncIterator[EscalationStore]:
     """A second, structurally different exception to the `Depends`-only
     pattern above (after `get_chat_cache_store`): called from
-    `ai_tutor.tools.escalation.agent`, deep inside a tool-execution path
-    with no ambient request-scoped session — unlike every other store here,
-    there's no FastAPI request to hang a `Depends(get_session)` off of. An
-    async context manager (rather than a bare callable) so the session it
-    opens stays alive for the caller's `async with` block: `async with
-    get_escalation_store() as store: await store.save(...)`."""
+    `ai_tutor.tools.escalation.admin`, the maintenance CLI — deep inside a
+    script with no ambient request-scoped session, unlike every other store
+    here, there's no FastAPI request to hang a `Depends(get_session)` off
+    of. An async context manager (rather than a bare callable) so the
+    session it opens stays alive for the caller's `async with` block:
+    `async with get_escalation_store() as store: await store.save(...)`."""
     session_factory = async_sessionmaker(get_engine(), class_=AsyncSession, expire_on_commit=False)
     async with session_factory() as session:
         yield PostgresEscalationStore(session)
+
+
+def get_embedding_cache_store(
+    *,
+    tool_group: str,
+    question: str,
+    model_chain: list[str],
+    thinking_budget_tokens: int,
+    thread_id: str | None = None,
+    user_id: int | None = None,
+    request_id: str | None = None,
+) -> EmbeddingCacheStore:
+    """Builds an `EmbeddingCacheStore` for `ai_gateway.cache.SemanticCache` —
+    called from `ai_tutor.tools.escalation.agent`, which reads
+    `thread_id`/`user_id`/`request_id` from `middlewares.request_id`'s
+    context vars itself and passes them straight through: `storages` can't
+    import `middlewares` (it imports `auth`, which imports `storages` —
+    circular), so the read has to happen at the caller. A plain callable,
+    not a FastAPI `Depends` provider or an async context manager like
+    `get_escalation_store` above — `PostgresEmbeddingCacheStore` opens its
+    own short-lived session per `find_similar`/`save` call rather than
+    holding one open across both (there's often a slow model call in
+    between), so there's no session for this factory to manage on the
+    caller's behalf."""
+    return PostgresEmbeddingCacheStore(
+        tool_group=tool_group,
+        question=question,
+        model_chain=model_chain,
+        thinking_budget_tokens=thinking_budget_tokens,
+        thread_id=thread_id,
+        user_id=user_id,
+        request_id=request_id,
+    )

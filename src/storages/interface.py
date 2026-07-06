@@ -121,10 +121,32 @@ class ChatCacheStore(Protocol):
     ) -> None: ...
 
 
+class EmbeddingCacheStore(Protocol):
+    """Contract for the backend `ai_gateway.cache.SemanticCache` persists/
+    looks up embeddings+replies against — same method shape as
+    `ai_gateway.cache.EmbeddingCacheStore` (matched structurally, so any
+    `EmbeddingCacheStore` implementation already satisfies that Protocol
+    without importing it, same pattern as `ChatCacheStore` above).
+    `storages.providers.get_embedding_cache_store` is the one deliberate
+    exception (alongside `get_chat_cache_store`) to `ai_gateway` otherwise
+    not depending on `storages` — a caller (e.g.
+    `ai_tutor.tools.escalation.agent`) builds one via that factory and
+    injects it into a `SemanticCache`. Backed by Postgres+pgvector — see
+    `storages.postgres.PostgresEmbeddingCacheStore`."""
+
+    async def find_similar(
+        self, *, namespace: str, embedding: list[float], threshold: float
+    ) -> dict | None: ...
+
+    async def save(self, *, namespace: str, embedding: list[float], payload: dict) -> None: ...
+
+
 class EscalationStore(Protocol):
-    """Contract for tool-escalation persistence — every computational
-    question a tool group couldn't answer with its own tools, and the
-    stronger-model, thinking-mode answer generated instead. See
+    """Contract for the generic embedding-cache/audit-trail table backing
+    `ai_gateway.cache.SemanticCache` (via `storages.postgres.
+    PostgresEmbeddingCacheStore`) — named for its original (and still only)
+    caller, the escalation tool group's semantic-reuse check, but
+    `reply_schema`/`reply_payload` store the cached reply generically. See
     `storages.postgres.models.ToolEscalation` for field meanings.
     `find_similar` is a best-effort semantic-reuse lookup (brute-force
     cosine similarity in Python, no vector index — see
@@ -143,8 +165,8 @@ class EscalationStore(Protocol):
         question: str,
         model_chain: list[str],
         thinking_budget_tokens: int,
-        steps: list[str],
-        final_answer: str,
+        reply_schema: str,
+        reply_payload: dict,
         embedding: list[float] | None,
         thread_id: str | None,
         user_id: int | None,

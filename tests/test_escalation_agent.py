@@ -1,9 +1,7 @@
-"""Tests for EscalationAgent — gateway, embeddings, and storage all
-stubbed; no real model calls, no real DB, no network."""
+"""Tests for EscalationAgent — gateway, embeddings, and the embedding-cache
+backend all stubbed; no real model calls, no real DB, no network."""
 
-from contextlib import asynccontextmanager
-from types import SimpleNamespace
-
+import ai_gateway.cache as cache_module
 from ai_gateway import GatewayError
 from ai_tutor.modules.escalation import EscalationOutput
 from ai_tutor.status import StatusStage
@@ -25,38 +23,41 @@ class ScriptedModuleGateway:
         return self.reply
 
 
-class FakeEscalationStore:
-    def __init__(self, hit=None):
-        self.hit = hit
-        self.saved: list[dict] = []
+class FakeEmbeddingCacheStore:
+    """Stands in for `storages.postgres.PostgresEmbeddingCacheStore` — its
+    own DB-facing behavior (schema-mismatch guard, error handling) is
+    covered separately in `tests/test_postgres_embedding_cache_store.py`."""
 
-    async def find_similar(self, *, tool_group, embedding, threshold, limit=500):
+    def __init__(self, hit: dict | None = None):
+        self.hit = hit
+        self.find_calls: list[dict] = []
+        self.save_calls: list[dict] = []
+
+    async def find_similar(self, *, namespace, embedding, threshold):
+        self.find_calls.append({"namespace": namespace, "embedding": embedding})
         return self.hit
 
-    async def save(self, **kwargs):
-        self.saved.append(kwargs)
-        return SimpleNamespace(**kwargs)
+    async def save(self, *, namespace, embedding, payload):
+        self.save_calls.append({"namespace": namespace, "embedding": embedding, "payload": payload})
 
 
-def _patch_store(monkeypatch, store):
-    @asynccontextmanager
-    async def _factory():
-        yield store
-
-    monkeypatch.setattr(agent_module, "get_escalation_store", _factory)
+def _patch_backend(monkeypatch, backend):
+    monkeypatch.setattr(agent_module, "get_embedding_cache_store", lambda **kwargs: backend)
 
 
 def _patch_embed(monkeypatch, vector):
-    async def _embed(text):
+    async def _embed(text, model_chain=None):
         return vector
 
-    monkeypatch.setattr(agent_module, "embed_text", _embed)
+    # embed_text is called from ai_gateway.cache.SemanticCache, not
+    # agent.py directly, since the semantic-reuse logic now lives there.
+    monkeypatch.setattr(cache_module, "embed_text", _embed)
 
 
 async def test_escalates_and_persists_when_no_similar_match(monkeypatch):
     _patch_embed(monkeypatch, [1.0, 0.0, 0.0])
-    store = FakeEscalationStore(hit=None)
-    _patch_store(monkeypatch, store)
+    backend = FakeEmbeddingCacheStore(hit=None)
+    _patch_backend(monkeypatch, backend)
     gateway = ScriptedModuleGateway(EscalationOutput(steps=["do X", "do Y"], final_answer="42"))
 
     result = await EscalationAgent(gateway=gateway).run("a hard question")
@@ -67,18 +68,18 @@ async def test_escalates_and_persists_when_no_similar_match(monkeypatch):
     )
     assert len(gateway.calls) == 1
     assert gateway.calls[0]["thinking"] is True
-    assert len(store.saved) == 1
-    assert store.saved[0]["question"] == "a hard question"
-    assert store.saved[0]["steps"] == ["do X", "do Y"]
-    assert store.saved[0]["final_answer"] == "42"
-    assert store.saved[0]["embedding"] == [1.0, 0.0, 0.0]
+    assert len(backend.save_calls) == 1
+    assert backend.save_calls[0]["namespace"] == "EscalationOutput"
+    assert backend.save_calls[0]["payload"] == {"steps": ["do X", "do Y"], "final_answer": "42"}
+    assert backend.save_calls[0]["embedding"] == [1.0, 0.0, 0.0]
 
 
 async def test_reuses_a_similar_prior_answer_without_calling_the_model(monkeypatch):
     _patch_embed(monkeypatch, [1.0, 0.0, 0.0])
-    hit = SimpleNamespace(steps=["cached step"], final_answer="cached answer")
-    store = FakeEscalationStore(hit=hit)
-    _patch_store(monkeypatch, store)
+    backend = FakeEmbeddingCacheStore(
+        hit={"steps": ["cached step"], "final_answer": "cached answer"}
+    )
+    _patch_backend(monkeypatch, backend)
     gateway = ScriptedModuleGateway(EscalationOutput(steps=["should not run"], final_answer="x"))
 
     result = await EscalationAgent(gateway=gateway).run("a similar question")
@@ -88,20 +89,20 @@ async def test_reuses_a_similar_prior_answer_without_calling_the_model(monkeypat
         == f"Step 1: cached step\n\nFinal answer: cached answer\n\n{agent_module.STABILITY_NOTE}"
     )
     assert gateway.calls == []
-    assert store.saved == []
+    assert backend.save_calls == []
 
 
 async def test_degrades_gracefully_when_no_embedding_available(monkeypatch):
     _patch_embed(monkeypatch, None)
-    store = FakeEscalationStore()
-    _patch_store(monkeypatch, store)
+    backend = FakeEmbeddingCacheStore()
+    _patch_backend(monkeypatch, backend)
     gateway = ScriptedModuleGateway(EscalationOutput(steps=["step"], final_answer="7"))
 
     result = await EscalationAgent(gateway=gateway).run("no embedding available")
 
     assert result == f"Step 1: step\n\nFinal answer: 7\n\n{agent_module.STABILITY_NOTE}"
     assert len(gateway.calls) == 1
-    assert store.saved == []
+    assert backend.save_calls == []
 
 
 async def test_gateway_error_returns_error_string_not_raise(monkeypatch):
@@ -136,8 +137,8 @@ async def test_emits_escalating_then_thinking_status_when_escalating(monkeypatch
 
 async def test_no_status_emitted_on_a_cache_hit(monkeypatch):
     _patch_embed(monkeypatch, [1.0, 0.0])
-    hit = SimpleNamespace(steps=["cached"], final_answer="x")
-    _patch_store(monkeypatch, FakeEscalationStore(hit=hit))
+    backend = FakeEmbeddingCacheStore(hit={"steps": ["cached"], "final_answer": "x"})
+    _patch_backend(monkeypatch, backend)
     emitted = []
     monkeypatch.setattr(
         agent_module, "emit_status", lambda status, **fields: emitted.append(status)
@@ -147,20 +148,3 @@ async def test_no_status_emitted_on_a_cache_hit(monkeypatch):
     await EscalationAgent(gateway=gateway).run("q")
 
     assert emitted == []
-
-
-async def test_reuse_lookup_failure_still_escalates(monkeypatch):
-    _patch_embed(monkeypatch, [1.0, 0.0])
-
-    @asynccontextmanager
-    async def _broken_factory():
-        raise RuntimeError("db down")
-        yield  # pragma: no cover — unreachable, satisfies generator shape
-
-    monkeypatch.setattr(agent_module, "get_escalation_store", _broken_factory)
-    gateway = ScriptedModuleGateway(EscalationOutput(steps=["step"], final_answer="9"))
-
-    result = await EscalationAgent(gateway=gateway).run("question")
-
-    assert result == f"Step 1: step\n\nFinal answer: 9\n\n{agent_module.STABILITY_NOTE}"
-    assert len(gateway.calls) == 1

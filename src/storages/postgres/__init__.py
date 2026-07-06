@@ -16,6 +16,7 @@ from storages.postgres.session import get_engine, get_session
 from storages.postgres.settings import StorageSettings, get_storage_settings
 from storages.postgres.store import (
     PostgresChatThreadStore,
+    PostgresEmbeddingCacheStore,
     PostgresEscalationStore,
     PostgresRefreshTokenStore,
     PostgresUploadedFileStore,
@@ -25,6 +26,7 @@ from storages.postgres.store import (
 __all__ = [
     "ChatThreadOwner",
     "PostgresChatThreadStore",
+    "PostgresEmbeddingCacheStore",
     "PostgresEscalationStore",
     "PostgresRefreshTokenStore",
     "PostgresUploadedFileStore",

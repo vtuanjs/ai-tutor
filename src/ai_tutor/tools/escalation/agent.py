@@ -7,28 +7,42 @@ its whole job is one stronger-model, thinking-mode call
 semantic-reuse check in front of it and a best-effort persistence step
 after it, so a developer can later turn a recurring gap into a real tool.
 
+The semantic-reuse check/persistence is `ai_gateway.cache.SemanticCache`,
+used standalone (not through `AIGateway.chat`'s own cache slot, since this
+is a thinking-mode call — see that module's docstring) with a
+`storages.postgres.PostgresEmbeddingCacheStore` (built via
+`storages.providers.get_embedding_cache_store`) as its `EmbeddingCacheStore`
+backend — the Postgres-backed audit trail + admin promote/delete workflow
+(see `storages.postgres.PostgresEscalationStore`, which it composes
+internally). This module (already allowed to import `storages`, unlike
+`ai_gateway`) supplies the escalation-specific construction args — which
+tool group, the question text, the model chain — plus request tracing ids
+read from `middlewares.request_id`'s context vars: `storages` can't import
+`middlewares` itself (`middlewares` imports `auth`, which imports
+`storages` — circular), so that read has to happen here.
+
 `EscalationAgent` only needs an async `.run(query) -> str` method to be
 wrapped by `ai_tutor.tools.group_agent.make_group_tool` — that function
 doesn't require its `agent` argument to be a `ToolGroupAgent` specifically.
 """
 
-import logging
-
 from ai_gateway import AIGateway, GatewayError, get_gateway
-from ai_gateway.embeddings import embed_text
+from ai_gateway.cache import SemanticCache
 from ai_gateway.thinking import DEFAULT_THINKING_BUDGET_TOKENS
 from ai_tutor.modules.base import ModuleConfig
-from ai_tutor.modules.escalation import DEFAULT_ESCALATION_PROMPT, EscalationInput, EscalationModule
+from ai_tutor.modules.escalation import (
+    DEFAULT_ESCALATION_PROMPT,
+    EscalationInput,
+    EscalationModule,
+    EscalationOutput,
+)
 from ai_tutor.settings import get_settings as get_tutor_settings
 from ai_tutor.status import StatusStage, emit_status
 from ai_tutor.task_type import TaskType
 from ai_tutor.tool_names import GroupToolName
 from ai_tutor.tools.group_agent import make_group_tool
 from middlewares.request_id import request_id_var, thread_id_var, user_id_var
-from storages.postgres.models import ToolEscalation
-from storages.providers import get_escalation_store
-
-logger = logging.getLogger(__name__)
+from storages.providers import get_embedding_cache_store
 
 # The escalation table's `tool_group` label — distinct from the registry
 # tool name (GroupToolName.ESCALATION, "escalation_tools_agent") since this
@@ -78,15 +92,27 @@ class EscalationAgent:
 
     async def run(self, query: str) -> str:
         settings = get_tutor_settings()
-        embedding = await embed_text(query)
+        model_chain = settings.model_chain_for(TaskType.ESCALATION, input_chars=len(query))
+        cache = SemanticCache(
+            backend=get_embedding_cache_store(
+                tool_group=_TOOL_GROUP,
+                question=query,
+                model_chain=model_chain or [],
+                thinking_budget_tokens=DEFAULT_THINKING_BUDGET_TOKENS,
+                thread_id=_optional_str(thread_id_var.get()),
+                user_id=_optional_user_id(user_id_var.get()),
+                request_id=_optional_str(request_id_var.get()),
+            ),
+            threshold=settings.escalation_similarity_threshold,
+        )
 
-        if embedding is not None:
-            hit = await self._find_similar(embedding, settings.escalation_similarity_threshold)
-            if hit is not None:
-                return _format_answer(hit.steps, hit.final_answer)
+        cached = await cache.get(
+            query, model_chain=model_chain or [], temperature=0.0, schema=EscalationOutput
+        )
+        if cached is not None:
+            return _format_answer(cached.steps, cached.final_answer)
 
         emit_status(StatusStage.ESCALATING)
-        model_chain = settings.model_chain_for(TaskType.ESCALATION, input_chars=len(query))
         module = EscalationModule(
             ModuleConfig(
                 model_chain=model_chain,
@@ -102,47 +128,10 @@ class EscalationAgent:
         except GatewayError as exc:
             return f"Error: escalation tool group is unavailable: {exc}"
 
-        if embedding is not None:
-            await self._save(query, model_chain or [], output.steps, output.final_answer, embedding)
-
+        await cache.set(
+            query, output, model_chain=model_chain or [], temperature=0.0, schema=EscalationOutput
+        )
         return _format_answer(output.steps, output.final_answer)
-
-    async def _find_similar(
-        self, embedding: list[float], threshold: float
-    ) -> ToolEscalation | None:
-        try:
-            async with get_escalation_store() as store:
-                return await store.find_similar(
-                    tool_group=_TOOL_GROUP, embedding=embedding, threshold=threshold
-                )
-        except Exception as exc:  # noqa: BLE001 — best-effort, escalate as normal on failure
-            logger.warning("escalation: reuse lookup failed: %s", exc)
-            return None
-
-    async def _save(
-        self,
-        question: str,
-        model_chain: list[str],
-        steps: list[str],
-        final_answer: str,
-        embedding: list[float],
-    ) -> None:
-        try:
-            async with get_escalation_store() as store:
-                await store.save(
-                    tool_group=_TOOL_GROUP,
-                    question=question,
-                    model_chain=model_chain,
-                    thinking_budget_tokens=DEFAULT_THINKING_BUDGET_TOKENS,
-                    steps=steps,
-                    final_answer=final_answer,
-                    embedding=embedding,
-                    thread_id=_optional_str(thread_id_var.get()),
-                    user_id=_optional_user_id(user_id_var.get()),
-                    request_id=_optional_str(request_id_var.get()),
-                )
-        except Exception as exc:  # noqa: BLE001 — persistence is best-effort, never blocks the reply
-            logger.warning("escalation: persistence failed: %s", exc)
 
 
 _AGENT = EscalationAgent()

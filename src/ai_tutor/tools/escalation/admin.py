@@ -25,7 +25,7 @@ async def _list(tool_group: str | None, limit: int) -> None:
         return
     for row in rows:
         print(f"[{row.id}] ({row.tool_group}, {row.created_at}) {row.question!r}")
-        print(f"    -> {row.final_answer!r}")
+        print(f"    -> [{row.reply_schema}] {row.reply_payload!r}")
 
 
 async def _promote(escalation_id: str) -> None:

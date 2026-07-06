@@ -1,25 +1,45 @@
-"""Exact-match reply cache for gateway calls.
+"""Reply caches for gateway calls.
 
-Key = hash(messages, model_chain, temperature, schema fingerprint) -> stored
-reply. Cheap, safe, good for repeated identical calls (e.g. two students
-submitting the same worked-solution question) — never for calls with
-`tools` or `thinking`, whose behavior isn't fully captured by this key (see
-`AIGateway.chat`'s `cacheable` check).
+Two `ChatCache` implementations live here:
 
-Semantic caching (embed the query, serve a stored answer above a similarity
-threshold) is a different, riskier design — never safe for structured/graded
-output, needs an invalidation story (model/prompt version in the key) — and
-is left as a stub below until there's a concrete need for it.
+- `NullCache` — always misses, the default.
+- `SemanticCache` — embeds the query (`ai_gateway.embeddings.embed_text`)
+  and serves a stored reply when a prior query embedded above
+  `similarity_threshold`. Only safe for `schema` (structured-output) calls:
+  a plain `AIMessage`'s free-form text has no reliable round-trip shape,
+  and two *similar* questions may legitimately deserve different free-text
+  phrasing even when a structured answer would be identical — see `get`.
+  Genuinely riskier than exact-match caching (a "similar" question isn't
+  always the same question), so it's opt-in per caller rather than wired
+  into `get_gateway()`'s default. Its lookup/save go through an injected
+  `EmbeddingCacheStore` backend — this module only defines the Protocol;
+  the one implementation, `storages.postgres.PostgresEmbeddingCacheStore`,
+  lives in `storages` (built via `storages.providers.
+  get_embedding_cache_store`), so `ai_gateway` stays free of any `storages`
+  import here — see `ai_tutor.tools.escalation.agent` for the one caller
+  today.
+
+There's a separate exact-match cache for plain-text/structured calls that
+share literally everything (messages, model_chain, temperature, schema) —
+see `ai_gateway.gateway.AIGateway.chat`'s `cacheable` check and
+`storages.redis.RedisChatCacheStore`, the backend `get_gateway()` wires in
+when `REDIS_URL` is set.
 
 Integration point: `AIGateway` accepts a `ChatCache` and consults it at the
 top of `chat()` (before the fallback loop) and populates it on success.
 `NullCache` is the default so wiring the parameter in is behavior-neutral.
+`SemanticCache` isn't wired into `chat()`'s automatic cache slot yet — it's
+also usable standalone, calling `.get()`/`.set()` directly around a single
+`BaseModule.run()`-shaped call, which is how the escalation tool group uses
+it (a thinking-mode call, excluded from `chat()`'s own cache check).
 """
 
-from typing import Protocol, Sequence
+from typing import Any, Protocol, Sequence
 
 from langchain_core.messages import AIMessage, BaseMessage
 from pydantic import BaseModel
+
+from ai_gateway.embeddings import embed_text
 
 
 class ChatCache(Protocol):
@@ -61,20 +81,89 @@ class NullCache:
         return None
 
 
+def _extract_text(messages: Sequence[BaseMessage] | str) -> str:
+    if isinstance(messages, str):
+        return messages
+    return "\n".join(str(m.content) for m in messages)
+
+
+class EmbeddingCacheStore(Protocol):
+    """Backend a `SemanticCache` persists/looks up embeddings+replies
+    against. A separate, narrower Protocol from `ChatCache` itself so a
+    caller can supply any similarity-search backend (Postgres+pgvector,
+    Redis vector search, ...) without `ai_gateway` importing `storages`
+    directly — the caller (living above `ai_gateway`, already allowed to
+    import `storages`) builds the adapter and injects it here."""
+
+    async def find_similar(
+        self, *, namespace: str, embedding: list[float], threshold: float
+    ) -> dict[str, Any] | None:
+        """Return the stored payload dict for the closest match at/above
+        `threshold`, or None on a miss."""
+        ...
+
+    async def save(
+        self, *, namespace: str, embedding: list[float], payload: dict[str, Any]
+    ) -> None: ...
+
+
 class SemanticCache:
-    """Embedding-similarity cache. Not implemented yet — currently behaves
-    like `NullCache` (always misses, stores nothing) so it can be wired in
-    today without changing behavior. Planned backend: vector store +
-    similarity threshold + model/prompt-versioned keys."""
+    """Embedding-similarity `ChatCache`, generic over schema type: `get`/
+    `set` only ever round-trip `payload = reply.model_dump(mode="json")` /
+    `schema.model_validate(payload)`, never inspecting individual fields —
+    so any `BaseModel` output type works without this module knowing its
+    shape. `namespace` (the lookup/storage scope passed to the backend) is
+    the schema's class name, so different structured-output types sharing
+    one backend never collide.
 
-    def __init__(self, similarity_threshold: float = 0.95):
-        self.similarity_threshold = similarity_threshold
+    No backend configured (the default) behaves exactly like `NullCache` —
+    always misses, stores nothing — so constructing one is behavior-neutral
+    until a caller supplies a real `EmbeddingCacheStore`. Plain-text
+    (`schema=None`) calls are always a miss/no-op: see the module docstring
+    for why.
+    """
 
-    async def get(self, messages, *, model_chain, temperature, schema=None):
-        # TODO(semantic-cache): embed query, look up nearest stored entry,
-        # return its reply when similarity >= threshold.
-        return None
+    def __init__(self, backend: EmbeddingCacheStore | None = None, *, threshold: float = 0.95):
+        self._backend = backend
+        self.similarity_threshold = threshold
 
-    async def set(self, messages, reply, *, model_chain, temperature, schema=None) -> None:
-        # TODO(semantic-cache): embed and persist (query, reply, versions).
-        return None
+    async def get(
+        self,
+        messages: Sequence[BaseMessage] | str,
+        *,
+        model_chain: Sequence[str],
+        temperature: float,
+        schema: type[BaseModel] | None = None,
+    ) -> BaseModel | None:
+        if self._backend is None or schema is None:
+            return None
+        embedding = await embed_text(_extract_text(messages))
+        if embedding is None:
+            return None
+        payload = await self._backend.find_similar(
+            namespace=schema.__name__, embedding=embedding, threshold=self.similarity_threshold
+        )
+        if payload is None:
+            return None
+        return schema.model_validate(payload)
+
+    async def set(
+        self,
+        messages: Sequence[BaseMessage] | str,
+        reply: AIMessage | BaseModel,
+        *,
+        model_chain: Sequence[str],
+        temperature: float,
+        schema: type[BaseModel] | None = None,
+    ) -> None:
+        # isinstance(reply, BaseModel) alone isn't enough: langchain_core's
+        # AIMessage is itself a pydantic BaseModel, so a plain-text reply
+        # would otherwise slip through — check against the specific schema.
+        if self._backend is None or schema is None or not isinstance(reply, schema):
+            return None
+        embedding = await embed_text(_extract_text(messages))
+        if embedding is None:
+            return None
+        await self._backend.save(
+            namespace=schema.__name__, embedding=embedding, payload=reply.model_dump(mode="json")
+        )
