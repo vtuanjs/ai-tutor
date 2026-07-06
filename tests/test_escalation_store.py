@@ -86,3 +86,71 @@ class TestFindSimilar:
         await _save(store, question="close", embedding=[0.99, 0.1])
         hit = await store.find_similar(tool_group="escalation", embedding=[1.0, 0.0], threshold=0.5)
         assert hit.question == "close"
+
+    async def test_promoted_rows_are_excluded(self, store):
+        row = await _save(store, question="now has a real tool", embedding=[1.0, 0.0])
+        await store.mark_promoted(row.id)
+        hit = await store.find_similar(tool_group="escalation", embedding=[1.0, 0.0], threshold=0.9)
+        assert hit is None
+
+
+class TestListPending:
+    async def test_excludes_promoted_rows(self, store):
+        pending = await _save(store, question="pending")
+        promoted = await _save(store, question="promoted")
+        await store.mark_promoted(promoted.id)
+
+        rows = await store.list_pending()
+
+        assert [r.id for r in rows] == [pending.id]
+
+    async def test_scoped_to_tool_group(self, store):
+        await _save(store, question="physics gap", tool_group="physics")
+        await _save(store, question="escalation gap", tool_group="escalation")
+
+        rows = await store.list_pending(tool_group="physics")
+
+        assert [r.question for r in rows] == ["physics gap"]
+
+    async def test_newest_first(self, store):
+        await _save(store, question="older")
+        await _save(store, question="newer")
+
+        rows = await store.list_pending()
+
+        assert [r.question for r in rows] == ["newer", "older"]
+
+    async def test_respects_limit(self, store):
+        for i in range(3):
+            await _save(store, question=f"q{i}")
+
+        rows = await store.list_pending(limit=2)
+
+        assert len(rows) == 2
+
+
+class TestMarkPromoted:
+    async def test_sets_promoted_at(self, store):
+        row = await _save(store)
+        assert row.promoted_at is None
+
+        promoted = await store.mark_promoted(row.id)
+
+        assert promoted is not None
+        assert promoted.promoted_at is not None
+
+    async def test_unknown_id_returns_none(self, store):
+        assert await store.mark_promoted("not-a-real-id") is None
+
+
+class TestDelete:
+    async def test_deletes_an_existing_row(self, store):
+        row = await _save(store)
+
+        deleted = await store.delete(row.id)
+
+        assert deleted is True
+        assert await store.list_pending() == []
+
+    async def test_unknown_id_returns_false(self, store):
+        assert await store.delete("not-a-real-id") is False

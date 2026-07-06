@@ -130,7 +130,11 @@ class EscalationStore(Protocol):
     cosine similarity in Python, no vector index — see
     `PostgresEscalationStore`), not a guarantee; a caller with no embedding
     available (`ai_gateway.embeddings.embed_text` returned `None`) simply
-    skips calling it."""
+    skips calling it. `find_similar` never returns a `promoted_at`-set row —
+    once a real tool covers a question, it must stop being served from this
+    cache. `list_pending`/`mark_promoted`/`delete` back the maintenance CLI
+    (`ai_tutor.tools.escalation.admin`, `just list-escalations` /
+    `promote-escalation` / `delete-escalation`)."""
 
     async def save(
         self,
@@ -150,3 +154,11 @@ class EscalationStore(Protocol):
     async def find_similar(
         self, *, tool_group: str, embedding: list[float], threshold: float, limit: int = 500
     ) -> ToolEscalation | None: ...
+
+    async def list_pending(
+        self, *, tool_group: str | None = None, limit: int = 50
+    ) -> list[ToolEscalation]: ...
+
+    async def mark_promoted(self, escalation_id: str) -> ToolEscalation | None: ...
+
+    async def delete(self, escalation_id: str) -> bool: ...

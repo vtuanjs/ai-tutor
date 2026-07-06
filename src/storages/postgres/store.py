@@ -193,10 +193,16 @@ class PostgresEscalationStore:
         # Filtering `embedding IS NOT NULL` at the SQL level is skipped —
         # a JSON column's null semantics aren't identical between SQLite
         # (used by the test suite) and Postgres, so this filters in Python
-        # instead, on the same bounded row set.
+        # instead, on the same bounded row set. `promoted_at` is a plain
+        # DateTime column (normal NULL semantics on both backends), so that
+        # exclusion stays in SQL: a promoted row means a real tool now
+        # covers this question, so it must stop being served from the
+        # reuse cache — otherwise a similar future question would keep
+        # getting the old escalation answer instead of ever reaching the
+        # new tool.
         result = await self._session.exec(
             select(ToolEscalation)
-            .where(ToolEscalation.tool_group == tool_group)
+            .where(ToolEscalation.tool_group == tool_group, ToolEscalation.promoted_at.is_(None))
             .order_by(sa.desc(ToolEscalation.created_at))
             .limit(limit)
         )
@@ -211,3 +217,32 @@ class PostgresEscalationStore:
         if best is not None and best_score >= threshold:
             return best
         return None
+
+    async def list_pending(
+        self, *, tool_group: str | None = None, limit: int = 50
+    ) -> list[ToolEscalation]:
+        stmt = select(ToolEscalation).where(ToolEscalation.promoted_at.is_(None))
+        if tool_group is not None:
+            stmt = stmt.where(ToolEscalation.tool_group == tool_group)
+        result = await self._session.exec(
+            stmt.order_by(sa.desc(ToolEscalation.created_at)).limit(limit)
+        )
+        return list(result.all())
+
+    async def mark_promoted(self, escalation_id: str) -> ToolEscalation | None:
+        escalation = await self._session.get(ToolEscalation, escalation_id)
+        if escalation is None:
+            return None
+        escalation.promoted_at = datetime.now(UTC).replace(tzinfo=None)
+        self._session.add(escalation)
+        await self._session.commit()
+        await self._session.refresh(escalation)
+        return escalation
+
+    async def delete(self, escalation_id: str) -> bool:
+        escalation = await self._session.get(ToolEscalation, escalation_id)
+        if escalation is None:
+            return False
+        await self._session.delete(escalation)
+        await self._session.commit()
+        return True

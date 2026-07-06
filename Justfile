@@ -114,6 +114,20 @@ check-tool-group domain question expect="" tries="5":
     uv run python -m ai_tutor.evals.tool_group_check "{{domain}}" "{{question}}" \
         {{ if expect != "" { "--expect=" + expect } else { "" } }} --tries "{{tries}}"
 
+# List escalations with no tool covering them yet (ai_tutor.tools.escalation.admin).
+list-escalations tool_group="" limit="50":
+    uv run python -m ai_tutor.tools.escalation.admin list \
+        {{ if tool_group != "" { "--tool-group=" + tool_group } else { "" } }} --limit "{{limit}}"
+
+# Mark an escalation as covered by a real tool now — excludes it from the
+# semantic-reuse cache immediately; the row stays as history unless deleted.
+promote-escalation id:
+    uv run python -m ai_tutor.tools.escalation.admin promote "{{id}}"
+
+# Permanently delete an escalation row.
+delete-escalation id:
+    uv run python -m ai_tutor.tools.escalation.admin delete "{{id}}"
+
 # Live smoke check: one real gateway call (hits OpenRouter with your .env key —
 # costs a fraction of a cent). NOT part of `just test`, which is fully mocked.
 llm-smoke message="Reply with exactly: pong":
