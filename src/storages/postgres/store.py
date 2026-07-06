@@ -31,6 +31,25 @@ from storages.postgres.session import get_engine
 
 logger = logging.getLogger(__name__)
 
+# Escalation statuses that retire a cached answer: once an admin marks the
+# escalation `DONE` (a real tool now covers it) or `SKIPPED` (the fallback
+# answer isn't trustworthy enough to keep serving), its linked
+# `SemanticCacheEntry` (`source_ref == ToolEscalation.id`) is excluded from
+# `PostgresSemanticCacheStore.find_similar`. This is the one place the
+# otherwise-generic semantic cache is coupled to `ToolEscalation`'s
+# lifecycle — the reason `source_ref` exists (see `SemanticCacheEntry`).
+_CACHE_RETIRING_STATUSES = (EscalationStatus.DONE, EscalationStatus.SKIPPED)
+
+
+def _not_retired_by_escalation() -> Any:
+    # Keep entries with no linked escalation (opaque/other `source_ref`, the
+    # outer join's NULL side) and those whose escalation isn't in a
+    # cache-retiring state; used with an OUTER JOIN onto `ToolEscalation`.
+    return sa.or_(
+        ToolEscalation.id.is_(None),
+        ToolEscalation.status.notin_(_CACHE_RETIRING_STATUSES),
+    )
+
 
 class PostgresUserStore:
     def __init__(self, session: AsyncSession) -> None:
@@ -309,9 +328,11 @@ class PostgresSemanticCacheStore:
         distance = SemanticCacheEntry.embedding.cosine_distance(embedding)
         result = await self._session.execute(
             sa.select(SemanticCacheEntry, distance.label("distance"))
+            .outerjoin(ToolEscalation, SemanticCacheEntry.source_ref == ToolEscalation.id)
             .where(
                 SemanticCacheEntry.namespace == namespace,
                 SemanticCacheEntry.embedding.is_not(None),
+                _not_retired_by_escalation(),
             )
             .order_by(distance)
             .limit(1)
@@ -329,7 +350,11 @@ class PostgresSemanticCacheStore:
     ) -> dict[str, Any] | None:
         result = await self._session.exec(
             select(SemanticCacheEntry)
-            .where(SemanticCacheEntry.namespace == namespace)
+            .outerjoin(ToolEscalation, SemanticCacheEntry.source_ref == ToolEscalation.id)
+            .where(
+                SemanticCacheEntry.namespace == namespace,
+                _not_retired_by_escalation(),
+            )
             .order_by(sa.desc(SemanticCacheEntry.created_at))
             .limit(limit)
         )

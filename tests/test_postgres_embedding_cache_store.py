@@ -13,7 +13,24 @@ from sqlmodel import SQLModel
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 import storages.postgres.store as store_module
+from storages.postgres.models import EscalationStatus, ToolEscalation
 from storages.postgres.store import PostgresEmbeddingCacheStore, PostgresSemanticCacheStore
+
+
+async def _seed_escalation(session, *, status: EscalationStatus) -> str:
+    escalation = ToolEscalation(
+        tool_group="escalation",
+        status=status,
+        question="q",
+        model_chain=[],
+        thinking_budget_tokens=0,
+        reply_schema="EscalationOutput",
+        reply_payload={"final_answer": "42"},
+    )
+    session.add(escalation)
+    await session.commit()
+    await session.refresh(escalation)
+    return escalation.id
 
 
 @pytest.fixture
@@ -190,3 +207,82 @@ class TestSemanticCacheStoreSessionLevel:
         )
 
         assert hit is None
+
+
+class TestEscalationStatusRetiresCacheEntry:
+    """A cache entry linked (via `source_ref`) to a `DONE`/`SKIPPED`
+    escalation is no longer served — the read-time complement to the
+    promote-command's `delete_by_ref`."""
+
+    @pytest.mark.parametrize("status", [EscalationStatus.DONE, EscalationStatus.SKIPPED])
+    async def test_terminal_status_excludes_the_entry(self, engine, session_store, status):
+        escalation_id = await _seed_escalation(session_store._session, status=status)
+        await session_store.save(
+            namespace="EscalationOutput",
+            embedding=[1.0, 0.0],
+            payload={"final_answer": "42"},
+            source_ref=escalation_id,
+        )
+
+        hit = await session_store.find_similar(
+            namespace="EscalationOutput", embedding=[1.0, 0.0], threshold=0.9
+        )
+
+        assert hit is None
+
+    @pytest.mark.parametrize(
+        "status",
+        [EscalationStatus.NEW, EscalationStatus.IN_PROGRESS, EscalationStatus.QA],
+    )
+    async def test_non_terminal_status_still_served(self, engine, session_store, status):
+        escalation_id = await _seed_escalation(session_store._session, status=status)
+        await session_store.save(
+            namespace="EscalationOutput",
+            embedding=[1.0, 0.0],
+            payload={"final_answer": "42"},
+            source_ref=escalation_id,
+        )
+
+        hit = await session_store.find_similar(
+            namespace="EscalationOutput", embedding=[1.0, 0.0], threshold=0.9
+        )
+
+        assert hit == {"final_answer": "42"}
+
+    async def test_entry_with_no_linked_escalation_still_served(self, session_store):
+        # An opaque/unlinked source_ref (no matching escalation row) is kept —
+        # the outer join's NULL side.
+        await session_store.save(
+            namespace="EscalationOutput",
+            embedding=[1.0, 0.0],
+            payload={"final_answer": "42"},
+            source_ref="not-an-escalation-id",
+        )
+
+        hit = await session_store.find_similar(
+            namespace="EscalationOutput", embedding=[1.0, 0.0], threshold=0.9
+        )
+
+        assert hit == {"final_answer": "42"}
+
+    async def test_falls_through_to_next_best_when_closest_is_retired(self, engine, session_store):
+        # The single closest match being retired must not hide a valid,
+        # slightly-further match behind it.
+        done_id = await _seed_escalation(session_store._session, status=EscalationStatus.DONE)
+        await session_store.save(
+            namespace="EscalationOutput",
+            embedding=[1.0, 0.0],
+            payload={"final_answer": "retired"},
+            source_ref=done_id,
+        )
+        await session_store.save(
+            namespace="EscalationOutput",
+            embedding=[0.9, 0.1],
+            payload={"final_answer": "live"},
+        )
+
+        hit = await session_store.find_similar(
+            namespace="EscalationOutput", embedding=[1.0, 0.0], threshold=0.5
+        )
+
+        assert hit == {"final_answer": "live"}

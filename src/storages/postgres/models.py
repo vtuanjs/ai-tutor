@@ -31,12 +31,20 @@ class UserType(StrEnum):
 class EscalationStatus(StrEnum):
     """Review lifecycle of a `ToolEscalation` row, moved forward by an admin
     in `/admin` as a developer builds the real tool that would cover the
-    escalated question: newly recorded → being worked on → in QA → shipped."""
+    escalated question: newly recorded → being worked on → in QA → shipped
+    (`DONE`), or triaged as not worth a tool (`SKIPPED`). Both terminal
+    states (`DONE`/`SKIPPED`) also retire the row's cached answer: a semantic
+    cache entry linked to a `DONE`/`SKIPPED` escalation is no longer served
+    (`PostgresSemanticCacheStore.find_similar`), so the stale
+    fallback-reasoning answer stops being reused the moment it's resolved —
+    `DONE` because a real tool now covers it, `SKIPPED` because an admin has
+    judged the cached answer not trustworthy enough to keep serving."""
 
     NEW = "NEW"
     IN_PROGRESS = "IN_PROGRESS"
     QA = "QA"
     DONE = "DONE"
+    SKIPPED = "SKIPPED"
 
 
 # nomic-embed-text's output dimension (ai_gateway.embeddings' default

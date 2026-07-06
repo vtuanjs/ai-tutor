@@ -56,7 +56,7 @@ export type CircuitState = Record<string, string>;
 
 // Admin escalation-review types — mirror ai_tutor.api.schemas'
 // EscalationSummary/EscalationDetail/EscalationPage/UpdateEscalationRequest.
-export type EscalationStatus = "NEW" | "IN_PROGRESS" | "QA" | "DONE";
+export type EscalationStatus = "NEW" | "IN_PROGRESS" | "QA" | "DONE" | "SKIPPED";
 
 export interface EscalationSummary {
   id: string;

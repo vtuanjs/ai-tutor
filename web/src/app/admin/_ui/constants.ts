@@ -7,6 +7,7 @@ export const STATUS_OPTIONS: { value: EscalationStatus; label: string }[] = [
   { value: "IN_PROGRESS", label: "In progress" },
   { value: "QA", label: "QA" },
   { value: "DONE", label: "Done" },
+  { value: "SKIPPED", label: "Skipped" },
 ];
 
 export const STATUS_COLORS: Record<EscalationStatus, string> = {
@@ -14,4 +15,5 @@ export const STATUS_COLORS: Record<EscalationStatus, string> = {
   IN_PROGRESS: "gold",
   QA: "purple",
   DONE: "green",
+  SKIPPED: "default",
 };

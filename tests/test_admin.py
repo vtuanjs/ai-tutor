@@ -111,6 +111,23 @@ async def test_update_escalation_sets_name_and_status(client, admin_headers, db_
         assert row.status == EscalationStatus.IN_PROGRESS
 
 
+async def test_update_escalation_can_set_skipped(client, admin_headers, db_session_factory):
+    escalation_id = await _seed_escalation(db_session_factory, question="skip me")
+    response = await client.patch(
+        f"/admin/escalations/{escalation_id}",
+        json={"status": "SKIPPED"},
+        headers=admin_headers,
+    )
+    assert response.status_code == 200
+    assert response.json()["status"] == "SKIPPED"
+
+    async with db_session_factory() as session:
+        row = (
+            await session.exec(select(ToolEscalation).where(ToolEscalation.id == escalation_id))
+        ).one()
+        assert row.status == EscalationStatus.SKIPPED
+
+
 async def test_update_missing_escalation_404s(client, admin_headers):
     response = await client.patch(
         "/admin/escalations/nope", json={"status": "DONE"}, headers=admin_headers
