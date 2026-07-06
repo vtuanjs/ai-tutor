@@ -2,28 +2,12 @@
 sub-agent tool, `datetime_tools_agent` (see `ai_tutor.tools.group_agent`).
 """
 
-from ai_tutor.tools.datetime.tools import (
-    add_days_to_date,
-    age_in_years,
-    business_days_between,
-    day_of_week,
-    days_between_dates,
-    get_current_time,
-    is_leap_year,
-)
+from ai_tutor.tools.datetime.tools import RAW_TOOLS
 from ai_tutor.tools.group_agent import GroupToolName, ToolGroupAgent, make_group_tool
 
 _AGENT = ToolGroupAgent(
     name="datetime",
-    tools=[
-        days_between_dates,
-        add_days_to_date,
-        day_of_week,
-        is_leap_year,
-        age_in_years,
-        business_days_between,
-        get_current_time,
-    ],
+    tools=RAW_TOOLS,
     system_prompt=(
         "You are a calendar-arithmetic sub-agent. Never count dates or guess "
         "'now' yourself — always call your tools. Answer with just the "

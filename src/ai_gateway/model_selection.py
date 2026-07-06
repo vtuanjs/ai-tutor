@@ -10,18 +10,16 @@ from ai_gateway.models import (
     MODEL_CAPABILITIES,
     MODEL_CONTEXT_WINDOW,
     MODEL_MAX_COMPLETION_TOKENS,
-    Model,
     ModelCapability,
+    model_enum_or_none,
 )
 from ai_gateway.settings import Settings
 from pkg.utils import parse_model_id
 
 
 def supports_tools(model_id: str) -> bool:
-    _, model = parse_model_id(model_id)
-    try:
-        model_enum = Model(model)
-    except ValueError:
+    model_enum = model_enum_or_none(model_id)
+    if model_enum is None:
         # Unrecognized model: assume tool-capable, let the call fail naturally if not.
         return True
     capabilities = MODEL_CAPABILITIES.get(model_enum)
@@ -29,10 +27,8 @@ def supports_tools(model_id: str) -> bool:
 
 
 def supports_vision(model_id: str) -> bool:
-    _, model = parse_model_id(model_id)
-    try:
-        model_enum = Model(model)
-    except ValueError:
+    model_enum = model_enum_or_none(model_id)
+    if model_enum is None:
         # Unrecognized model: assume vision-incapable — unlike tool-calling,
         # most configured models can't see images, so this is the exception
         # that must be declared rather than assumed.
@@ -52,10 +48,8 @@ def max_completion_tokens(model_id: str, settings: Settings) -> int | None:
     unbounded as far as this module is concerned."""
     if model_id in settings.model_max_tokens_overrides:
         return settings.model_max_tokens_overrides[model_id]
-    _, model = parse_model_id(model_id)
-    try:
-        model_enum = Model(model)
-    except ValueError:
+    model_enum = model_enum_or_none(model_id)
+    if model_enum is None:
         return None
     return MODEL_MAX_COMPLETION_TOKENS.get(model_enum)
 
@@ -86,10 +80,8 @@ def fits_context_window(
     (`max_completion_tokens`, override-aware) is used as a conservative
     reserve instead — the same ceiling `clamp_max_tokens` would apply if a cap
     were given."""
-    _, model = parse_model_id(model_id)
-    try:
-        model_enum = Model(model)
-    except ValueError:
+    model_enum = model_enum_or_none(model_id)
+    if model_enum is None:
         # Unrecognized model: assume it fits, same "assume capable" default
         # as supports_tools — let the call fail naturally if it doesn't.
         return True

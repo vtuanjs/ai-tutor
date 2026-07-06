@@ -12,6 +12,8 @@ or call sites. Pricing (`MODEL_PRICING_USD_PER_MILLION`) stays in its own
 
 from enum import Enum
 
+from pkg.utils import parse_model_id
+
 
 class Model(str, Enum):
     # OpenRouter vendor slugs (see Provider.OPENROUTER, Settings.openrouter_base_url).
@@ -143,6 +145,17 @@ MODEL_CONTEXT_WINDOW: dict[Model, int] = {
 
 def estimate_tokens(chars: int) -> int:
     return chars // CHARS_PER_TOKEN_ESTIMATE
+
+
+def model_enum_or_none(model_id: str) -> Model | None:
+    """The `Model` for a `<provider>:<model>` id, or None when the model part
+    isn't a recognized enum member — callers then fall back to their "assume
+    capable / unpriced / unbounded" defaults instead of raising."""
+    _, model = parse_model_id(model_id)
+    try:
+        return Model(model)
+    except ValueError:
+        return None
 
 
 # Provider-published max completion (output) tokens per model — distinct from

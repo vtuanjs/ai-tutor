@@ -2,22 +2,14 @@
 same rule the rest of the storage-layer tests follow."""
 
 import pytest
-from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
-from sqlmodel import SQLModel
-from sqlmodel.ext.asyncio.session import AsyncSession
 
 from storages.postgres.store import PostgresEscalationStore
 
 
 @pytest.fixture
-async def store():
-    engine = create_async_engine("sqlite+aiosqlite://")
-    async with engine.begin() as conn:
-        await conn.run_sync(SQLModel.metadata.create_all)
-    session_factory = async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
-    async with session_factory() as session:
+async def store(sqlite_session_factory):
+    async with sqlite_session_factory() as session:
         yield PostgresEscalationStore(session)
-    await engine.dispose()
 
 
 async def _save(store, *, question="q", tool_group="escalation"):

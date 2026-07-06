@@ -15,7 +15,7 @@ from storages.postgres.models import (
     User,
     UserType,
 )
-from storages.postgres.session import get_engine, get_session
+from storages.postgres.session import get_engine, get_session, new_session_factory
 from storages.postgres.settings import StorageSettings, get_storage_settings
 from storages.postgres.store import (
     PostgresChatThreadStore,
@@ -47,4 +47,5 @@ __all__ = [
     "get_engine",
     "get_session",
     "get_storage_settings",
+    "new_session_factory",
 ]

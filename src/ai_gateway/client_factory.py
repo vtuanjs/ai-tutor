@@ -29,6 +29,18 @@ PROVIDER_KEY_FIELDS = {
     Provider.HYPERBOLIC: "hyperbolic_api_key",
 }
 
+# Providers that speak the OpenAI wire format with no native LangChain
+# integration: ride the "openai" integration pointed at their own base_url
+# (plus their own key, via PROVIDER_KEY_FIELDS above).
+OPENAI_WIRE_BASE_URL_FIELDS = {
+    Provider.OPENROUTER: "openrouter_base_url",
+    Provider.ALIBABA: "alibaba_base_url",
+    Provider.ANYAPI: "anyapi_base_url",
+    Provider.GROQ: "groq_base_url",
+    Provider.GITHUB: "github_base_url",
+    Provider.HYPERBOLIC: "hyperbolic_base_url",
+}
+
 
 def parse_provider(provider: str) -> Provider | None:
     """`Provider(provider)`, or None for a provider not in the enum (assume
@@ -98,38 +110,9 @@ def build_chat_model(
         kwargs.update(ollama_connection_kwargs(settings))
     if provider_enum == Provider.OPENAI and settings.openai_base_url:
         kwargs["base_url"] = settings.openai_base_url
-    if provider_enum == Provider.OPENROUTER:
-        # OpenRouter speaks the OpenAI wire format too — ride "openai" with
-        # its own base_url/key, same pattern as Alibaba/AnyAPI/Groq.
+    elif base_url_field := OPENAI_WIRE_BASE_URL_FIELDS.get(provider_enum):
         kwargs["model_provider"] = "openai"
-        kwargs["base_url"] = settings.openrouter_base_url
-    if provider_enum == Provider.ALIBABA:
-        # DashScope speaks the OpenAI wire format — no native LangChain
-        # integration, so ride "openai" with Alibaba's own base_url/key.
-        kwargs["model_provider"] = "openai"
-        kwargs["base_url"] = settings.alibaba_base_url
-    if provider_enum == Provider.ANYAPI:
-        # AnyAPI (https://anyapi.ai) speaks the OpenAI wire format too — ride
-        # "openai" with its own base_url/key, same pattern as Alibaba.
-        kwargs["model_provider"] = "openai"
-        kwargs["base_url"] = settings.anyapi_base_url
-    if provider_enum == Provider.GROQ:
-        # Groq (https://console.groq.com) speaks the OpenAI wire format too —
-        # ride "openai" with its own base_url/key, same pattern as Alibaba.
-        kwargs["model_provider"] = "openai"
-        kwargs["base_url"] = settings.groq_base_url
-    if provider_enum == Provider.GITHUB:
-        # GitHub Models (https://github.com/marketplace/models) speaks the
-        # OpenAI wire format too — ride "openai" with its own base_url/key,
-        # same pattern as Alibaba/AnyAPI/Groq.
-        kwargs["model_provider"] = "openai"
-        kwargs["base_url"] = settings.github_base_url
-    if provider_enum == Provider.HYPERBOLIC:
-        # Hyperbolic (https://hyperbolic.ai) speaks the OpenAI wire format
-        # too — ride "openai" with its own base_url/key, same pattern as
-        # Alibaba/AnyAPI/Groq/GitHub.
-        kwargs["model_provider"] = "openai"
-        kwargs["base_url"] = settings.hyperbolic_base_url
+        kwargs["base_url"] = getattr(settings, base_url_field)
     if thinking:
         kwargs.update(thinking_kwargs(provider_enum, thinking_budget_tokens))
     return init_chat_model(model, **kwargs)

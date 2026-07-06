@@ -3,19 +3,23 @@ would otherwise be hand-written for these, per the "everything crossing a
 boundary is a typed model" style rule.
 """
 
-from datetime import UTC, datetime
+from datetime import datetime
 from enum import StrEnum
 
 from pgvector.sqlalchemy import Vector
 from sqlalchemy import JSON, Column, String
 from sqlmodel import Field, SQLModel
 
-from pkg.utils import uuid7
+from pkg.utils import naive_utcnow, uuid7
 
 # The escalation audit trail's default `source` — the product/app that
 # raised the escalation. A plain string (not an enum) since new sources are
 # expected as the platform grows; only the current default is named here.
 DEFAULT_ESCALATION_SOURCE = "ai_tutor"
+
+# Default page size for the escalation-backlog CLI (`just list-escalations`);
+# the `/admin` API has its own separate default (`admin.DEFAULT_ESCALATION_LIST_LIMIT`).
+DEFAULT_PENDING_ESCALATION_LIMIT = 50
 
 
 class UserType(StrEnum):
@@ -67,13 +71,6 @@ EMBEDDING_DIM = 768
 EmbeddingType = Vector(EMBEDDING_DIM).with_variant(JSON(), "sqlite")
 
 
-def _utcnow() -> datetime:
-    # Naive UTC, not aware — matches the `TIMESTAMP WITHOUT TIME ZONE`
-    # columns Alembic generates from this field's plain `datetime` type;
-    # asyncpg rejects mixing aware and naive values in the same column.
-    return datetime.now(UTC).replace(tzinfo=None)
-
-
 class User(SQLModel, table=True):
     __tablename__ = "users"
 
@@ -88,7 +85,7 @@ class User(SQLModel, table=True):
         default=UserType.USER,
         sa_column=Column(String, nullable=False, server_default=UserType.USER.value),
     )
-    created_at: datetime = Field(default_factory=_utcnow)
+    created_at: datetime = Field(default_factory=naive_utcnow)
 
 
 class ChatThreadOwner(SQLModel, table=True):
@@ -105,7 +102,7 @@ class ChatThreadOwner(SQLModel, table=True):
 
     thread_id: str = Field(primary_key=True)
     user_id: int = Field(foreign_key="users.id", index=True)
-    created_at: datetime = Field(default_factory=_utcnow, index=True)
+    created_at: datetime = Field(default_factory=naive_utcnow, index=True)
     pinned_at: datetime | None = Field(default=None, index=True)
     custom_title: str | None = Field(default=None)
 
@@ -124,8 +121,8 @@ class RefreshToken(SQLModel, table=True):
     jti: str = Field(index=True)
     expires_at: datetime
     revoked_at: datetime | None = None
-    created_at: datetime = Field(default_factory=_utcnow)
-    updated_at: datetime = Field(default_factory=_utcnow)
+    created_at: datetime = Field(default_factory=naive_utcnow)
+    updated_at: datetime = Field(default_factory=naive_utcnow)
 
 
 class UploadedFile(SQLModel, table=True):
@@ -141,7 +138,7 @@ class UploadedFile(SQLModel, table=True):
     object_key: str = Field(unique=True, index=True)
     content_type: str
     size_bytes: int
-    created_at: datetime = Field(default_factory=_utcnow)
+    created_at: datetime = Field(default_factory=naive_utcnow)
 
 
 class ToolEscalation(SQLModel, table=True):
@@ -197,7 +194,7 @@ class ToolEscalation(SQLModel, table=True):
     thread_id: str | None = Field(default=None)
     user_id: int | None = Field(default=None)
     request_id: str | None = Field(default=None)
-    created_at: datetime = Field(default_factory=_utcnow, index=True)
+    created_at: datetime = Field(default_factory=naive_utcnow, index=True)
     promoted_at: datetime | None = Field(default=None)
 
 
@@ -231,4 +228,4 @@ class SemanticCacheEntry(SQLModel, table=True):
         default=None, sa_column=Column(EmbeddingType, nullable=True)
     )
     source_ref: str | None = Field(default=None, index=True)
-    created_at: datetime = Field(default_factory=_utcnow, index=True)
+    created_at: datetime = Field(default_factory=naive_utcnow, index=True)

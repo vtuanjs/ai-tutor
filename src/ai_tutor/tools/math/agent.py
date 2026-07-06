@@ -1,34 +1,18 @@
 """Math domain group agent: wraps this domain's raw tools behind one
 sub-agent tool, `math_tools_agent` (see `ai_tutor.tools.group_agent`)."""
 
-from ai_tutor.tools.group_agent import GroupToolName, ToolGroupAgent, make_group_tool
-from ai_tutor.tools.math.tools import (
-    calculate,
-    factorial,
-    fibonacci,
-    gcd_lcm,
-    is_perfect_square,
-    is_prime,
-    prime_factors,
-    solve_equation,
+from ai_tutor.tools.group_agent import (
+    GroupToolName,
+    ToolGroupAgent,
+    group_system_prompt,
+    make_group_tool,
 )
+from ai_tutor.tools.math.tools import RAW_TOOLS
 
 _AGENT = ToolGroupAgent(
     name="math",
-    tools=[
-        calculate,
-        solve_equation,
-        is_prime,
-        prime_factors,
-        gcd_lcm,
-        factorial,
-        fibonacci,
-        is_perfect_square,
-    ],
-    system_prompt=(
-        "You are a math calculation sub-agent. Never compute results yourself — "
-        "always call your tools. Answer with just the result(s), concisely."
-    ),
+    tools=RAW_TOOLS,
+    system_prompt=group_system_prompt("math calculation"),
 )
 
 math_tools_agent = make_group_tool(

@@ -8,8 +8,7 @@ guessing, so a trace never shows a fabricated cost for a model it doesn't
 recognize.
 """
 
-from ai_gateway.models import Model
-from pkg.utils import parse_model_id
+from ai_gateway.models import Model, model_enum_or_none
 
 # (input $ / 1M tokens, output $ / 1M tokens)
 MODEL_PRICING_USD_PER_MILLION: dict[Model, tuple[float, float]] = {
@@ -47,10 +46,8 @@ def estimate_cost_usd(
     are unknown (schema/tool calls whose provider didn't return usage)."""
     if input_tokens is None or output_tokens is None:
         return None
-    _, model = parse_model_id(model_id)
-    try:
-        model_enum = Model(model)
-    except ValueError:
+    model_enum = model_enum_or_none(model_id)
+    if model_enum is None:
         return None
     prices = MODEL_PRICING_USD_PER_MILLION.get(model_enum)
     if prices is None:

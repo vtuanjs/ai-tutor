@@ -6,13 +6,11 @@ import statistics
 
 from langchain_core.tools import tool
 
+from pkg.utils import format_number
+
 _MAX_VALUES = 1000
 _MAX_YEARS = 1000
 _MAX_RATE_PERCENT = 1000
-
-
-def _format_number(value: float) -> str:
-    return str(int(value)) if float(value).is_integer() else f"{value:.10g}"
 
 
 @tool
@@ -33,11 +31,11 @@ def descriptive_stats(values: list[float]) -> str:
     except statistics.StatisticsError:
         modes = []
     mode_str = (
-        ", ".join(_format_number(m) for m in modes)
+        ", ".join(format_number(m) for m in modes)
         if len(modes) < len(values)
         else "none (no repeats)"
     )
-    return f"mean = {_format_number(mean)}, median = {_format_number(median)}, mode = {mode_str}"
+    return f"mean = {format_number(mean)}, median = {format_number(median)}, mode = {mode_str}"
 
 
 @tool
@@ -55,7 +53,7 @@ def standard_deviation(values: list[float], population: bool = False) -> str:
     if len(values) > _MAX_VALUES:
         return f"Error: too many values (max {_MAX_VALUES})."
     stdev = statistics.pstdev(values) if population else statistics.stdev(values)
-    return _format_number(stdev)
+    return format_number(stdev)
 
 
 @tool
@@ -72,7 +70,7 @@ def variance(values: list[float], population: bool = False) -> str:
     if len(values) > _MAX_VALUES:
         return f"Error: too many values (max {_MAX_VALUES})."
     var = statistics.pvariance(values) if population else statistics.variance(values)
-    return _format_number(var)
+    return format_number(var)
 
 
 @tool
@@ -84,7 +82,7 @@ def z_score(value: float, mean: float, standard_deviation: float) -> str:
     """
     if standard_deviation <= 0:
         return "Error: standard_deviation must be positive."
-    return _format_number((value - mean) / standard_deviation)
+    return format_number((value - mean) / standard_deviation)
 
 
 @tool
@@ -104,7 +102,7 @@ def compound_interest(
         return "Error: inputs out of supported range."
     rate = annual_rate_percent / 100
     amount = principal * (1 + rate / compounds_per_year) ** (compounds_per_year * years)
-    return _format_number(amount)
+    return format_number(amount)
 
 
 @tool
@@ -117,7 +115,7 @@ def simple_interest(principal: float, annual_rate_percent: float, years: float) 
         return "Error: principal and years must be non-negative."
     if years > _MAX_YEARS or abs(annual_rate_percent) > _MAX_RATE_PERCENT:
         return "Error: inputs out of supported range."
-    return _format_number(principal * (annual_rate_percent / 100) * years)
+    return format_number(principal * (annual_rate_percent / 100) * years)
 
 
 @tool
@@ -130,7 +128,7 @@ def percentage_change(old_value: float, new_value: float) -> str:
         return "Error: old_value must not be zero."
     change = (new_value - old_value) / old_value * 100
     direction = "increase" if change >= 0 else "decrease"
-    return f"{_format_number(abs(change))}% {direction}"
+    return f"{format_number(abs(change))}% {direction}"
 
 
 @tool
@@ -147,7 +145,19 @@ def loan_monthly_payment(principal: float, annual_rate_percent: float, years: fl
         return "Error: inputs out of supported range."
     months = years * 12
     if annual_rate_percent == 0:
-        return _format_number(principal / months)
+        return format_number(principal / months)
     monthly_rate = annual_rate_percent / 100 / 12
     payment = principal * monthly_rate / (1 - (1 + monthly_rate) ** (-months))
-    return _format_number(payment)
+    return format_number(payment)
+
+
+RAW_TOOLS = [
+    descriptive_stats,
+    standard_deviation,
+    variance,
+    z_score,
+    compound_interest,
+    simple_interest,
+    percentage_change,
+    loan_monthly_payment,
+]

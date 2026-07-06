@@ -5,6 +5,7 @@ import os
 import re
 import time
 import uuid
+from datetime import UTC, datetime
 
 # Exception class names treated as transient (worth retrying on the same
 # provider). Matched by name so we don't import every provider SDK here.
@@ -34,6 +35,22 @@ def parse_model_id(model_id: str) -> tuple[str, str]:
 
 def exponential_backoff_delay(base_seconds: float, attempt: int) -> float:
     return base_seconds * (2**attempt)
+
+
+def naive_utcnow() -> datetime:
+    """Current UTC time as a naive datetime (tzinfo stripped) — the shape the
+    Postgres timestamp columns store, so inserts and comparisons stay
+    consistent instead of mixing aware and naive values."""
+    return datetime.now(UTC).replace(tzinfo=None)
+
+
+def format_number(value: float) -> str:
+    """Render a numeric tool result: whole values without a trailing `.0`,
+    other floats trimmed to 10 significant digits. Handles arbitrarily large
+    ints directly (never routing them through `float()`, which would overflow)."""
+    if isinstance(value, int):
+        return str(value)
+    return str(int(value)) if value.is_integer() else f"{value:.10g}"
 
 
 def cosine_similarity(a: list[float], b: list[float]) -> float:

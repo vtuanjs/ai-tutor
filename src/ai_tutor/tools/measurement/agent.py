@@ -2,42 +2,18 @@
 sub-agent tool, `measurement_tools_agent` (see `ai_tutor.tools.group_agent`).
 """
 
-from ai_tutor.tools.group_agent import GroupToolName, ToolGroupAgent, make_group_tool
-from ai_tutor.tools.measurement.tools import (
-    circle_properties,
-    convert_length,
-    convert_speed,
-    convert_temperature,
-    convert_volume,
-    convert_weight,
-    cylinder_volume,
-    rectangle_properties,
-    right_triangle_hypotenuse,
-    sphere_volume,
-    trapezoid_area,
-    triangle_area,
+from ai_tutor.tools.group_agent import (
+    GroupToolName,
+    ToolGroupAgent,
+    group_system_prompt,
+    make_group_tool,
 )
+from ai_tutor.tools.measurement.tools import RAW_TOOLS
 
 _AGENT = ToolGroupAgent(
     name="measurement",
-    tools=[
-        convert_length,
-        convert_weight,
-        convert_temperature,
-        convert_volume,
-        convert_speed,
-        circle_properties,
-        rectangle_properties,
-        triangle_area,
-        right_triangle_hypotenuse,
-        trapezoid_area,
-        sphere_volume,
-        cylinder_volume,
-    ],
-    system_prompt=(
-        "You are a measurement sub-agent. Never compute results yourself — "
-        "always call your tools. Answer with just the result(s), concisely."
-    ),
+    tools=RAW_TOOLS,
+    system_prompt=group_system_prompt("measurement"),
 )
 
 measurement_tools_agent = make_group_tool(

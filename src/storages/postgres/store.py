@@ -9,16 +9,16 @@ session to inject.
 """
 
 import logging
-from datetime import UTC, datetime
+from datetime import datetime
 from typing import Any, Sequence
 
 import sqlalchemy as sa
-from sqlalchemy.ext.asyncio import async_sessionmaker
 from sqlmodel import select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
-from pkg.utils import cosine_similarity
+from pkg.utils import cosine_similarity, naive_utcnow
 from storages.postgres.models import (
+    DEFAULT_PENDING_ESCALATION_LIMIT,
     ChatThreadOwner,
     EscalationStatus,
     RefreshToken,
@@ -27,7 +27,7 @@ from storages.postgres.models import (
     UploadedFile,
     User,
 )
-from storages.postgres.session import get_engine
+from storages.postgres.session import new_session_factory
 
 logger = logging.getLogger(__name__)
 
@@ -87,7 +87,7 @@ class PostgresChatThreadStore:
         owner = await self._session.get(ChatThreadOwner, thread_id)
         if owner is None:
             return None
-        owner.pinned_at = datetime.now(UTC).replace(tzinfo=None) if pinned else None
+        owner.pinned_at = naive_utcnow() if pinned else None
         self._session.add(owner)
         await self._session.commit()
         await self._session.refresh(owner)
@@ -148,14 +148,14 @@ class PostgresRefreshTokenStore:
     async def rotate(self, token: RefreshToken, *, jti: str, expires_at: datetime) -> RefreshToken:
         token.jti = jti
         token.expires_at = expires_at
-        token.updated_at = datetime.now(UTC).replace(tzinfo=None)
+        token.updated_at = naive_utcnow()
         self._session.add(token)
         await self._session.commit()
         await self._session.refresh(token)
         return token
 
     async def revoke(self, token: RefreshToken) -> None:
-        token.revoked_at = datetime.now(UTC).replace(tzinfo=None)
+        token.revoked_at = naive_utcnow()
         self._session.add(token)
         await self._session.commit()
 
@@ -216,7 +216,7 @@ class PostgresEscalationStore:
         return escalation
 
     async def list_pending(
-        self, *, tool_group: str | None = None, limit: int = 50
+        self, *, tool_group: str | None = None, limit: int = DEFAULT_PENDING_ESCALATION_LIMIT
     ) -> list[ToolEscalation]:
         stmt = select(ToolEscalation).where(ToolEscalation.promoted_at.is_(None))
         if tool_group is not None:
@@ -280,7 +280,7 @@ class PostgresEscalationStore:
         escalation = await self._session.get(ToolEscalation, escalation_id)
         if escalation is None:
             return None
-        escalation.promoted_at = datetime.now(UTC).replace(tzinfo=None)
+        escalation.promoted_at = naive_utcnow()
         self._session.add(escalation)
         await self._session.commit()
         await self._session.refresh(escalation)
@@ -326,7 +326,7 @@ class PostgresSemanticCacheStore:
         self, *, namespace: str, embedding: list[float], threshold: float
     ) -> dict[str, Any] | None:
         distance = SemanticCacheEntry.embedding.cosine_distance(embedding)
-        result = await self._session.execute(
+        result = await self._session.exec(
             sa.select(SemanticCacheEntry, distance.label("distance"))
             .outerjoin(ToolEscalation, SemanticCacheEntry.source_ref == ToolEscalation.id)
             .where(
@@ -402,14 +402,11 @@ class PostgresEmbeddingCacheStore:
     Best-effort: a lookup/save/invalidate failure degrades to a no-op,
     never an error surfaced to the caller."""
 
-    def _session_factory(self) -> async_sessionmaker:
-        return async_sessionmaker(get_engine(), class_=AsyncSession, expire_on_commit=False)
-
     async def find_similar(
-        self, *, namespace: str, embedding: list[float], threshold: float
+        self, *, namespace: str, embedding: list[float] | None, threshold: float
     ) -> dict[str, Any] | None:
         try:
-            async with self._session_factory()() as session:
+            async with new_session_factory()() as session:
                 return await PostgresSemanticCacheStore(session).find_similar(
                     namespace=namespace, embedding=embedding, threshold=threshold
                 )
@@ -426,7 +423,7 @@ class PostgresEmbeddingCacheStore:
         source_ref: str | None = None,
     ) -> None:
         try:
-            async with self._session_factory()() as session:
+            async with new_session_factory()() as session:
                 await PostgresSemanticCacheStore(session).save(
                     namespace=namespace,
                     embedding=embedding,
@@ -438,7 +435,7 @@ class PostgresEmbeddingCacheStore:
 
     async def delete_by_ref(self, source_ref: str) -> None:
         try:
-            async with self._session_factory()() as session:
+            async with new_session_factory()() as session:
                 await PostgresSemanticCacheStore(session).delete_by_ref(source_ref)
         except Exception as exc:  # noqa: BLE001 — best-effort, never blocks the caller
             logger.warning("PostgresEmbeddingCacheStore: cache invalidation failed: %s", exc)

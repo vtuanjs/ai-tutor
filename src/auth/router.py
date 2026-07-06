@@ -8,7 +8,7 @@ it's only ever sent back to `/auth/refresh`/`/auth/logout`, never
 `/tutor/*`), never in a JSON body — the access token returned in the body
 is the only thing readable by page JS."""
 
-from datetime import UTC, datetime
+from datetime import datetime
 
 import jwt
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
@@ -16,6 +16,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from auth.dependencies import get_current_user
 from auth.schemas import LoginRequest, RegisterRequest, TokenResponse, UserPublic
 from auth.security import (
+    IssuedRefreshToken,
     create_access_token,
     create_refresh_token,
     decode_refresh_token,
@@ -23,6 +24,7 @@ from auth.security import (
     verify_password,
 )
 from auth.settings import get_auth_settings
+from pkg.utils import naive_utcnow
 from storages import RefreshTokenStore, User, UserStore, get_refresh_token_store, get_user_store
 
 router = APIRouter(prefix="/auth", tags=["auth"])
@@ -52,6 +54,14 @@ def _clear_refresh_cookie(response: Response) -> None:
     )
 
 
+def _token_response(response: Response, user_id: int, issued: IssuedRefreshToken) -> TokenResponse:
+    """Set the rotated refresh cookie and return the access-token body —
+    shared by `login` (first issue) and `refresh` (rotation), which differ
+    only in whether they `create` or `rotate` the stored row beforehand."""
+    _set_refresh_cookie(response, issued.token, issued.expires_at)
+    return TokenResponse(access_token=create_access_token(user_id))
+
+
 async def _issue_token_pair(
     response: Response, user_id: int, refresh_token_store: RefreshTokenStore
 ) -> TokenResponse:
@@ -59,8 +69,7 @@ async def _issue_token_pair(
     await refresh_token_store.create(
         user_id=user_id, jti=issued.jti, expires_at=issued.expires_at.replace(tzinfo=None)
     )
-    _set_refresh_cookie(response, issued.token, issued.expires_at)
-    return TokenResponse(access_token=create_access_token(user_id))
+    return _token_response(response, user_id, issued)
 
 
 @router.post("/register", response_model=UserPublic)
@@ -104,7 +113,7 @@ async def refresh(
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, detail="Invalid refresh token") from exc
 
     stored = await refresh_token_store.get_by_jti(claims.jti)
-    now = datetime.now(UTC).replace(tzinfo=None)
+    now = naive_utcnow()
     if stored is None or stored.revoked_at is not None or stored.expires_at < now:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, detail="Invalid refresh token")
 
@@ -116,8 +125,7 @@ async def refresh(
     await refresh_token_store.rotate(
         stored, jti=issued.jti, expires_at=issued.expires_at.replace(tzinfo=None)
     )
-    _set_refresh_cookie(response, issued.token, issued.expires_at)
-    return TokenResponse(access_token=create_access_token(user.id))
+    return _token_response(response, user.id, issued)
 
 
 @router.post("/logout", status_code=status.HTTP_204_NO_CONTENT)

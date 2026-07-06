@@ -137,3 +137,17 @@ def url_decode(encoded: str) -> str:
     if len(encoded) > _MAX_INPUT_LEN:
         return f"Error: input too long (max {_MAX_INPUT_LEN} chars)."
     return urllib.parse.unquote(encoded)
+
+
+RAW_TOOLS = [
+    reverse_string,
+    count_words,
+    change_case,
+    find_and_replace,
+    is_palindrome,
+    count_occurrences,
+    to_base64,
+    from_base64,
+    url_encode,
+    url_decode,
+]

@@ -6,12 +6,13 @@ touching call sites. `storages.postgres` is the only implementation today.
 """
 
 from datetime import datetime
-from typing import Protocol, Sequence
+from typing import Any, Protocol, Sequence
 
 from langchain_core.messages import AIMessage, BaseMessage
 from pydantic import BaseModel
 
 from storages.postgres.models import (
+    DEFAULT_PENDING_ESCALATION_LIMIT,
     ChatThreadOwner,
     EscalationStatus,
     RefreshToken,
@@ -141,15 +142,15 @@ class EmbeddingCacheStore(Protocol):
     interpret it."""
 
     async def find_similar(
-        self, *, namespace: str, embedding: list[float], threshold: float
-    ) -> dict | None: ...
+        self, *, namespace: str, embedding: list[float] | None, threshold: float
+    ) -> dict[str, Any] | None: ...
 
     async def save(
         self,
         *,
         namespace: str,
-        embedding: list[float],
-        payload: dict,
+        embedding: list[float] | None,
+        payload: dict[str, Any],
         source_ref: str | None = None,
     ) -> None: ...
 
@@ -177,14 +178,14 @@ class EscalationStore(Protocol):
         model_chain: list[str],
         thinking_budget_tokens: int,
         reply_schema: str,
-        reply_payload: dict,
+        reply_payload: dict[str, Any],
         thread_id: str | None,
         user_id: int | None,
         request_id: str | None,
     ) -> ToolEscalation: ...
 
     async def list_pending(
-        self, *, tool_group: str | None = None, limit: int = 50
+        self, *, tool_group: str | None = None, limit: int = DEFAULT_PENDING_ESCALATION_LIMIT
     ) -> list[ToolEscalation]: ...
 
     async def list_all(

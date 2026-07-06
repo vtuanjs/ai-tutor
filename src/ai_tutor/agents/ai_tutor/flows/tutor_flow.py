@@ -210,16 +210,12 @@ class TutorFlow:
             messages.append(reply)
             produced.append(reply)
             for call in reply.tool_calls:
-                if call["name"] in _GROUP_TOOL_NAMES:
-                    emit_status(StatusStage.DELEGATING, agent=call["name"])
-                else:
-                    emit_status(StatusStage.CALLING_TOOL, tool=call["name"])
-                content = await self._execute_tool(tools_by_name, call["name"], call["args"])
+                observation = await self._run_tool_call(call, tools_by_name)
                 logger.info(
-                    "tool-loop round %d: tool %s result=%r", round_num, call["name"], content
-                )
-                observation = ToolMessage(
-                    content=content, tool_call_id=call["id"], name=call["name"]
+                    "tool-loop round %d: tool %s result=%r",
+                    round_num,
+                    observation.name,
+                    observation.content,
                 )
                 messages.append(observation)
                 produced.append(observation)
@@ -230,7 +226,7 @@ class TutorFlow:
             "model_chain=%s",
             self.context.chat_model_chain,
         )
-        emit_status("answering")
+        emit_status(StatusStage.ANSWERING)
         try:
             reply = await self.gateway.chat(
                 messages,
@@ -285,6 +281,19 @@ class TutorFlow:
                     content=[{"type": "text", "text": text}, self.context.chat_image_block]
                 )
                 return
+
+    async def _run_tool_call(self, call: dict, tools_by_name: dict[str, BaseTool]) -> ToolMessage:
+        """Emit the right status for one requested tool call (delegating for a
+        group tool, calling_tool otherwise), execute it, and return the
+        observation — shared by `chat_reply`'s loop and the hint/solution
+        tool-context pre-round, which then do their own bookkeeping."""
+        name = call["name"]
+        if name in _GROUP_TOOL_NAMES:
+            emit_status(StatusStage.DELEGATING, agent=name)
+        else:
+            emit_status(StatusStage.CALLING_TOOL, tool=name)
+        content = await self._execute_tool(tools_by_name, name, call["args"])
+        return ToolMessage(content=content, tool_call_id=call["id"], name=name)
 
     @observe(name="tool_call", as_type="tool")
     async def _execute_tool(self, tools_by_name: dict[str, BaseTool], name: str, args: dict) -> str:
@@ -405,13 +414,7 @@ class TutorFlow:
                 break
             messages.append(reply)
             for call in reply.tool_calls:
-                if call["name"] in _GROUP_TOOL_NAMES:
-                    emit_status(StatusStage.DELEGATING, agent=call["name"])
-                else:
-                    emit_status(StatusStage.CALLING_TOOL, tool=call["name"])
-                result = await self._execute_tool(tools_by_name, call["name"], call["args"])
-                results.append(f"{call['name']}: {result}")
-                messages.append(
-                    ToolMessage(content=result, tool_call_id=call["id"], name=call["name"])
-                )
+                observation = await self._run_tool_call(call, tools_by_name)
+                results.append(f"{observation.name}: {observation.content}")
+                messages.append(observation)
         return "\n".join(results) if results else None

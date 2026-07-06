@@ -7,6 +7,8 @@ import math
 
 from langchain_core.tools import tool
 
+from pkg.utils import format_number
+
 _LENGTH_TO_METERS: dict[str, float] = {
     "mm": 0.001,
     "cm": 0.01,
@@ -45,10 +47,6 @@ _SPEED_TO_MPS: dict[str, float] = {
 _MAX_DIMENSION = 1e12
 
 
-def _format_number(value: float) -> str:
-    return str(int(value)) if float(value).is_integer() else f"{value:.10g}"
-
-
 @tool
 def convert_length(value: float, from_unit: str, to_unit: str) -> str:
     """Convert a length between units exactly. Supported units: mm, cm, m,
@@ -58,7 +56,7 @@ def convert_length(value: float, from_unit: str, to_unit: str) -> str:
     if from_unit not in _LENGTH_TO_METERS or to_unit not in _LENGTH_TO_METERS:
         return f"Error: units must be one of {', '.join(sorted(_LENGTH_TO_METERS))}."
     meters = value * _LENGTH_TO_METERS[from_unit]
-    return _format_number(meters / _LENGTH_TO_METERS[to_unit])
+    return format_number(meters / _LENGTH_TO_METERS[to_unit])
 
 
 @tool
@@ -70,7 +68,7 @@ def convert_weight(value: float, from_unit: str, to_unit: str) -> str:
     if from_unit not in _WEIGHT_TO_GRAMS or to_unit not in _WEIGHT_TO_GRAMS:
         return f"Error: units must be one of {', '.join(sorted(_WEIGHT_TO_GRAMS))}."
     grams = value * _WEIGHT_TO_GRAMS[from_unit]
-    return _format_number(grams / _WEIGHT_TO_GRAMS[to_unit])
+    return format_number(grams / _WEIGHT_TO_GRAMS[to_unit])
 
 
 @tool
@@ -97,7 +95,7 @@ def convert_temperature(value: float, from_unit: str, to_unit: str) -> str:
         result = celsius + 273.15
         if result < 0:
             return "Error: result below absolute zero."
-    return _format_number(result)
+    return format_number(result)
 
 
 @tool
@@ -109,7 +107,7 @@ def convert_volume(value: float, from_unit: str, to_unit: str) -> str:
     if from_unit not in _VOLUME_TO_LITERS or to_unit not in _VOLUME_TO_LITERS:
         return f"Error: units must be one of {', '.join(sorted(_VOLUME_TO_LITERS))}."
     liters = value * _VOLUME_TO_LITERS[from_unit]
-    return _format_number(liters / _VOLUME_TO_LITERS[to_unit])
+    return format_number(liters / _VOLUME_TO_LITERS[to_unit])
 
 
 @tool
@@ -122,7 +120,7 @@ def convert_speed(value: float, from_unit: str, to_unit: str) -> str:
     if from_unit not in _SPEED_TO_MPS or to_unit not in _SPEED_TO_MPS:
         return f"Error: units must be one of {', '.join(sorted(_SPEED_TO_MPS))}."
     mps = value * _SPEED_TO_MPS[from_unit]
-    return _format_number(mps / _SPEED_TO_MPS[to_unit])
+    return format_number(mps / _SPEED_TO_MPS[to_unit])
 
 
 @tool
@@ -137,7 +135,7 @@ def circle_properties(radius: float) -> str:
         return f"Error: radius too large (max {_MAX_DIMENSION:g})."
     area = math.pi * radius**2
     circumference = 2 * math.pi * radius
-    return f"area = {_format_number(area)}, circumference = {_format_number(circumference)}"
+    return f"area = {format_number(area)}, circumference = {format_number(circumference)}"
 
 
 @tool
@@ -150,7 +148,9 @@ def rectangle_properties(width: float, height: float) -> str:
         return "Error: width and height must be non-negative."
     if width > _MAX_DIMENSION or height > _MAX_DIMENSION:
         return f"Error: dimensions too large (max {_MAX_DIMENSION:g})."
-    return f"area = {_format_number(width * height)}, perimeter = {_format_number(2 * (width + height))}"
+    return (
+        f"area = {format_number(width * height)}, perimeter = {format_number(2 * (width + height))}"
+    )
 
 
 @tool
@@ -163,7 +163,7 @@ def triangle_area(base: float, height: float) -> str:
         return "Error: base and height must be non-negative."
     if base > _MAX_DIMENSION or height > _MAX_DIMENSION:
         return f"Error: dimensions too large (max {_MAX_DIMENSION:g})."
-    return _format_number(0.5 * base * height)
+    return format_number(0.5 * base * height)
 
 
 @tool
@@ -176,7 +176,7 @@ def right_triangle_hypotenuse(leg_a: float, leg_b: float) -> str:
         return "Error: legs must be non-negative."
     if leg_a > _MAX_DIMENSION or leg_b > _MAX_DIMENSION:
         return f"Error: legs too large (max {_MAX_DIMENSION:g})."
-    return _format_number(math.hypot(leg_a, leg_b))
+    return format_number(math.hypot(leg_a, leg_b))
 
 
 @tool
@@ -189,7 +189,7 @@ def trapezoid_area(base_a: float, base_b: float, height: float) -> str:
         return "Error: base_a, base_b, and height must be non-negative."
     if any(x > _MAX_DIMENSION for x in (base_a, base_b, height)):
         return f"Error: dimensions too large (max {_MAX_DIMENSION:g})."
-    return _format_number(0.5 * (base_a + base_b) * height)
+    return format_number(0.5 * (base_a + base_b) * height)
 
 
 @tool
@@ -202,7 +202,7 @@ def sphere_volume(radius: float) -> str:
         return "Error: radius must be non-negative."
     if radius > _MAX_DIMENSION:
         return f"Error: radius too large (max {_MAX_DIMENSION:g})."
-    return _format_number((4 / 3) * math.pi * radius**3)
+    return format_number((4 / 3) * math.pi * radius**3)
 
 
 @tool
@@ -215,4 +215,20 @@ def cylinder_volume(radius: float, height: float) -> str:
         return "Error: radius and height must be non-negative."
     if radius > _MAX_DIMENSION or height > _MAX_DIMENSION:
         return f"Error: dimensions too large (max {_MAX_DIMENSION:g})."
-    return _format_number(math.pi * radius**2 * height)
+    return format_number(math.pi * radius**2 * height)
+
+
+RAW_TOOLS = [
+    convert_length,
+    convert_weight,
+    convert_temperature,
+    convert_volume,
+    convert_speed,
+    circle_properties,
+    rectangle_properties,
+    triangle_area,
+    right_triangle_hypotenuse,
+    trapezoid_area,
+    sphere_volume,
+    cylinder_volume,
+]

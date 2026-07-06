@@ -8,25 +8,14 @@ table, separate from `tool_escalations` — see `storages.postgres.models.
 SemanticCacheEntry` for why."""
 
 import pytest
-from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
-from sqlmodel import SQLModel
-from sqlmodel.ext.asyncio.session import AsyncSession
 
-import storages.postgres.store as store_module
-from storages.postgres.models import EscalationStatus, ToolEscalation
+from storages.postgres.models import EscalationStatus
 from storages.postgres.store import PostgresEmbeddingCacheStore, PostgresSemanticCacheStore
+from tests.factories import make_tool_escalation
 
 
 async def _seed_escalation(session, *, status: EscalationStatus) -> str:
-    escalation = ToolEscalation(
-        tool_group="escalation",
-        status=status,
-        question="q",
-        model_chain=[],
-        thinking_budget_tokens=0,
-        reply_schema="EscalationOutput",
-        reply_payload={"final_answer": "42"},
-    )
+    escalation = make_tool_escalation(status=status)
     session.add(escalation)
     await session.commit()
     await session.refresh(escalation)
@@ -34,19 +23,17 @@ async def _seed_escalation(session, *, status: EscalationStatus) -> str:
 
 
 @pytest.fixture
-async def engine(monkeypatch):
-    engine = create_async_engine("sqlite+aiosqlite://")
-    async with engine.begin() as conn:
-        await conn.run_sync(SQLModel.metadata.create_all)
-    monkeypatch.setattr(store_module, "get_engine", lambda: engine)
-    yield engine
-    await engine.dispose()
+async def engine(sqlite_engine, monkeypatch):
+    # PostgresEmbeddingCacheStore opens its own sessions via
+    # `new_session_factory()`, which calls `session.get_engine()` — point that
+    # at the in-memory test engine.
+    monkeypatch.setattr("storages.postgres.session.get_engine", lambda: sqlite_engine)
+    return sqlite_engine
 
 
 @pytest.fixture
-async def session_store(engine):
-    session_factory = async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
-    async with session_factory() as session:
+async def session_store(engine, sqlite_session_factory):
+    async with sqlite_session_factory() as session:
         yield PostgresSemanticCacheStore(session)
 
 
@@ -100,7 +87,7 @@ class TestFindSimilar:
         def _broken_engine():
             raise RuntimeError("db down")
 
-        monkeypatch.setattr(store_module, "get_engine", _broken_engine)
+        monkeypatch.setattr("storages.postgres.session.get_engine", _broken_engine)
         backend = PostgresEmbeddingCacheStore()
 
         assert (
@@ -128,7 +115,7 @@ class TestSave:
         def _broken_engine():
             raise RuntimeError("db down")
 
-        monkeypatch.setattr(store_module, "get_engine", _broken_engine)
+        monkeypatch.setattr("storages.postgres.session.get_engine", _broken_engine)
         backend = PostgresEmbeddingCacheStore()
 
         await backend.save(
@@ -173,7 +160,7 @@ class TestDeleteByRef:
         def _broken_engine():
             raise RuntimeError("db down")
 
-        monkeypatch.setattr(store_module, "get_engine", _broken_engine)
+        monkeypatch.setattr("storages.postgres.session.get_engine", _broken_engine)
         backend = PostgresEmbeddingCacheStore()
 
         await backend.delete_by_ref("escalation-1")

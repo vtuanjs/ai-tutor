@@ -10,7 +10,6 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
 from fastapi import Depends
-from sqlalchemy.ext.asyncio import async_sessionmaker
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from storages.interface import (
@@ -30,8 +29,8 @@ from storages.postgres import (
     PostgresRefreshTokenStore,
     PostgresUploadedFileStore,
     PostgresUserStore,
-    get_engine,
     get_session,
+    new_session_factory,
 )
 from storages.redis import RedisChatCacheStore, get_redis_client, get_redis_settings
 from storages.rustfs import RustfsObjectStore, get_boto_session
@@ -92,8 +91,7 @@ async def get_escalation_store() -> AsyncIterator[EscalationStore]:
     of. An async context manager (rather than a bare callable) so the
     session it opens stays alive for the caller's `async with` block:
     `async with get_escalation_store() as store: await store.save(...)`."""
-    session_factory = async_sessionmaker(get_engine(), class_=AsyncSession, expire_on_commit=False)
-    async with session_factory() as session:
+    async with new_session_factory()() as session:
         yield PostgresEscalationStore(session)
 
 

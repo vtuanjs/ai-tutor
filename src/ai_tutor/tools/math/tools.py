@@ -17,6 +17,8 @@ from typing import Any
 
 from langchain_core.tools import tool
 
+from pkg.utils import format_number
+
 _BINARY_OPS: dict[type[ast.operator], Any] = {
     ast.Add: operator.add,
     ast.Sub: operator.sub,
@@ -77,12 +79,6 @@ def _eval_node(node: ast.AST) -> float:
     raise ValueError(f"unsupported syntax: {type(node).__name__}")
 
 
-def _format_number(value: float) -> str:
-    if isinstance(value, float) and value.is_integer():
-        return str(int(value))
-    return f"{value:.10g}" if isinstance(value, float) else str(value)
-
-
 @tool
 def calculate(expression: str) -> str:
     """Evaluate an arithmetic expression exactly. Use this instead of doing
@@ -99,7 +95,7 @@ def calculate(expression: str) -> str:
         return "Error: division by zero."
     except (ValueError, SyntaxError, TypeError, OverflowError) as exc:
         return f"Error: could not evaluate {expression!r}: {exc}"
-    return _format_number(result)
+    return format_number(result)
 
 
 @tool
@@ -115,18 +111,18 @@ def solve_equation(a: float, b: float, c: float = 0.0) -> str:
     if a == 0:
         if b == 0:
             return "Every x is a solution (0 = 0)." if c == 0 else "No solution (contradiction)."
-        return f"Linear equation: x = {_format_number(-c / b)}"
+        return f"Linear equation: x = {format_number(-c / b)}"
 
     discriminant = b * b - 4 * a * c
     if discriminant < 0:
-        return f"No real roots: discriminant = {_format_number(discriminant)} < 0."
+        return f"No real roots: discriminant = {format_number(discriminant)} < 0."
     if discriminant == 0:
-        return f"One (double) root: x = {_format_number(-b / (2 * a))}"
+        return f"One (double) root: x = {format_number(-b / (2 * a))}"
     sqrt_d = math.sqrt(discriminant)
     x1, x2 = (-b - sqrt_d) / (2 * a), (-b + sqrt_d) / (2 * a)
     return (
-        f"Two real roots: x1 = {_format_number(x1)}, x2 = {_format_number(x2)} "
-        f"(discriminant = {_format_number(discriminant)})"
+        f"Two real roots: x1 = {format_number(x1)}, x2 = {format_number(x2)} "
+        f"(discriminant = {format_number(discriminant)})"
     )
 
 
@@ -242,3 +238,15 @@ def is_perfect_square(n: int) -> str:
     if root * root == n:
         return f"{n} is a perfect square ({root}^2)"
     return f"{n} is not a perfect square"
+
+
+RAW_TOOLS = [
+    calculate,
+    solve_equation,
+    is_prime,
+    prime_factors,
+    gcd_lcm,
+    factorial,
+    fibonacci,
+    is_perfect_square,
+]

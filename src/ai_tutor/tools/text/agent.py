@@ -2,33 +2,11 @@
 sub-agent tool, `text_tools_agent` (see `ai_tutor.tools.group_agent`)."""
 
 from ai_tutor.tools.group_agent import GroupToolName, ToolGroupAgent, make_group_tool
-from ai_tutor.tools.text.tools import (
-    change_case,
-    count_occurrences,
-    count_words,
-    find_and_replace,
-    from_base64,
-    is_palindrome,
-    reverse_string,
-    to_base64,
-    url_decode,
-    url_encode,
-)
+from ai_tutor.tools.text.tools import RAW_TOOLS
 
 _AGENT = ToolGroupAgent(
     name="text",
-    tools=[
-        reverse_string,
-        count_words,
-        change_case,
-        find_and_replace,
-        is_palindrome,
-        count_occurrences,
-        to_base64,
-        from_base64,
-        url_encode,
-        url_decode,
-    ],
+    tools=RAW_TOOLS,
     system_prompt=(
         "You are a text-processing sub-agent. Never transform text yourself — "
         "always call your tools. Answer with just the result, concisely."

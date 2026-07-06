@@ -18,12 +18,16 @@ from storages.postgres import (
     get_session,
 )
 from storages.providers import (
+    get_chat_cache_store,
     get_chat_thread_store,
+    get_embedding_cache_store,
+    get_escalation_store,
     get_escalation_store_dep,
     get_object_store,
     get_refresh_token_store,
     get_uploaded_file_store,
     get_user_store,
+    invalidate_embedding_cache,
 )
 
 __all__ = [
@@ -40,12 +44,16 @@ __all__ = [
     "User",
     "UserStore",
     "UserType",
+    "get_chat_cache_store",
     "get_chat_thread_store",
+    "get_embedding_cache_store",
     "get_engine",
+    "get_escalation_store",
     "get_escalation_store_dep",
     "get_object_store",
     "get_refresh_token_store",
     "get_session",
     "get_uploaded_file_store",
     "get_user_store",
+    "invalidate_embedding_cache",
 ]

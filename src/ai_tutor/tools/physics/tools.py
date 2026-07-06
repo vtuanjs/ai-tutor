@@ -8,11 +8,9 @@ import math
 
 from langchain_core.tools import tool
 
-_MAX_MAGNITUDE = 1e15
+from ai_tutor.tools.common import reject_out_of_range
 
-
-def _format_number(value: float) -> str:
-    return str(int(value)) if float(value).is_integer() else f"{value:.10g}"
+from pkg.utils import format_number
 
 
 @tool
@@ -23,9 +21,9 @@ def kinematics_final_velocity(initial_velocity: float, acceleration: float, time
     """
     if time < 0:
         return "Error: time must be non-negative."
-    if any(abs(x) > _MAX_MAGNITUDE for x in (initial_velocity, acceleration, time)):
-        return "Error: inputs out of supported range."
-    return _format_number(initial_velocity + acceleration * time)
+    if err := reject_out_of_range(initial_velocity, acceleration, time):
+        return err
+    return format_number(initial_velocity + acceleration * time)
 
 
 @tool
@@ -36,9 +34,9 @@ def kinetic_energy(mass: float, velocity: float) -> str:
     """
     if mass < 0:
         return "Error: mass must be non-negative."
-    if abs(mass) > _MAX_MAGNITUDE or abs(velocity) > _MAX_MAGNITUDE:
-        return "Error: inputs out of supported range."
-    return _format_number(0.5 * mass * velocity**2)
+    if err := reject_out_of_range(mass, velocity):
+        return err
+    return format_number(0.5 * mass * velocity**2)
 
 
 @tool
@@ -55,14 +53,14 @@ def ohms_law(
     if len(missing) != 1:
         return "Error: provide exactly two of voltage, current, resistance and omit the third."
     if missing == ["voltage"]:
-        return f"voltage = {_format_number(current * resistance)}"
+        return f"voltage = {format_number(current * resistance)}"
     if missing == ["current"]:
         if resistance == 0:
             return "Error: resistance must not be zero."
-        return f"current = {_format_number(voltage / resistance)}"
+        return f"current = {format_number(voltage / resistance)}"
     if current == 0:
         return "Error: current must not be zero."
-    return f"resistance = {_format_number(voltage / current)}"
+    return f"resistance = {format_number(voltage / current)}"
 
 
 _STANDARD_GRAVITY = 9.80665
@@ -77,9 +75,9 @@ def potential_energy(mass: float, height: float, gravity: float = _STANDARD_GRAV
     """
     if mass < 0 or height < 0:
         return "Error: mass and height must be non-negative."
-    if any(abs(x) > _MAX_MAGNITUDE for x in (mass, height, gravity)):
-        return "Error: inputs out of supported range."
-    return _format_number(mass * gravity * height)
+    if err := reject_out_of_range(mass, height, gravity):
+        return err
+    return format_number(mass * gravity * height)
 
 
 @tool
@@ -90,9 +88,9 @@ def momentum(mass: float, velocity: float) -> str:
     """
     if mass < 0:
         return "Error: mass must be non-negative."
-    if abs(mass) > _MAX_MAGNITUDE or abs(velocity) > _MAX_MAGNITUDE:
-        return "Error: inputs out of supported range."
-    return _format_number(mass * velocity)
+    if err := reject_out_of_range(mass, velocity):
+        return err
+    return format_number(mass * velocity)
 
 
 @tool
@@ -105,9 +103,9 @@ def work_done(force: float, distance: float, angle_degrees: float = 0) -> str:
     """
     if distance < 0:
         return "Error: distance must be non-negative."
-    if any(abs(x) > _MAX_MAGNITUDE for x in (force, distance)):
-        return "Error: inputs out of supported range."
-    return _format_number(force * distance * math.cos(math.radians(angle_degrees)))
+    if err := reject_out_of_range(force, distance):
+        return err
+    return format_number(force * distance * math.cos(math.radians(angle_degrees)))
 
 
 @tool
@@ -118,9 +116,9 @@ def power(work: float, time: float) -> str:
     """
     if time <= 0:
         return "Error: time must be positive."
-    if any(abs(x) > _MAX_MAGNITUDE for x in (work, time)):
-        return "Error: inputs out of supported range."
-    return _format_number(work / time)
+    if err := reject_out_of_range(work, time):
+        return err
+    return format_number(work / time)
 
 
 @tool
@@ -131,9 +129,9 @@ def wave_speed(frequency: float, wavelength: float) -> str:
     """
     if frequency < 0 or wavelength < 0:
         return "Error: frequency and wavelength must be non-negative."
-    if any(abs(x) > _MAX_MAGNITUDE for x in (frequency, wavelength)):
-        return "Error: inputs out of supported range."
-    return _format_number(frequency * wavelength)
+    if err := reject_out_of_range(frequency, wavelength):
+        return err
+    return format_number(frequency * wavelength)
 
 
 _COULOMB_CONSTANT = 8.9875517923e9
@@ -149,6 +147,19 @@ def coulombs_law(charge1: float, charge2: float, distance: float) -> str:
     """
     if distance <= 0:
         return "Error: distance must be positive."
-    if any(abs(x) > _MAX_MAGNITUDE for x in (charge1, charge2, distance)):
-        return "Error: inputs out of supported range."
-    return _format_number(_COULOMB_CONSTANT * charge1 * charge2 / distance**2)
+    if err := reject_out_of_range(charge1, charge2, distance):
+        return err
+    return format_number(_COULOMB_CONSTANT * charge1 * charge2 / distance**2)
+
+
+RAW_TOOLS = [
+    kinematics_final_velocity,
+    kinetic_energy,
+    ohms_law,
+    potential_energy,
+    momentum,
+    work_done,
+    power,
+    wave_speed,
+    coulombs_law,
+]

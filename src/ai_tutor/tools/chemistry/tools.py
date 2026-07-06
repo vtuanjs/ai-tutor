@@ -8,12 +8,11 @@ import math
 
 from langchain_core.tools import tool
 
-_MAX_MAGNITUDE = 1e15
+from ai_tutor.tools.common import reject_out_of_range
+
+from pkg.utils import format_number
+
 _GAS_CONSTANT = 8.314462618  # J / (mol*K)
-
-
-def _format_number(value: float) -> str:
-    return str(int(value)) if float(value).is_integer() else f"{value:.10g}"
 
 
 @tool
@@ -24,9 +23,9 @@ def molarity(moles: float, volume_liters: float) -> str:
     """
     if moles < 0 or volume_liters <= 0:
         return "Error: moles must be non-negative and volume_liters must be positive."
-    if abs(moles) > _MAX_MAGNITUDE or abs(volume_liters) > _MAX_MAGNITUDE:
-        return "Error: inputs out of supported range."
-    return _format_number(moles / volume_liters)
+    if err := reject_out_of_range(moles, volume_liters):
+        return err
+    return format_number(moles / volume_liters)
 
 
 @tool
@@ -39,9 +38,9 @@ def moles_from_mass(mass_grams: float, molar_mass: float) -> str:
         return "Error: mass_grams must be non-negative."
     if molar_mass <= 0:
         return "Error: molar_mass must be positive."
-    if abs(mass_grams) > _MAX_MAGNITUDE or abs(molar_mass) > _MAX_MAGNITUDE:
-        return "Error: inputs out of supported range."
-    return _format_number(mass_grams / molar_mass)
+    if err := reject_out_of_range(mass_grams, molar_mass):
+        return err
+    return format_number(mass_grams / molar_mass)
 
 
 @tool
@@ -76,18 +75,18 @@ def ideal_gas_law(
     if missing == ["pressure_kpa"]:
         if volume_liters == 0:
             return "Error: volume_liters must not be zero."
-        return f"pressure_kpa = {_format_number(moles * _GAS_CONSTANT * temperature_kelvin / volume_liters)}"
+        return f"pressure_kpa = {format_number(moles * _GAS_CONSTANT * temperature_kelvin / volume_liters)}"
     if missing == ["volume_liters"]:
         if pressure_kpa == 0:
             return "Error: pressure_kpa must not be zero."
-        return f"volume_liters = {_format_number(moles * _GAS_CONSTANT * temperature_kelvin / pressure_kpa)}"
+        return f"volume_liters = {format_number(moles * _GAS_CONSTANT * temperature_kelvin / pressure_kpa)}"
     if missing == ["moles"]:
         if temperature_kelvin == 0:
             return "Error: temperature_kelvin must not be zero."
-        return f"moles = {_format_number(pressure_kpa * volume_liters / (_GAS_CONSTANT * temperature_kelvin))}"
+        return f"moles = {format_number(pressure_kpa * volume_liters / (_GAS_CONSTANT * temperature_kelvin))}"
     if moles == 0:
         return "Error: moles must not be zero."
-    return f"temperature_kelvin = {_format_number(pressure_kpa * volume_liters / (_GAS_CONSTANT * moles))}"
+    return f"temperature_kelvin = {format_number(pressure_kpa * volume_liters / (_GAS_CONSTANT * moles))}"
 
 
 @tool
@@ -98,7 +97,7 @@ def ph_from_concentration(hydrogen_ion_concentration: float) -> str:
     """
     if hydrogen_ion_concentration <= 0:
         return "Error: hydrogen_ion_concentration must be positive."
-    return _format_number(-math.log10(hydrogen_ion_concentration))
+    return format_number(-math.log10(hydrogen_ion_concentration))
 
 
 @tool
@@ -126,10 +125,10 @@ def dilution(
     if missing == ["concentration2"]:
         if volume2 == 0:
             return "Error: volume2 must not be zero."
-        return f"concentration2 = {_format_number(concentration1 * volume1 / volume2)}"
+        return f"concentration2 = {format_number(concentration1 * volume1 / volume2)}"
     if concentration2 == 0:
         return "Error: concentration2 must not be zero."
-    return f"volume2 = {_format_number(concentration1 * volume1 / concentration2)}"
+    return f"volume2 = {format_number(concentration1 * volume1 / concentration2)}"
 
 
 @tool
@@ -142,4 +141,14 @@ def percent_yield(actual_yield: float, theoretical_yield: float) -> str:
         return "Error: actual_yield and theoretical_yield must be non-negative."
     if theoretical_yield == 0:
         return "Error: theoretical_yield must not be zero."
-    return f"{_format_number(actual_yield / theoretical_yield * 100)}%"
+    return f"{format_number(actual_yield / theoretical_yield * 100)}%"
+
+
+RAW_TOOLS = [
+    molarity,
+    moles_from_mass,
+    ideal_gas_law,
+    ph_from_concentration,
+    dilution,
+    percent_yield,
+]

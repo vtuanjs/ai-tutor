@@ -124,3 +124,14 @@ def business_days_between(start_date: str, end_date: str) -> str:
         return "Error: date range too large."
     count = sum(1 for offset in range(span) if (start + timedelta(days=offset)).weekday() < 5)
     return str(count)
+
+
+RAW_TOOLS = [
+    days_between_dates,
+    add_days_to_date,
+    day_of_week,
+    is_leap_year,
+    age_in_years,
+    business_days_between,
+    get_current_time,
+]

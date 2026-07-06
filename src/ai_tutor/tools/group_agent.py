@@ -27,7 +27,17 @@ from ai_tutor.tool_names import GroupToolName
 
 logger = logging.getLogger(__name__)
 
-__all__ = ["GroupToolName", "ToolGroupAgent", "make_group_tool"]
+__all__ = ["GroupToolName", "ToolGroupAgent", "group_system_prompt", "make_group_tool"]
+
+
+def group_system_prompt(role: str) -> str:
+    """The system prompt shared by the compute-style domain sub-agents. A few
+    domains (text, datetime) phrase the "don't do it yourself" clause
+    differently and pass their own prompt instead."""
+    return (
+        f"You are a {role} sub-agent. Never compute results yourself — always "
+        "call your tools. Answer with just the result(s), concisely."
+    )
 
 
 class ToolGroupAgent:

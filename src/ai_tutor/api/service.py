@@ -34,7 +34,7 @@ from ai_tutor.modules.solution import SolutionOutput
 from middlewares import thread_id_var, user_id_var
 from pkg.utils import uuid7
 from platform_api import FILES_PATH_PREFIX
-from storages import ChatThreadStore, ObjectStore, User
+from storages import ChatThreadOwner, ChatThreadStore, ObjectStore, User
 
 logger = logging.getLogger(__name__)
 
@@ -86,6 +86,18 @@ async def hydrate_image_url(image_path: str | None, object_store: ObjectStore) -
 def message_text(message: BaseMessage) -> str:
     content = message.content
     return content if isinstance(content, str) else str(content)
+
+
+async def require_owned_thread(
+    thread_id: str, current_user: User, chat_thread_store: ChatThreadStore
+) -> ChatThreadOwner:
+    """The caller's owner row for `thread_id`, or 404 if it doesn't exist or
+    belongs to someone else — the existence-hiding rule (404, never 403, so
+    ownership can't leak thread existence) shared by every per-thread route."""
+    owner = await chat_thread_store.get_owner(thread_id)
+    if owner is None or owner.user_id != current_user.id:
+        raise HTTPException(status_code=404, detail=f"Thread {thread_id!r} not found")
+    return owner
 
 
 async def invoke_graph(graph: CompiledStateGraph, state: TutorState, *, user_id: int) -> dict:
@@ -148,22 +160,14 @@ async def resolve_chat_thread_id(
 async def set_chat_thread_pinned(
     thread_id: str, current_user: User, chat_thread_store: ChatThreadStore, *, pinned: bool
 ) -> None:
-    """404s (not 403) for a thread the caller doesn't own, same
-    existence-hiding rule as `get_chat_thread`."""
-    owner = await chat_thread_store.get_owner(thread_id)
-    if owner is None or owner.user_id != current_user.id:
-        raise HTTPException(status_code=404, detail=f"Thread {thread_id!r} not found")
+    await require_owned_thread(thread_id, current_user, chat_thread_store)
     await chat_thread_store.set_pinned(thread_id, pinned)
 
 
 async def rename_chat_thread(
     thread_id: str, current_user: User, chat_thread_store: ChatThreadStore, *, title: str
 ) -> None:
-    """404s (not 403) for a thread the caller doesn't own, same
-    existence-hiding rule as `get_chat_thread`."""
-    owner = await chat_thread_store.get_owner(thread_id)
-    if owner is None or owner.user_id != current_user.id:
-        raise HTTPException(status_code=404, detail=f"Thread {thread_id!r} not found")
+    await require_owned_thread(thread_id, current_user, chat_thread_store)
     await chat_thread_store.rename(thread_id, title)
 
 
@@ -177,9 +181,7 @@ async def delete_chat_thread(
     existence-hiding rule as `get_chat_thread`. Removes both the ownership
     row and the thread's checkpointed history — the checkpointer has no
     notion of ownership, so this is the one place that must delete both."""
-    owner = await chat_thread_store.get_owner(thread_id)
-    if owner is None or owner.user_id != current_user.id:
-        raise HTTPException(status_code=404, detail=f"Thread {thread_id!r} not found")
+    await require_owned_thread(thread_id, current_user, chat_thread_store)
     await chat_thread_store.delete_owner(thread_id)
     await chat_graph.checkpointer.adelete_thread(thread_id)
 
@@ -256,7 +258,7 @@ async def stream_chat_events(
         yield {"event": SSEEventType.ERROR, "data": f"{type(exc).__name__}: {exc}"}
         return
     reply = final_messages[-1] if final_messages else AIMessage(content="")
-    content = reply.content if isinstance(reply.content, str) else str(reply.content)
+    content = message_text(reply)
     for chunk in _CHUNK_RE.findall(content):
         yield {"event": SSEEventType.TOKEN, "data": chunk}
     logger.debug("stream_chat_events: emitting done event")
@@ -324,9 +326,7 @@ async def get_chat_thread(
     just before it, defaulting to the most recent `limit` messages; the
     response's `next_before` is the index to pass on the next call to walk
     further back, scroll-up lazy-load style, until `has_more` is False."""
-    owner = await chat_thread_store.get_owner(thread_id)
-    if owner is None or owner.user_id != current_user.id:
-        raise HTTPException(status_code=404, detail=f"Thread {thread_id!r} not found")
+    await require_owned_thread(thread_id, current_user, chat_thread_store)
     user_id_var.set(str(current_user.id))
     thread_id_var.set(thread_id)
     snapshot = await chat_graph.aget_state({"configurable": {"thread_id": thread_id}})

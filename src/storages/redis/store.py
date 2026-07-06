@@ -15,8 +15,13 @@ from langchain_core.messages import AIMessage, BaseMessage
 from pydantic import BaseModel
 from redis.asyncio import Redis
 
+# The stored payload's `kind` discriminator: a plain-text `AIMessage` reply vs
+# a structured (schema) reply, which round-trip back differently in `get`.
+_KIND_TEXT = "text"
+_KIND_SCHEMA = "schema"
 
-def _canonical_messages(messages: Sequence[BaseMessage] | str) -> Any:
+
+def _canonical_messages(messages: Sequence[BaseMessage] | str) -> str | list[dict[str, Any]]:
     if isinstance(messages, str):
         return messages
     return [{"type": type(m).__name__, "content": m.content} for m in messages]
@@ -57,7 +62,7 @@ class RedisChatCacheStore:
         if raw is None:
             return None
         payload = json.loads(raw)
-        if payload["kind"] == "text":
+        if payload["kind"] == _KIND_TEXT:
             return AIMessage(content=payload["content"])
         if schema is None:
             return None  # key collision guard: stored under a schema we no longer have
@@ -73,8 +78,8 @@ class RedisChatCacheStore:
         schema: type[BaseModel] | None = None,
     ) -> None:
         if isinstance(reply, AIMessage):
-            payload = {"kind": "text", "content": reply.content}
+            payload = {"kind": _KIND_TEXT, "content": reply.content}
         else:
-            payload = {"kind": "schema", "data": reply.model_dump(mode="json")}
+            payload = {"kind": _KIND_SCHEMA, "data": reply.model_dump(mode="json")}
         key = _cache_key(messages, model_chain, temperature, schema)
         await self._client.set(key, json.dumps(payload), ex=self._ttl_seconds)

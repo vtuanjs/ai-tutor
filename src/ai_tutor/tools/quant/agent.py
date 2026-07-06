@@ -1,34 +1,18 @@
 """Quant domain group agent: wraps this domain's raw tools behind one
 sub-agent tool, `quant_tools_agent` (see `ai_tutor.tools.group_agent`)."""
 
-from ai_tutor.tools.group_agent import GroupToolName, ToolGroupAgent, make_group_tool
-from ai_tutor.tools.quant.tools import (
-    compound_interest,
-    descriptive_stats,
-    loan_monthly_payment,
-    percentage_change,
-    simple_interest,
-    standard_deviation,
-    variance,
-    z_score,
+from ai_tutor.tools.group_agent import (
+    GroupToolName,
+    ToolGroupAgent,
+    group_system_prompt,
+    make_group_tool,
 )
+from ai_tutor.tools.quant.tools import RAW_TOOLS
 
 _AGENT = ToolGroupAgent(
     name="quant",
-    tools=[
-        descriptive_stats,
-        standard_deviation,
-        variance,
-        z_score,
-        compound_interest,
-        simple_interest,
-        percentage_change,
-        loan_monthly_payment,
-    ],
-    system_prompt=(
-        "You are a quantitative sub-agent. Never compute results yourself — "
-        "always call your tools. Answer with just the result(s), concisely."
-    ),
+    tools=RAW_TOOLS,
+    system_prompt=group_system_prompt("quantitative"),
 )
 
 quant_tools_agent = make_group_tool(

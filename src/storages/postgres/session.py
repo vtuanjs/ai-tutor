@@ -14,7 +14,14 @@ def get_engine() -> AsyncEngine:
     return create_async_engine(get_storage_settings().database_url)
 
 
+def new_session_factory() -> async_sessionmaker[AsyncSession]:
+    """The one place that configures how sessions are opened
+    (`expire_on_commit=False` so returned ORM objects stay usable after the
+    `async with` block). Reused by every caller that opens its own session
+    outside a FastAPI request (`storages.providers`, `store.py`)."""
+    return async_sessionmaker(get_engine(), class_=AsyncSession, expire_on_commit=False)
+
+
 async def get_session() -> AsyncGenerator[AsyncSession, None]:
-    session_factory = async_sessionmaker(get_engine(), class_=AsyncSession, expire_on_commit=False)
-    async with session_factory() as session:
+    async with new_session_factory()() as session:
         yield session

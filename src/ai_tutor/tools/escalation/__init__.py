@@ -4,8 +4,8 @@ none of the other domains cover (see `agent.py`). Deliberately has no
 `ai_tutor/tools/`, this one wraps no raw domain tools, only a
 stronger-model escalation call."""
 
-from ai_tutor.tools.escalation.agent import escalation_tools_agent
+from ai_tutor.tools.escalation.agent import escalation_tools_agent as GROUP_TOOL
 
 RAW_TOOLS: list = []
 
-__all__ = ["RAW_TOOLS", "escalation_tools_agent"]
+__all__ = ["GROUP_TOOL", "RAW_TOOLS"]

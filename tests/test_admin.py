@@ -8,6 +8,7 @@ import pytest
 from sqlmodel import select
 
 from storages import EscalationStatus, ToolEscalation
+from tests.factories import make_tool_escalation
 
 
 async def _seed_escalation(
@@ -19,15 +20,13 @@ async def _seed_escalation(
     name: str | None = None,
 ) -> str:
     async with session_factory() as session:
-        row = ToolEscalation(
-            tool_group="escalation",
+        row = make_tool_escalation(
             source=source,
             name=name,
             status=status,
             question=question,
             model_chain=["ollama:qwen3:4b"],
             thinking_budget_tokens=1024,
-            reply_schema="EscalationOutput",
             reply_payload={"steps": ["s1"], "final_answer": "42"},
         )
         session.add(row)

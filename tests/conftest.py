@@ -47,7 +47,12 @@ def _disable_secure_cookies(monkeypatch):
 
 
 @pytest.fixture
-async def db_session_factory():
+async def sqlite_engine():
+    """In-memory SQLite engine with every table created — the storage-layer
+    tests' stand-in for Postgres (no real DB, no network). `StaticPool` keeps
+    a single connection so data written through one session is visible to the
+    next, which the `PostgresEmbeddingCacheStore` tests (own session per call)
+    rely on."""
     engine = create_async_engine(
         "sqlite+aiosqlite://",
         connect_args={"check_same_thread": False},
@@ -55,17 +60,24 @@ async def db_session_factory():
     )
     async with engine.begin() as conn:
         await conn.run_sync(SQLModel.metadata.create_all)
+    yield engine
+    await engine.dispose()
 
-    session_factory = async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
 
+@pytest.fixture
+def sqlite_session_factory(sqlite_engine):
+    return async_sessionmaker(sqlite_engine, class_=AsyncSession, expire_on_commit=False)
+
+
+@pytest.fixture
+async def db_session_factory(sqlite_session_factory):
     async def _get_session():
-        async with session_factory() as session:
+        async with sqlite_session_factory() as session:
             yield session
 
     app_module.app.dependency_overrides[get_session] = _get_session
-    yield session_factory
+    yield sqlite_session_factory
     app_module.app.dependency_overrides.pop(get_session, None)
-    await engine.dispose()
 
 
 @pytest.fixture
