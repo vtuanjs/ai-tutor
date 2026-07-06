@@ -1,8 +1,7 @@
 """Reply caches for gateway calls.
 
-Two `ChatCache` implementations live here:
+One `KVCache` implementation lives here:
 
-- `NullCache` — always misses, the default.
 - `SemanticCache` — embeds the query (`ai_gateway.embeddings.embed_text`)
   and serves a stored reply when a prior query embedded above
   `similarity_threshold`. Only safe for `schema` (structured-output) calls:
@@ -25,9 +24,9 @@ see `ai_gateway.gateway.AIGateway.chat`'s `cacheable` check and
 `storages.redis.RedisChatCacheStore`, the backend `get_gateway()` wires in
 when `REDIS_URL` is set.
 
-Integration point: `AIGateway` accepts a `ChatCache` and consults it at the
-top of `chat()` (before the fallback loop) and populates it on success.
-`NullCache` is the default so wiring the parameter in is behavior-neutral.
+Integration point: `AIGateway` accepts an optional `KVCache` and consults it
+at the top of `chat()` (before the fallback loop) and populates it on success.
+It defaults to `None` (no cache), so wiring the parameter in is behavior-neutral.
 `SemanticCache` isn't wired into `chat()`'s automatic cache slot yet — it's
 also usable standalone, calling `.get()`/`.set()` directly around a single
 `BaseModule.run()`-shaped call, which is how the escalation tool group uses
@@ -42,7 +41,7 @@ from pydantic import BaseModel
 from ai_gateway.embeddings import embed_text
 
 
-class ChatCache(Protocol):
+class KVCache(Protocol):
     """Contract every cache backend must satisfy. `schema` is the module's
     output type for structured calls (`None` for plain-text calls) — part of
     the cache key, since the same messages/model/temperature could be
@@ -70,17 +69,6 @@ class ChatCache(Protocol):
     ) -> None: ...
 
 
-class NullCache:
-    """No-op cache: always misses. The default when no cache backend
-    (`storages.redis.RedisChatCacheStore` today) is configured."""
-
-    async def get(self, messages, *, model_chain, temperature, schema=None):
-        return None
-
-    async def set(self, messages, reply, *, model_chain, temperature, schema=None) -> None:
-        return None
-
-
 def _extract_text(messages: Sequence[BaseMessage] | str) -> str:
     if isinstance(messages, str):
         return messages
@@ -89,7 +77,7 @@ def _extract_text(messages: Sequence[BaseMessage] | str) -> str:
 
 class EmbeddingCacheStore(Protocol):
     """Backend a `SemanticCache` persists/looks up embeddings+replies
-    against. A separate, narrower Protocol from `ChatCache` itself so a
+    against. A separate, narrower Protocol from `KVCache` itself so a
     caller can supply any similarity-search backend (Postgres+pgvector,
     Redis vector search, ...) without `ai_gateway` importing `storages`
     directly — the caller (living above `ai_gateway`, already allowed to
@@ -103,12 +91,21 @@ class EmbeddingCacheStore(Protocol):
         ...
 
     async def save(
-        self, *, namespace: str, embedding: list[float], payload: dict[str, Any]
-    ) -> None: ...
+        self,
+        *,
+        namespace: str,
+        embedding: list[float],
+        payload: dict[str, Any],
+        source_ref: str | None = None,
+    ) -> None:
+        """`source_ref` is an opaque id the caller may attach (e.g. so it
+        can later invalidate this entry via a backend-specific
+        `delete_by_ref`) — this Protocol doesn't interpret it itself."""
+        ...
 
 
 class SemanticCache:
-    """Embedding-similarity `ChatCache`, generic over schema type: `get`/
+    """Embedding-similarity `KVCache`, generic over schema type: `get`/
     `set` only ever round-trip `payload = reply.model_dump(mode="json")` /
     `schema.model_validate(payload)`, never inspecting individual fields —
     so any `BaseModel` output type works without this module knowing its
@@ -116,8 +113,8 @@ class SemanticCache:
     the schema's class name, so different structured-output types sharing
     one backend never collide.
 
-    No backend configured (the default) behaves exactly like `NullCache` —
-    always misses, stores nothing — so constructing one is behavior-neutral
+    No backend configured (the default) always misses and stores nothing,
+    so constructing one is behavior-neutral
     until a caller supplies a real `EmbeddingCacheStore`. Plain-text
     (`schema=None`) calls are always a miss/no-op: see the module docstring
     for why.
@@ -155,6 +152,7 @@ class SemanticCache:
         model_chain: Sequence[str],
         temperature: float,
         schema: type[BaseModel] | None = None,
+        source_ref: str | None = None,
     ) -> None:
         # isinstance(reply, BaseModel) alone isn't enough: langchain_core's
         # AIMessage is itself a pydantic BaseModel, so a plain-text reply
@@ -165,5 +163,8 @@ class SemanticCache:
         if embedding is None:
             return None
         await self._backend.save(
-            namespace=schema.__name__, embedding=embedding, payload=reply.model_dump(mode="json")
+            namespace=schema.__name__,
+            embedding=embedding,
+            payload=reply.model_dump(mode="json"),
+            source_ref=source_ref,
         )

@@ -1,5 +1,5 @@
 """Storage interfaces — the contract callers (e.g. `auth`) depend on instead
-of a concrete database/ORM. Same shape as `ai_gateway.cache.ChatCache` /
+of a concrete database/ORM. Same shape as `ai_gateway.cache.KVCache` /
 `ai_gateway.tracing.GatewayTracer`: a `Protocol`, injected in rather than
 imported concretely, so a caller (or a test) can swap the backend without
 touching call sites. `storages.postgres` is the only implementation today.
@@ -90,7 +90,7 @@ class UploadedFileStore(Protocol):
 
 class ChatCacheStore(Protocol):
     """Contract for the gateway's exact-match reply cache — same method
-    shape as `ai_gateway.cache.ChatCache` (matched structurally, so any
+    shape as `ai_gateway.cache.KVCache` (matched structurally, so any
     `ChatCacheStore` implementation already satisfies that Protocol without
     importing it). `ai_gateway.gateway.get_gateway()` builds its cache via
     `storages.providers.get_chat_cache_store` — the one deliberate exception
@@ -132,29 +132,38 @@ class EmbeddingCacheStore(Protocol):
     not depending on `storages` — a caller (e.g.
     `ai_tutor.tools.escalation.agent`) builds one via that factory and
     injects it into a `SemanticCache`. Backed by Postgres+pgvector — see
-    `storages.postgres.PostgresEmbeddingCacheStore`."""
+    `storages.postgres.PostgresEmbeddingCacheStore`/`SemanticCacheEntry`, a
+    table of its own, deliberately not shared with `ToolEscalation` (see
+    that model's docstring for why). `source_ref` is an opaque id a caller
+    may attach to a saved entry (e.g. a `ToolEscalation.id`) purely so it can
+    later invalidate that entry via `delete_by_ref` — this Protocol doesn't
+    interpret it."""
 
     async def find_similar(
         self, *, namespace: str, embedding: list[float], threshold: float
     ) -> dict | None: ...
 
-    async def save(self, *, namespace: str, embedding: list[float], payload: dict) -> None: ...
+    async def save(
+        self,
+        *,
+        namespace: str,
+        embedding: list[float],
+        payload: dict,
+        source_ref: str | None = None,
+    ) -> None: ...
+
+    async def delete_by_ref(self, source_ref: str) -> None: ...
 
 
 class EscalationStore(Protocol):
-    """Contract for the generic embedding-cache/audit-trail table backing
-    `ai_gateway.cache.SemanticCache` (via `storages.postgres.
-    PostgresEmbeddingCacheStore`) — named for its original (and still only)
-    caller, the escalation tool group's semantic-reuse check, but
-    `reply_schema`/`reply_payload` store the cached reply generically. See
-    `storages.postgres.models.ToolEscalation` for field meanings.
-    `find_similar` is a best-effort semantic-reuse lookup (brute-force
-    cosine similarity in Python, no vector index — see
-    `PostgresEscalationStore`), not a guarantee; a caller with no embedding
-    available (`ai_gateway.embeddings.embed_text` returned `None`) simply
-    skips calling it. `find_similar` never returns a `promoted_at`-set row —
-    once a real tool covers a question, it must stop being served from this
-    cache. `list_pending`/`mark_promoted`/`delete` back the maintenance CLI
+    """Contract for the `tool_escalations` audit trail — a computational
+    question none of the domain tool groups could answer with their own
+    tools, and the stronger-model, thinking-mode answer generated instead.
+    See `storages.postgres.models.ToolEscalation` for field meanings. Pure
+    record-keeping: reuse of a semantically similar prior answer is a
+    separate concern, handled by `EmbeddingCacheStore`/`SemanticCacheEntry`
+    (linked only loosely via `source_ref`, never through this Protocol).
+    `list_pending`/`mark_promoted`/`delete` back the maintenance CLI
     (`ai_tutor.tools.escalation.admin`, `just list-escalations` /
     `promote-escalation` / `delete-escalation`)."""
 
@@ -167,15 +176,10 @@ class EscalationStore(Protocol):
         thinking_budget_tokens: int,
         reply_schema: str,
         reply_payload: dict,
-        embedding: list[float] | None,
         thread_id: str | None,
         user_id: int | None,
         request_id: str | None,
     ) -> ToolEscalation: ...
-
-    async def find_similar(
-        self, *, tool_group: str, embedding: list[float], threshold: float, limit: int = 500
-    ) -> ToolEscalation | None: ...
 
     async def list_pending(
         self, *, tool_group: str | None = None, limit: int = 50

@@ -21,6 +21,7 @@ from pkg.utils import cosine_similarity
 from storages.postgres.models import (
     ChatThreadOwner,
     RefreshToken,
+    SemanticCacheEntry,
     ToolEscalation,
     UploadedFile,
     User,
@@ -174,7 +175,6 @@ class PostgresEscalationStore:
         thinking_budget_tokens: int,
         reply_schema: str,
         reply_payload: dict,
-        embedding: list[float] | None,
         thread_id: str | None,
         user_id: int | None,
         request_id: str | None,
@@ -186,7 +186,6 @@ class PostgresEscalationStore:
             thinking_budget_tokens=thinking_budget_tokens,
             reply_schema=reply_schema,
             reply_payload=reply_payload,
-            embedding=embedding,
             thread_id=thread_id,
             user_id=user_id,
             request_id=request_id,
@@ -195,83 +194,6 @@ class PostgresEscalationStore:
         await self._session.commit()
         await self._session.refresh(escalation)
         return escalation
-
-    async def find_similar(
-        self, *, tool_group: str, embedding: list[float], threshold: float, limit: int = 500
-    ) -> ToolEscalation | None:
-        # `embedding` is a real pgvector `vector(EMBEDDING_DIM)` column on
-        # Postgres (see `EmbeddingType`), so the similarity search runs as a
-        # SQL cosine-distance query there instead of pulling rows into
-        # Python. SQLite (the test suite's in-memory engine) has no pgvector
-        # extension — `EmbeddingType` falls back to plain JSON there, so this
-        # branch falls back to the same Python brute-force comparison this
-        # store used before pgvector.
-        dialect = self._session.bind.dialect.name if self._session.bind is not None else ""
-        if dialect == "postgresql":
-            return await self._find_similar_pgvector(
-                tool_group=tool_group, embedding=embedding, threshold=threshold, limit=limit
-            )
-        return await self._find_similar_in_python(
-            tool_group=tool_group, embedding=embedding, threshold=threshold, limit=limit
-        )
-
-    async def _find_similar_pgvector(
-        self, *, tool_group: str, embedding: list[float], threshold: float, limit: int
-    ) -> ToolEscalation | None:
-        # pgvector's cosine_distance is `1 - cosine_similarity` — smaller is
-        # more similar, so the equivalent of `score >= threshold` is
-        # `distance <= 1 - threshold`. ORDER BY the index-backed distance
-        # expression and take the single closest row rather than pulling
-        # `limit` rows, since SQL can now do the ranking itself.
-        distance = ToolEscalation.embedding.cosine_distance(embedding)
-        result = await self._session.execute(
-            sa.select(ToolEscalation, distance.label("distance"))
-            .where(
-                ToolEscalation.tool_group == tool_group,
-                ToolEscalation.promoted_at.is_(None),
-                ToolEscalation.embedding.is_not(None),
-            )
-            .order_by(distance)
-            .limit(1)
-        )
-        row = result.first()
-        if row is None:
-            return None
-        best, best_distance = row
-        if best_distance <= 1 - threshold:
-            return best
-        return None
-
-    async def _find_similar_in_python(
-        self, *, tool_group: str, embedding: list[float], threshold: float, limit: int
-    ) -> ToolEscalation | None:
-        # Filtering `embedding IS NOT NULL` at the SQL level is skipped —
-        # a JSON column's null semantics aren't identical between SQLite
-        # (used by the test suite) and Postgres, so this filters in Python
-        # instead, on the same bounded row set. `promoted_at` is a plain
-        # DateTime column (normal NULL semantics on both backends), so that
-        # exclusion stays in SQL: a promoted row means a real tool now
-        # covers this question, so it must stop being served from the
-        # reuse cache — otherwise a similar future question would keep
-        # getting the old escalation answer instead of ever reaching the
-        # new tool.
-        result = await self._session.exec(
-            select(ToolEscalation)
-            .where(ToolEscalation.tool_group == tool_group, ToolEscalation.promoted_at.is_(None))
-            .order_by(sa.desc(ToolEscalation.created_at))
-            .limit(limit)
-        )
-        best: ToolEscalation | None = None
-        best_score = 0.0
-        for row in result.all():
-            if row.embedding is None:
-                continue
-            score = cosine_similarity(embedding, row.embedding)
-            if score > best_score:
-                best_score, best = score, row
-        if best is not None and best_score >= threshold:
-            return best
-        return None
 
     async def list_pending(
         self, *, tool_group: str | None = None, limit: int = 50
@@ -303,50 +225,106 @@ class PostgresEscalationStore:
         return True
 
 
-class PostgresEmbeddingCacheStore:
-    """`storages.interface.EmbeddingCacheStore` backed by the same
-    pgvector-backed `tool_escalations` table as `PostgresEscalationStore`
-    (which this class composes internally, one per call) — the one
-    Postgres table this project already has for embedding-similarity
-    lookups, reused here rather than building a second one. `tool_group`
-    scopes the underlying table (an audit-trail/admin-review namespace, see
-    `ToolEscalation`) and is bound at construction, one instance per logical
-    call, along with the extra fields the generic `EmbeddingCacheStore`
-    contract has no room for: the question text, the model chain/thinking
-    budget that will answer it, and request tracing ids — the caller reads
-    these from `middlewares.request_id`'s context vars and passes them in
-    (this module can't import `middlewares` itself: `middlewares` imports
-    `auth`, which imports `storages`, so that import would be circular).
-    `namespace` (per-call, from `ai_gateway.cache.SemanticCache`) is the
-    schema class name — stored as `reply_schema` and checked back on
-    lookup, so a hit is never returned for the wrong output shape even if
-    `tool_group` ever mixes schema types. Best-effort like the store it
-    wraps: a lookup/save failure degrades to "always miss," never an error
-    surfaced to the caller.
+class PostgresSemanticCacheStore:
+    """Embedding-similarity lookups/writes against `SemanticCacheEntry` —
+    its own table, deliberately not `ToolEscalation` (see that model's
+    docstring for why sharing one table conflated two different
+    lifecycles). Takes an injected session like every other
+    `Postgres*Store` here; `PostgresEmbeddingCacheStore` below is the
+    self-session-opening wrapper `ai_gateway.cache.SemanticCache` actually
+    talks to."""
 
-    Opens its own session per call rather than taking one injected — see
-    the module docstring for why, same reasoning as
-    `storages.providers.get_escalation_store`.
-    """
+    def __init__(self, session: AsyncSession) -> None:
+        self._session = session
 
-    def __init__(
+    async def find_similar(
+        self, *, namespace: str, embedding: list[float], threshold: float, limit: int = 500
+    ) -> dict[str, Any] | None:
+        # Same pgvector-in-Postgres / brute-force-in-SQLite split
+        # `PostgresEscalationStore.find_similar` used before this table
+        # existed — see git history for the original rationale.
+        dialect = self._session.bind.dialect.name if self._session.bind is not None else ""
+        if dialect == "postgresql":
+            return await self._find_similar_pgvector(
+                namespace=namespace, embedding=embedding, threshold=threshold
+            )
+        return await self._find_similar_in_python(
+            namespace=namespace, embedding=embedding, threshold=threshold, limit=limit
+        )
+
+    async def _find_similar_pgvector(
+        self, *, namespace: str, embedding: list[float], threshold: float
+    ) -> dict[str, Any] | None:
+        distance = SemanticCacheEntry.embedding.cosine_distance(embedding)
+        result = await self._session.execute(
+            sa.select(SemanticCacheEntry, distance.label("distance"))
+            .where(
+                SemanticCacheEntry.namespace == namespace,
+                SemanticCacheEntry.embedding.is_not(None),
+            )
+            .order_by(distance)
+            .limit(1)
+        )
+        row = result.first()
+        if row is None:
+            return None
+        best, best_distance = row
+        if best_distance <= 1 - threshold:
+            return best.payload
+        return None
+
+    async def _find_similar_in_python(
+        self, *, namespace: str, embedding: list[float], threshold: float, limit: int
+    ) -> dict[str, Any] | None:
+        result = await self._session.exec(
+            select(SemanticCacheEntry)
+            .where(SemanticCacheEntry.namespace == namespace)
+            .order_by(sa.desc(SemanticCacheEntry.created_at))
+            .limit(limit)
+        )
+        best: SemanticCacheEntry | None = None
+        best_score = 0.0
+        for row in result.all():
+            if row.embedding is None:
+                continue
+            score = cosine_similarity(embedding, row.embedding)
+            if score > best_score:
+                best_score, best = score, row
+        if best is not None and best_score >= threshold:
+            return best.payload
+        return None
+
+    async def save(
         self,
         *,
-        tool_group: str,
-        question: str,
-        model_chain: list[str],
-        thinking_budget_tokens: int,
-        thread_id: str | None = None,
-        user_id: int | None = None,
-        request_id: str | None = None,
+        namespace: str,
+        embedding: list[float] | None,
+        payload: dict[str, Any],
+        source_ref: str | None = None,
     ) -> None:
-        self._tool_group = tool_group
-        self._question = question
-        self._model_chain = model_chain
-        self._thinking_budget_tokens = thinking_budget_tokens
-        self._thread_id = thread_id
-        self._user_id = user_id
-        self._request_id = request_id
+        entry = SemanticCacheEntry(
+            namespace=namespace, embedding=embedding, payload=payload, source_ref=source_ref
+        )
+        self._session.add(entry)
+        await self._session.commit()
+
+    async def delete_by_ref(self, source_ref: str) -> None:
+        result = await self._session.exec(
+            select(SemanticCacheEntry).where(SemanticCacheEntry.source_ref == source_ref)
+        )
+        for row in result.all():
+            await self._session.delete(row)
+        await self._session.commit()
+
+
+class PostgresEmbeddingCacheStore:
+    """`storages.interface.EmbeddingCacheStore` backed by
+    `PostgresSemanticCacheStore`. Opens its own session per call rather than
+    taking one injected — called deep in a tool-execution path (`ai_tutor.
+    tools.escalation.agent`) with no ambient request-scoped session to
+    inject, same reasoning as `storages.providers.get_escalation_store`.
+    Best-effort: a lookup/save/invalidate failure degrades to a no-op,
+    never an error surfaced to the caller."""
 
     def _session_factory(self) -> async_sessionmaker:
         return async_sessionmaker(get_engine(), class_=AsyncSession, expire_on_commit=False)
@@ -356,32 +334,35 @@ class PostgresEmbeddingCacheStore:
     ) -> dict[str, Any] | None:
         try:
             async with self._session_factory()() as session:
-                hit = await PostgresEscalationStore(session).find_similar(
-                    tool_group=self._tool_group, embedding=embedding, threshold=threshold
+                return await PostgresSemanticCacheStore(session).find_similar(
+                    namespace=namespace, embedding=embedding, threshold=threshold
                 )
         except Exception as exc:  # noqa: BLE001 — best-effort, caller just misses
             logger.warning("PostgresEmbeddingCacheStore: reuse lookup failed: %s", exc)
             return None
-        if hit is None or hit.reply_schema != namespace:
-            return None
-        return hit.reply_payload
 
     async def save(
-        self, *, namespace: str, embedding: list[float], payload: dict[str, Any]
+        self,
+        *,
+        namespace: str,
+        embedding: list[float] | None,
+        payload: dict[str, Any],
+        source_ref: str | None = None,
     ) -> None:
         try:
             async with self._session_factory()() as session:
-                await PostgresEscalationStore(session).save(
-                    tool_group=self._tool_group,
-                    question=self._question,
-                    model_chain=self._model_chain,
-                    thinking_budget_tokens=self._thinking_budget_tokens,
-                    reply_schema=namespace,
-                    reply_payload=payload,
+                await PostgresSemanticCacheStore(session).save(
+                    namespace=namespace,
                     embedding=embedding,
-                    thread_id=self._thread_id,
-                    user_id=self._user_id,
-                    request_id=self._request_id,
+                    payload=payload,
+                    source_ref=source_ref,
                 )
         except Exception as exc:  # noqa: BLE001 — persistence is best-effort, never blocks the reply
             logger.warning("PostgresEmbeddingCacheStore: persistence failed: %s", exc)
+
+    async def delete_by_ref(self, source_ref: str) -> None:
+        try:
+            async with self._session_factory()() as session:
+                await PostgresSemanticCacheStore(session).delete_by_ref(source_ref)
+        except Exception as exc:  # noqa: BLE001 — best-effort, never blocks the caller
+            logger.warning("PostgresEmbeddingCacheStore: cache invalidation failed: %s", exc)

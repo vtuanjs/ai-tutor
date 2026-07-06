@@ -555,9 +555,9 @@ def test_has_credentials_requires_key_for_ollama_cloud_but_not_self_hosted():
 
 
 async def test_thinking_call_is_not_cached():
-    from ai_gateway.cache import ChatCache
+    from ai_gateway.cache import KVCache
 
-    class RecordingCache(ChatCache):
+    class RecordingCache(KVCache):
         def __init__(self):
             self.set_calls = 0
 

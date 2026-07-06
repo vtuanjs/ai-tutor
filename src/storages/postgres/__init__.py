@@ -8,6 +8,7 @@ here so it can be swapped for a different backend without touching
 from storages.postgres.models import (
     ChatThreadOwner,
     RefreshToken,
+    SemanticCacheEntry,
     ToolEscalation,
     UploadedFile,
     User,
@@ -19,6 +20,7 @@ from storages.postgres.store import (
     PostgresEmbeddingCacheStore,
     PostgresEscalationStore,
     PostgresRefreshTokenStore,
+    PostgresSemanticCacheStore,
     PostgresUploadedFileStore,
     PostgresUserStore,
 )
@@ -29,9 +31,11 @@ __all__ = [
     "PostgresEmbeddingCacheStore",
     "PostgresEscalationStore",
     "PostgresRefreshTokenStore",
+    "PostgresSemanticCacheStore",
     "PostgresUploadedFileStore",
     "PostgresUserStore",
     "RefreshToken",
+    "SemanticCacheEntry",
     "StorageSettings",
     "ToolEscalation",
     "UploadedFile",

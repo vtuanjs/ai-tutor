@@ -16,7 +16,7 @@ class RedisSettings(BaseSettings):
     )
 
     # Empty = the cache backend is disabled (storages.providers.get_chat_cache_store
-    # returns None, ai_gateway falls back to NullCache) — same keyless-is-free
+    # returns None, ai_gateway runs with no cache) — same keyless-is-free
     # pattern as the provider API keys. Set to use the docker-compose Redis
     # started by `just up`: redis://localhost:6380/0
     url: str = ""

@@ -25,8 +25,15 @@ class FakeBackend:
         )
         return self.hit
 
-    async def save(self, *, namespace, embedding, payload):
-        self.save_calls.append({"namespace": namespace, "embedding": embedding, "payload": payload})
+    async def save(self, *, namespace, embedding, payload, source_ref=None):
+        self.save_calls.append(
+            {
+                "namespace": namespace,
+                "embedding": embedding,
+                "payload": payload,
+                "source_ref": source_ref,
+            }
+        )
 
 
 def _patch_embed(monkeypatch, vector):
@@ -78,10 +85,22 @@ async def test_set_stores_reply_dump_under_schema_namespace(monkeypatch):
     backend = FakeBackend()
     cache = SemanticCache(backend=backend)
 
-    await cache.set("q", _Reply(answer="42"), model_chain=[], temperature=0.0, schema=_Reply)
+    await cache.set(
+        "q",
+        _Reply(answer="42"),
+        model_chain=[],
+        temperature=0.0,
+        schema=_Reply,
+        source_ref="escalation-1",
+    )
 
     assert backend.save_calls == [
-        {"namespace": "_Reply", "embedding": [1.0, 0.0], "payload": {"answer": "42"}}
+        {
+            "namespace": "_Reply",
+            "embedding": [1.0, 0.0],
+            "payload": {"answer": "42"},
+            "source_ref": "escalation-1",
+        }
     ]
 
 

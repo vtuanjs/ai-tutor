@@ -1,20 +1,21 @@
-"""Maintenance CLI for the `tool_escalations` table — reviewing the "needs
-a real tool" backlog and retiring rows once one exists. Not wired into the
-app; run via `just list-escalations` / `just promote-escalation <id>` /
-`just delete-escalation <id>`.
+"""Maintenance CLI for the `tool_escalations` audit trail — reviewing the
+"needs a real tool" backlog and retiring rows once one exists. Not wired
+into the app; run via `just list-escalations` / `just promote-escalation
+<id>` / `just delete-escalation <id>`.
 
-`mark_promoted` alone isn't enough to stop a question from being served the
-old escalation answer forever — see `EscalationStore.find_similar`'s own
-docstring — but it *does* stop that immediately (find_similar excludes
-promoted rows), so `delete` is optional cleanup, not required for
-correctness. Kept separate from `promote` so a developer can choose to keep
-promoted rows as history.
+Promoting alone doesn't retroactively fix an already-cached answer — see
+`storages.providers.invalidate_embedding_cache`'s docstring — so `_promote`
+also invalidates any `semantic_cache_entries` row saved with this
+escalation's id as its `source_ref`, stopping stale-answer reuse
+immediately, even before a real tool ships. `delete` is optional cleanup,
+not required for that correctness; kept separate from `promote` so a
+developer can choose to keep promoted rows as history.
 """
 
 import argparse
 import asyncio
 
-from storages.providers import get_escalation_store
+from storages.providers import get_escalation_store, invalidate_embedding_cache
 
 
 async def _list(tool_group: str | None, limit: int) -> None:
@@ -34,6 +35,7 @@ async def _promote(escalation_id: str) -> None:
     if row is None:
         print(f"No escalation found with id {escalation_id!r}.")
         raise SystemExit(1)
+    await invalidate_embedding_cache(escalation_id)
     print(f"Promoted [{row.id}] — excluded from the reuse cache from now on.")
 
 

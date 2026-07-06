@@ -40,7 +40,7 @@ Layer rules:
 
 These layers are already integrated into the call paths, but their bodies are placeholders that never raise — they return the original input or a neutral value, so today they change nothing at runtime. Each stub body carries a `TODO(<layer>)` marker; the file docstring states the implementation plan.
 
-- **Caching** (`src/ai_gateway/cache.py`) — `ChatCache` protocol; `AIGateway.chat` consults the cache before the fallback loop and populates it on success (plain text calls only — never schema/tool calls). Default `NullCache` always misses; `SemanticCache` is the placeholder backend.
+- **Caching** (`src/ai_gateway/cache.py`) — `KVCache` protocol; `AIGateway.chat` consults the cache before the fallback loop and populates it on success (plain text calls only — never schema/tool calls). The cache defaults to `None` (no caching); `SemanticCache` is the placeholder backend.
 - **Tracing** (`src/ai_gateway/tracing.py`) — `GatewayTracer` protocol + `CallEvent`; the gateway emits start/attempt/end events around the fallback loop (with latency and outcome per model). Default `NullTracer`; a Langfuse exporter is the planned backend (Langfuse is already the project's tracing tool — see `TutorFlow`'s `@observe` spans and the LangGraph callback handler in `ai_tutor.api.app` — this stub is specifically about per-provider-attempt detail the generic callback trace doesn't carry).
 - **Memory** (`src/ai_tutor/agents/ai_tutor/memory.py`) — `condense_history`; `chat_reply` calls it before prompt building and injects the rolling summary as a system message. Currently returns history unchanged.
 

@@ -12,14 +12,19 @@ used standalone (not through `AIGateway.chat`'s own cache slot, since this
 is a thinking-mode call — see that module's docstring) with a
 `storages.postgres.PostgresEmbeddingCacheStore` (built via
 `storages.providers.get_embedding_cache_store`) as its `EmbeddingCacheStore`
-backend — the Postgres-backed audit trail + admin promote/delete workflow
-(see `storages.postgres.PostgresEscalationStore`, which it composes
-internally). This module (already allowed to import `storages`, unlike
-`ai_gateway`) supplies the escalation-specific construction args — which
-tool group, the question text, the model chain — plus request tracing ids
-read from `middlewares.request_id`'s context vars: `storages` can't import
-`middlewares` itself (`middlewares` imports `auth`, which imports
-`storages` — circular), so that read has to happen here.
+backend — its own `semantic_cache_entries` table, deliberately not the
+`tool_escalations` audit trail (see `storages.postgres.models.
+SemanticCacheEntry` for why merging them was wrong: a cache hit and an
+audit-worthy escalation are different lifecycles). This module records
+*every* run (hit or miss) in the audit trail via `storages.providers.
+get_escalation_store` (already allowed to import `storages`, unlike
+`ai_gateway`) — plus request tracing ids read from `middlewares.
+request_id`'s context vars: `storages` can't import `middlewares` itself
+(`middlewares` imports `auth`, which imports `storages` — circular), so
+that read has to happen here. A fresh model call's audit row id is passed
+to `cache.set(..., source_ref=...)` as `SemanticCacheEntry.source_ref`, so
+promoting that escalation (`ai_tutor.tools.escalation.admin`) can invalidate
+its cached answer via `storages.providers.invalidate_embedding_cache`.
 
 `EscalationAgent` only needs an async `.run(query) -> str` method to be
 wrapped by `ai_tutor.tools.group_agent.make_group_tool` — that function
@@ -42,7 +47,7 @@ from ai_tutor.task_type import TaskType
 from ai_tutor.tool_names import GroupToolName
 from ai_tutor.tools.group_agent import make_group_tool
 from middlewares.request_id import request_id_var, thread_id_var, user_id_var
-from storages.providers import get_embedding_cache_store
+from storages.providers import get_embedding_cache_store, get_escalation_store
 
 # The escalation table's `tool_group` label — distinct from the registry
 # tool name (GroupToolName.ESCALATION, "escalation_tools_agent") since this
@@ -94,16 +99,7 @@ class EscalationAgent:
         settings = get_tutor_settings()
         model_chain = settings.model_chain_for(TaskType.ESCALATION, input_chars=len(query))
         cache = SemanticCache(
-            backend=get_embedding_cache_store(
-                tool_group=_TOOL_GROUP,
-                question=query,
-                model_chain=model_chain or [],
-                thinking_budget_tokens=DEFAULT_THINKING_BUDGET_TOKENS,
-                thread_id=_optional_str(thread_id_var.get()),
-                user_id=_optional_user_id(user_id_var.get()),
-                request_id=_optional_str(request_id_var.get()),
-            ),
-            threshold=settings.escalation_similarity_threshold,
+            backend=get_embedding_cache_store(), threshold=settings.escalation_similarity_threshold
         )
 
         cached = await cache.get(
@@ -128,10 +124,41 @@ class EscalationAgent:
         except GatewayError as exc:
             return f"Error: escalation tool group is unavailable: {exc}"
 
+        escalation_id = await self._record_escalation(query, model_chain, output)
         await cache.set(
-            query, output, model_chain=model_chain or [], temperature=0.0, schema=EscalationOutput
+            query,
+            output,
+            model_chain=model_chain or [],
+            temperature=0.0,
+            schema=EscalationOutput,
+            source_ref=escalation_id,
         )
         return _format_answer(output.steps, output.final_answer)
+
+    async def _record_escalation(
+        self, query: str, model_chain: list[str] | None, output: EscalationOutput
+    ) -> str | None:
+        """Best-effort write to the `tool_escalations` audit trail — a
+        failure here must never block the reply, same philosophy as the
+        cache lookup/save. Returns the new row's id (used as `SemanticCache
+        Entry.source_ref`, so promoting this escalation can invalidate its
+        cached answer) or `None` on failure."""
+        try:
+            async with get_escalation_store() as store:
+                row = await store.save(
+                    tool_group=_TOOL_GROUP,
+                    question=query,
+                    model_chain=model_chain or [],
+                    thinking_budget_tokens=DEFAULT_THINKING_BUDGET_TOKENS,
+                    reply_schema=EscalationOutput.__name__,
+                    reply_payload=output.model_dump(mode="json"),
+                    thread_id=_optional_str(thread_id_var.get()),
+                    user_id=_optional_user_id(user_id_var.get()),
+                    request_id=_optional_str(request_id_var.get()),
+                )
+            return row.id
+        except Exception:  # noqa: BLE001 — best-effort audit trail, never blocks the reply
+            return None
 
 
 _AGENT = EscalationAgent()

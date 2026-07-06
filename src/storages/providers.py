@@ -87,34 +87,24 @@ async def get_escalation_store() -> AsyncIterator[EscalationStore]:
         yield PostgresEscalationStore(session)
 
 
-def get_embedding_cache_store(
-    *,
-    tool_group: str,
-    question: str,
-    model_chain: list[str],
-    thinking_budget_tokens: int,
-    thread_id: str | None = None,
-    user_id: int | None = None,
-    request_id: str | None = None,
-) -> EmbeddingCacheStore:
+def get_embedding_cache_store() -> EmbeddingCacheStore:
     """Builds an `EmbeddingCacheStore` for `ai_gateway.cache.SemanticCache` —
-    called from `ai_tutor.tools.escalation.agent`, which reads
-    `thread_id`/`user_id`/`request_id` from `middlewares.request_id`'s
-    context vars itself and passes them straight through: `storages` can't
-    import `middlewares` (it imports `auth`, which imports `storages` —
-    circular), so the read has to happen at the caller. A plain callable,
-    not a FastAPI `Depends` provider or an async context manager like
+    called from `ai_tutor.tools.escalation.agent`. A plain callable, not a
+    FastAPI `Depends` provider or an async context manager like
     `get_escalation_store` above — `PostgresEmbeddingCacheStore` opens its
-    own short-lived session per `find_similar`/`save` call rather than
-    holding one open across both (there's often a slow model call in
-    between), so there's no session for this factory to manage on the
-    caller's behalf."""
-    return PostgresEmbeddingCacheStore(
-        tool_group=tool_group,
-        question=question,
-        model_chain=model_chain,
-        thinking_budget_tokens=thinking_budget_tokens,
-        thread_id=thread_id,
-        user_id=user_id,
-        request_id=request_id,
-    )
+    own short-lived session per `find_similar`/`save`/`delete_by_ref` call
+    rather than holding one open across them (there's often a slow model
+    call in between the lookup and the save), so there's no session for
+    this factory to manage on the caller's behalf. Backed by its own
+    `semantic_cache_entries` table, not `tool_escalations` — see
+    `storages.postgres.models.SemanticCacheEntry`."""
+    return PostgresEmbeddingCacheStore()
+
+
+async def invalidate_embedding_cache(source_ref: str) -> None:
+    """Deletes every semantic-cache entry tagged with `source_ref` — how
+    promoting an escalation (`ai_tutor.tools.escalation.admin`'s promote
+    command) stops a stale cached answer from being served immediately,
+    even before a real tool exists to replace it. Best-effort, same as
+    every other `PostgresEmbeddingCacheStore` operation."""
+    await PostgresEmbeddingCacheStore().delete_by_ref(source_ref)

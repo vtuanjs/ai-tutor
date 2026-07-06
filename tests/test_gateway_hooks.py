@@ -7,7 +7,7 @@ import pytest
 from langchain_core.messages import AIMessage
 from pydantic import BaseModel
 
-from ai_gateway.cache import NullCache, SemanticCache
+from ai_gateway.cache import SemanticCache
 from ai_gateway.gateway import get_gateway
 from ai_gateway.models import Model
 from ai_gateway.providers import Provider
@@ -211,9 +211,9 @@ async def test_stream_falls_back_before_first_token():
 
 
 async def test_default_stubs_are_behavior_neutral():
-    # NullCache and SemanticCache both always miss; NullTracer is a no-op —
-    # a gateway wired with them behaves identically to one without.
-    for cache in (NullCache(), SemanticCache()):
+    # No cache (None) and a backend-less SemanticCache both always miss;
+    # NullTracer is a no-op — a gateway wired with them behaves identically.
+    for cache in (None, SemanticCache()):
         gateway = make_gateway({"openai:gpt-4o-mini": FakeClient(reply="ok")})
         gateway._cache = cache
         gateway._tracer = NullTracer()

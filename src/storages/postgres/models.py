@@ -16,8 +16,8 @@ from pkg.utils import uuid7
 # this must match whatever model Settings.embedding_model_chain resolves to.
 EMBEDDING_DIM = 768
 
-# `ToolEscalation.embedding`'s column type: a pgvector `vector(EMBEDDING_DIM)`
-# on Postgres — enabling `PostgresEscalationStore.find_similar` to run its
+# `SemanticCacheEntry.embedding`'s column type: a pgvector `vector(EMBEDDING_DIM)`
+# on Postgres — enabling `PostgresSemanticCacheStore.find_similar` to run its
 # cosine-distance comparison in SQL instead of pulling rows into Python —
 # falling back to plain JSON on any other dialect. `with_variant` (not a
 # `TypeDecorator`) is required here: pgvector's `cosine_distance`/etc. are
@@ -102,27 +102,25 @@ class UploadedFile(SQLModel, table=True):
 
 
 class ToolEscalation(SQLModel, table=True):
-    """A generic embedding-similarity cache entry with an audit trail,
-    named for its original (and still only) caller — a computational
+    """Audit trail of escalation-tool-group invocations — a computational
     question none of the domain tool groups could answer with their own
     tools, and the stronger-model, thinking-mode answer generated instead
-    (`ai_tutor.tools.escalation`). `reply_schema`/`reply_payload` store the
-    cached reply generically (the output-model's class name + its
-    `model_dump(mode="json")`), so this table can back any
-    `ai_gateway.cache.SemanticCache` use, not just escalation's — see
-    `storages.postgres.PostgresEmbeddingCacheStore`. `tool_group` scopes
-    lookups/listing (today always `"escalation"`, but any caller-chosen
-    namespace works). Reviewed later to decide whether a recurring gap
-    deserves a real tool — `promoted_at` marks that decision, so `WHERE
-    promoted_at IS NULL` finds the backlog. Before that, `embedding` lets a
-    semantically similar future question reuse this row's answer instead of
-    paying for another expensive call (see
-    `PostgresEscalationStore.find_similar`) — a pgvector `vector(EMBEDDING_DIM)`
-    column on Postgres (`EmbeddingType`), so that lookup runs as a SQL
-    cosine-distance query instead of pulling rows into Python. `reply_payload`/
-    `model_chain` are plain `JSON` columns (not Postgres `ARRAY`/native JSONB
-    quirks) so this table also works against the in-memory SQLite engine
-    `tests/conftest.py` uses for every other Postgres-backed test."""
+    (`ai_tutor.tools.escalation`). Pure record-keeping, no similarity search
+    of its own: reuse of a semantically similar prior answer is a separate
+    concern, handled by `SemanticCacheEntry`/`PostgresSemanticCacheStore`
+    below (a row here and a row there both stem from the same escalation
+    call, linked only loosely via `SemanticCacheEntry.source_ref` — see that
+    model's docstring for why they aren't the same table). `reply_schema`/
+    `reply_payload` store the generated reply generically (the output
+    model's class name + its `model_dump(mode="json")`) so this table
+    doesn't need to import `ai_tutor`'s domain types. `tool_group` scopes
+    listing (today always `"escalation"`, but any caller-chosen namespace
+    works). Reviewed later to decide whether a recurring gap deserves a real
+    tool — `promoted_at` marks that decision, so `WHERE promoted_at IS NULL`
+    finds the backlog. `reply_payload`/`model_chain` are plain `JSON`
+    columns (not Postgres `ARRAY`/native JSONB quirks) so this table also
+    works against the in-memory SQLite engine `tests/conftest.py` uses for
+    every other Postgres-backed test."""
 
     __tablename__ = "tool_escalations"
 
@@ -133,11 +131,41 @@ class ToolEscalation(SQLModel, table=True):
     thinking_budget_tokens: int
     reply_schema: str
     reply_payload: dict = Field(sa_column=Column(JSON, nullable=False))
-    embedding: list[float] | None = Field(
-        default=None, sa_column=Column(EmbeddingType, nullable=True)
-    )
     thread_id: str | None = Field(default=None)
     user_id: int | None = Field(default=None)
     request_id: str | None = Field(default=None)
     created_at: datetime = Field(default_factory=_utcnow, index=True)
     promoted_at: datetime | None = Field(default=None)
+
+
+class SemanticCacheEntry(SQLModel, table=True):
+    """Backend row for `ai_gateway.cache.SemanticCache` — a generic
+    embedding-similarity reply cache, deliberately its own table rather than
+    reusing `ToolEscalation`. The two look similar (both pair an embedding
+    with a cached reply) but serve different lifecycles: `ToolEscalation` is
+    an audit trail meant to record *every* escalation invocation for later
+    review, while this table is a pure cost-saving cache that a hit reads
+    from without generating a new audit event. Sharing one table conflated
+    them — a repeat question became a cache hit and silently stopped
+    appearing in the audit trail at all, undercounting exactly the
+    "recurring gap" signal `promoted_at`'s review workflow depends on.
+    `namespace` is the output schema's class name (mirrors `ToolEscalation.
+    reply_schema`), scoping lookups so different structured-output types
+    sharing this table never collide. `source_ref` is an opaque, optional
+    caller-supplied id (e.g. a `ToolEscalation.id`) with no meaning to this
+    table itself — `PostgresSemanticCacheStore.delete_by_ref` lets a caller
+    invalidate every cache row tied to that ref, which is how promoting an
+    escalation (`ToolEscalation.promoted_at`) stops a stale cached answer
+    from being served: `ai_tutor.tools.escalation.admin`'s promote command
+    invalidates by the escalation's own id."""
+
+    __tablename__ = "semantic_cache_entries"
+
+    id: str = Field(default_factory=uuid7, primary_key=True)
+    namespace: str = Field(index=True)
+    payload: dict = Field(sa_column=Column(JSON, nullable=False))
+    embedding: list[float] | None = Field(
+        default=None, sa_column=Column(EmbeddingType, nullable=True)
+    )
+    source_ref: str | None = Field(default=None, index=True)
+    created_at: datetime = Field(default_factory=_utcnow, index=True)

@@ -28,7 +28,7 @@ from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_core.messages import AIMessage, BaseMessage
 from pydantic import BaseModel
 
-from ai_gateway.cache import ChatCache, NullCache
+from ai_gateway.cache import KVCache
 from ai_gateway.circuit_breaker import CircuitBreaker, CircuitOpenError
 from ai_gateway.client_factory import build_chat_model, parse_provider, structured_output_method
 from ai_gateway.errors import AllProvidersFailedError
@@ -71,14 +71,14 @@ class AIGateway:
     def __init__(
         self,
         settings: Settings | None = None,
-        cache: ChatCache | None = None,
+        cache: KVCache | None = None,
         tracer: GatewayTracer | None = None,
     ):
         self._settings = settings or get_settings()
         self._breakers: dict[str, CircuitBreaker] = {}
         self._clients: dict[tuple[str, float, bool, int, int | None], BaseChatModel] = {}
-        # Both default to no-ops; swap in real backends without touching call sites.
-        self._cache = cache or NullCache()
+        # Cache is optional (None = no caching); the tracer defaults to a no-op.
+        self._cache = cache
         self._tracer = tracer or NullTracer()
 
     # -- public API ----------------------------------------------------------
@@ -129,7 +129,7 @@ class AIGateway:
         # cover; plain-text and structured (schema) calls are both safe to
         # cache — schema is part of the key so a hit round-trips as the same
         # typed result the caller expects.
-        cacheable = not tools and not thinking
+        cacheable = self._cache is not None and not tools and not thinking
         if cacheable:
             cached = await self._cache.get(
                 messages, model_chain=candidates, temperature=temperature, schema=schema
@@ -421,6 +421,6 @@ def get_gateway() -> AIGateway:
     # one deliberate exception to ai_gateway otherwise not depending on
     # storages — see storages.interface.ChatCacheStore); `AIGateway()`
     # constructed directly (tests, ad hoc scripts) still defaults to
-    # `NullTracer`/`NullCache` so nothing outside the app's own gateway logs
-    # or caches anything.
-    return AIGateway(cache=get_chat_cache_store() or NullCache(), tracer=LoggingTracer())
+    # `NullTracer` and no cache (None), so nothing outside the app's own
+    # gateway logs or caches anything.
+    return AIGateway(cache=get_chat_cache_store(), tracer=LoggingTracer())
