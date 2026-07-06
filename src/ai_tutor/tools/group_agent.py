@@ -56,6 +56,8 @@ class ToolGroupAgent:
             HumanMessage(content=query),
         ]
         max_group_tool_rounds = get_tutor_settings().max_group_tool_rounds
+        any_tool_succeeded = False
+        nudged_toward_tool_use = False
         for round_num in range(max_group_tool_rounds):
             try:
                 reply = await self.gateway.chat(
@@ -69,6 +71,25 @@ class ToolGroupAgent:
 
             calls = getattr(reply, "tool_calls", None)
             if not calls:
+                # A weaker model sometimes gives up in plain text before any
+                # tool call has actually succeeded — either skipping tool use
+                # entirely, or (as seen with cheap/free models) calling the
+                # wrong tool with mismatched arguments, getting a validation
+                # error back, and then conceding instead of retrying with the
+                # right tool. Both are premature: nudge back toward tool use,
+                # once, as long as nothing has actually worked yet. A
+                # plain-text reply *after* a tool has already produced a real
+                # result is the normal, legitimate way this loop ends.
+                if not any_tool_succeeded and not nudged_toward_tool_use:
+                    nudged_toward_tool_use = True
+                    messages.append(reply)
+                    messages.append(
+                        HumanMessage(
+                            content="You must answer by calling one of your tools, not in "
+                            "plain text. If truly none of your tools apply, say so explicitly."
+                        )
+                    )
+                    continue
                 return str(reply.content)
 
             logger.debug(
@@ -88,6 +109,8 @@ class ToolGroupAgent:
                         content = str(await tool.ainvoke(call["args"]))
                     except Exception as exc:  # noqa: BLE001 — surfaced to the sub-agent model
                         content = f"Error: tool {call['name']!r} failed: {exc}"
+                if not content.startswith("Error:"):
+                    any_tool_succeeded = True
                 messages.append(
                     ToolMessage(content=content, tool_call_id=call["id"], name=call["name"])
                 )

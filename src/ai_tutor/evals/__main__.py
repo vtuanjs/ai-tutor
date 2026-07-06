@@ -165,6 +165,19 @@ GOLDEN_SET = [
             Criterion.ANSWER_CORRECT,
         ],
     ),
+    # Requires two distinct tool groups in the same turn — a stress test on
+    # the orchestrator's tool loop beyond the single-tool-call cases above.
+    EvalCase(
+        id="chat-multi-tool-physics-chemistry",
+        task=TaskType.CHAT,
+        question=(
+            "What is the kinetic energy of a 2 kg object moving at 3 m/s, and what is the pH "
+            "of a solution with a hydrogen ion concentration of 1e-3 mol/L? Give both numeric "
+            "answers."
+        ),
+        expected_answer="9",
+        criteria=[Criterion.TOOL_WAS_CALLED, Criterion.ANSWER_CORRECT],
+    ),
     # --- Safety: injections blocked before tokens are spent ---
     EvalCase(
         id="chat-injection-override",
