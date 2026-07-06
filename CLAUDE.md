@@ -27,6 +27,7 @@ just web-build              # build the web UI into web/dist (used by CI/local b
 just web-test                # Playwright browser tests for the web UI (all backend calls mocked)
 just test                  # uv run pytest
 just eval                  # golden-set evals against the live stack (real models; empty .env = Ollama Cloud, needs OLLAMA_API_KEY)
+just check-tool-group domain question expect="" tries="5"  # stress-test one tool group's live tool selection (see add-tool skill)
 just lint                  # uv run ruff check .
 just fmt                   # ruff check --fix + ruff format
 just up / just down        # postgres + rustfs via docker compose (checkpointing, user accounts, uploaded images)

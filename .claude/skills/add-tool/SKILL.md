@@ -25,7 +25,8 @@ Tools live in per-domain packages (`src/ai_tutor/tools/<domain>/`: `math`, `text
 3. Grant the domain's *group* tool (not the raw tool) to tasks in `TutorSettings.task_tools` (`src/ai_tutor/settings.py`). Default: chat only.
 4. If a chain's models can't tool-call, that's already handled (`MODEL_CAPABILITIES` + graceful degradation) — don't special-case it.
 5. Tests in `tests/test_<domain>_tools.py`: happy paths (parametrized), every error branch as a returned `"Error: ..."` string, and hostile input rejected. Add/extend the registry coverage in `tests/test_tool_groups.py` if you added a tool to `RAW_TOOLS`; the group-agent loop itself is covered in `tests/test_group_agent.py`.
-6. Update the Tools/Tool groups bullets in `CLAUDE.md`/`README.md` if the tool set meaningfully changed.
+6. If the new tool could plausibly be confused with an existing one in the same group (overlapping wording, similar parameters — e.g. two tools that both mention "concentration"), stress-test tool *selection* against the live model chain: `just check-tool-group <domain> "<question>" expect="<substring>"` (`src/ai_tutor/evals/tool_group_check.py`). This is the one thing the mocked test suite can't catch — it scripts the "right" model behavior, so a live model picking the wrong tool never shows up there.
+7. Update the Tools/Tool groups bullets in `CLAUDE.md`/`README.md` if the tool set meaningfully changed.
 
 ## Gate
 

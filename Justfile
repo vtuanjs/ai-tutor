@@ -105,6 +105,15 @@ test:
 eval model="" judge_model="":
     EVAL_MODEL="{{model}}" EVAL_JUDGE_MODEL="{{judge_model}}" uv run python -m ai_tutor.evals
 
+# Stress-test one domain's tool group against the live model chain — run
+# this whenever you add a tool that could plausibly be confused with an
+# existing one in the same group (see ai_tutor.evals.tool_group_check).
+# Pass expect="substring" to assert the answer, tries="N" to repeat (default 5).
+# e.g. just check-tool-group chemistry "pH of hydrogen ion concentration 1e-3" expect="3"
+check-tool-group domain question expect="" tries="5":
+    uv run python -m ai_tutor.evals.tool_group_check "{{domain}}" "{{question}}" \
+        {{ if expect != "" { "--expect=" + expect } else { "" } }} --tries "{{tries}}"
+
 # Live smoke check: one real gateway call (hits OpenRouter with your .env key —
 # costs a fraction of a cent). NOT part of `just test`, which is fully mocked.
 llm-smoke message="Reply with exactly: pong":
