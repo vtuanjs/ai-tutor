@@ -7,10 +7,16 @@ Each domain lives in its own package below (`math/`, `text/`,
   raw tools behind one `<domain>_tools_agent` tool
 - `__init__.py` — re-exports both, plus `RAW_TOOLS` for this module
 
+`escalation/` is a deliberate exception to this shape: it has no `tools.py`
+and an empty `RAW_TOOLS` — its `agent.py` wraps a stronger-model,
+thinking-mode fallback (not a `ToolGroupAgent` over real domain tools)
+behind `escalation_tools_agent`, the catch-all the orchestrator delegates
+to when no domain group covers a computational question.
+
 `TOOL_REGISTRY` holds every raw tool and every group tool by name; which
 tools a task gets is config (`ai_tutor.settings.TutorSettings.task_tools`),
 not code — so a capability can be given or denied a tool without touching
-the flow. Tasks are normally granted only the seven group tools, so a chat
+the flow. Tasks are normally granted only the eight group tools, so a chat
 call's prompt carries one small schema per domain instead of every tool in
 every domain; the raw tools stay registered so each group's own internal
 tool loop can still resolve them by name.
@@ -24,6 +30,7 @@ from langchain_core.tools import BaseTool
 
 from ai_tutor.tools import chemistry as chemistry_domain
 from ai_tutor.tools import datetime as datetime_domain
+from ai_tutor.tools import escalation as escalation_domain
 from ai_tutor.tools import math as math_domain
 from ai_tutor.tools import measurement as measurement_domain
 from ai_tutor.tools import physics as physics_domain
@@ -47,6 +54,7 @@ from ai_tutor.tools.datetime import (
     days_between_dates,
     is_leap_year,
 )
+from ai_tutor.tools.escalation import escalation_tools_agent
 from ai_tutor.tools.math import (
     calculate,
     factorial,
@@ -118,6 +126,7 @@ _DOMAINS = (
     datetime_domain,
     physics_domain,
     chemistry_domain,
+    escalation_domain,
 )
 
 GROUP_TOOLS: list[BaseTool] = [
@@ -128,6 +137,7 @@ GROUP_TOOLS: list[BaseTool] = [
     datetime_tools_agent,
     physics_tools_agent,
     chemistry_tools_agent,
+    escalation_tools_agent,
 ]
 
 _RAW_TOOLS: list[BaseTool] = [tool for domain in _DOMAINS for tool in domain.RAW_TOOLS]
@@ -212,4 +222,5 @@ __all__ = [
     "dilution",
     "percent_yield",
     "chemistry_tools_agent",
+    "escalation_tools_agent",
 ]

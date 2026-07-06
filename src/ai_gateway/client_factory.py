@@ -54,6 +54,21 @@ def has_credentials(settings: Settings, provider: str) -> bool:
     return bool(getattr(settings, key_field))
 
 
+def ollama_connection_kwargs(settings: Settings) -> dict[str, Any]:
+    """Shared `base_url`/auth kwargs for any `langchain-ollama` client
+    (`ChatOllama` or `OllamaEmbeddings`) — the underlying `ollama` SDK takes
+    no `api_key` constructor kwarg; auth is a bearer token header instead,
+    passed through `client_kwargs` to its httpx client."""
+    kwargs: dict[str, Any] = {}
+    if settings.ollama_base_url:
+        kwargs["base_url"] = settings.ollama_base_url
+    if settings.ollama_api_key:
+        kwargs["client_kwargs"] = {
+            "headers": {"Authorization": f"Bearer {settings.ollama_api_key}"}
+        }
+    return kwargs
+
+
 def build_chat_model(
     settings: Settings,
     model_id: str,
@@ -72,15 +87,7 @@ def build_chat_model(
     if key_field and getattr(settings, key_field) and provider_enum != Provider.OLLAMA:
         kwargs["api_key"] = getattr(settings, key_field)
     if provider_enum == Provider.OLLAMA:
-        # langchain_ollama.ChatOllama (and the underlying `ollama` SDK) take
-        # no `api_key` constructor kwarg — auth is a bearer token header
-        # instead, passed through `client_kwargs` to the SDK's httpx client.
-        if settings.ollama_base_url:
-            kwargs["base_url"] = settings.ollama_base_url
-        if settings.ollama_api_key:
-            kwargs["client_kwargs"] = {
-                "headers": {"Authorization": f"Bearer {settings.ollama_api_key}"}
-            }
+        kwargs.update(ollama_connection_kwargs(settings))
     if provider_enum == Provider.OPENAI and settings.openai_base_url:
         kwargs["base_url"] = settings.openai_base_url
     if provider_enum == Provider.OPENROUTER:

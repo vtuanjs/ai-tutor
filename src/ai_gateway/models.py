@@ -37,6 +37,9 @@ class Model(str, Enum):
     # match MODEL_CAPABILITIES' defaults, so no explicit entry needed there.
     OLLAMA_GPT_OSS_20B_CLOUD = "gpt-oss:20b-cloud"
     OLLAMA_GPT_OSS_120B_CLOUD = "gpt-oss:120b-cloud"
+    # Embedding model (not a chat model — used only via
+    # ai_gateway.embeddings, never in a chat-completion model chain).
+    NOMIC_EMBED_TEXT = "nomic-embed-text"
 
     # AnyAPI (https://anyapi.ai) vendor slugs — an OpenAI-wire-format
     # aggregator (see Provider.ANYAPI), used to fill the Anthropic/Google

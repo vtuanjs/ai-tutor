@@ -25,3 +25,4 @@ class GroupToolName(StrEnum):
     DATETIME = "datetime_tools_agent"
     PHYSICS = "physics_tools_agent"
     CHEMISTRY = "chemistry_tools_agent"
+    ESCALATION = "escalation_tools_agent"

@@ -20,3 +20,7 @@ class TaskType(str, Enum):
     # Not a user-facing capability: rolling chat-history summarization
     # (ai_tutor.modules.summary), called from TutorFlow.chat_reply.
     MEMORY = "memory"
+    # Not a user-facing capability of its own: the escalation tool group's
+    # stronger-model, thinking-mode fallback when no domain tool group
+    # covers a computational question (ai_tutor.tools.escalation).
+    ESCALATION = "escalation"

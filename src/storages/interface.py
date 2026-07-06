@@ -11,7 +11,13 @@ from typing import Protocol, Sequence
 from langchain_core.messages import AIMessage, BaseMessage
 from pydantic import BaseModel
 
-from storages.postgres.models import ChatThreadOwner, RefreshToken, UploadedFile, User
+from storages.postgres.models import (
+    ChatThreadOwner,
+    RefreshToken,
+    ToolEscalation,
+    UploadedFile,
+    User,
+)
 
 
 class UserStore(Protocol):
@@ -113,3 +119,34 @@ class ChatCacheStore(Protocol):
         temperature: float,
         schema: type[BaseModel] | None = None,
     ) -> None: ...
+
+
+class EscalationStore(Protocol):
+    """Contract for tool-escalation persistence — every computational
+    question a tool group couldn't answer with its own tools, and the
+    stronger-model, thinking-mode answer generated instead. See
+    `storages.postgres.models.ToolEscalation` for field meanings.
+    `find_similar` is a best-effort semantic-reuse lookup (brute-force
+    cosine similarity in Python, no vector index — see
+    `PostgresEscalationStore`), not a guarantee; a caller with no embedding
+    available (`ai_gateway.embeddings.embed_text` returned `None`) simply
+    skips calling it."""
+
+    async def save(
+        self,
+        *,
+        tool_group: str,
+        question: str,
+        model_chain: list[str],
+        thinking_budget_tokens: int,
+        steps: list[str],
+        final_answer: str,
+        embedding: list[float] | None,
+        thread_id: str | None,
+        user_id: int | None,
+        request_id: str | None,
+    ) -> ToolEscalation: ...
+
+    async def find_similar(
+        self, *, tool_group: str, embedding: list[float], threshold: float, limit: int = 500
+    ) -> ToolEscalation | None: ...

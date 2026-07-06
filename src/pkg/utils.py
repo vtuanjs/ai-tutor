@@ -1,5 +1,6 @@
 """Small, dependency-free helpers shared across packages in this repo."""
 
+import math
 import os
 import re
 import time
@@ -33,6 +34,20 @@ def parse_model_id(model_id: str) -> tuple[str, str]:
 
 def exponential_backoff_delay(base_seconds: float, attempt: int) -> float:
     return base_seconds * (2**attempt)
+
+
+def cosine_similarity(a: list[float], b: list[float]) -> float:
+    """Cosine similarity of two equal-length vectors, in [-1.0, 1.0]. Pure
+    stdlib (no numpy) — for the small vectors and low row counts this is
+    used against (brute-force embedding search), a dependency isn't
+    warranted. Returns 0.0 for a zero-magnitude vector rather than raising
+    a division error."""
+    dot = sum(x * y for x, y in zip(a, b, strict=True))
+    norm_a = math.sqrt(sum(x * x for x in a))
+    norm_b = math.sqrt(sum(y * y for y in b))
+    if norm_a == 0.0 or norm_b == 0.0:
+        return 0.0
+    return dot / (norm_a * norm_b)
 
 
 def uuid7() -> str:

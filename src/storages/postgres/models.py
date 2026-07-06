@@ -5,7 +5,10 @@ boundary is a typed model" style rule.
 
 from datetime import UTC, datetime
 
+from sqlalchemy import JSON, Column
 from sqlmodel import Field, SQLModel
+
+from pkg.utils import uuid7
 
 
 def _utcnow() -> datetime:
@@ -76,3 +79,33 @@ class UploadedFile(SQLModel, table=True):
     content_type: str
     size_bytes: int
     created_at: datetime = Field(default_factory=_utcnow)
+
+
+class ToolEscalation(SQLModel, table=True):
+    """A computational question none of the domain tool groups could answer
+    with their own tools, and the stronger-model, thinking-mode answer
+    generated instead (`ai_tutor.tools.escalation`). Reviewed later to
+    decide whether a recurring gap deserves a real tool — `promoted_at`
+    marks that decision, so `WHERE promoted_at IS NULL` finds the backlog.
+    Before that, `embedding` lets a semantically similar future question
+    reuse this row's answer instead of paying for another escalation (see
+    `PostgresEscalationStore.find_similar`). `steps`/`model_chain`/
+    `embedding` are `JSON` columns (not Postgres `ARRAY`) so this table also
+    works against the in-memory SQLite engine `tests/conftest.py` uses for
+    every other Postgres-backed test."""
+
+    __tablename__ = "tool_escalations"
+
+    id: str = Field(default_factory=uuid7, primary_key=True)
+    tool_group: str = Field(index=True)
+    question: str
+    model_chain: list[str] = Field(sa_column=Column(JSON, nullable=False))
+    thinking_budget_tokens: int
+    steps: list[str] = Field(sa_column=Column(JSON, nullable=False))
+    final_answer: str
+    embedding: list[float] | None = Field(default=None, sa_column=Column(JSON, nullable=True))
+    thread_id: str | None = Field(default=None)
+    user_id: int | None = Field(default=None)
+    request_id: str | None = Field(default=None)
+    created_at: datetime = Field(default_factory=_utcnow, index=True)
+    promoted_at: datetime | None = Field(default=None)

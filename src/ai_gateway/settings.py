@@ -244,6 +244,18 @@ class Settings(BaseSettings):
         ]
     )
 
+    # Model chain for ai_gateway.embeddings.embed_text — a single Ollama
+    # Cloud entry by default (still a list for consistency with every other
+    # chain, and so a fallback could be added later without a code change).
+    # No chat-completion provider here needs a key beyond what's already
+    # configured for group_tool_model_chain/tier chains, so this stays free
+    # to use out of the box, same "empty .env still works" pattern.
+    # Configurable via env, e.g.
+    # EMBEDDING_MODEL_CHAIN='["ollama:nomic-embed-text"]'.
+    embedding_model_chain: list[str] = Field(
+        default_factory=lambda: [Provider.OLLAMA.model_id(Model.NOMIC_EMBED_TEXT)]
+    )
+
     # Circuit breaker tuning (per provider).
     circuit_failure_threshold: int = 5
     circuit_recovery_seconds: float = 30.0

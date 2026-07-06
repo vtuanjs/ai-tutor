@@ -28,6 +28,13 @@ class StatusStage(StrEnum):
     DELEGATING = "delegating"
     CALLING_TOOL = "calling_tool"
     ANSWERING = "answering"
+    # Emitted by ai_tutor.tools.escalation.agent.EscalationAgent: ESCALATING
+    # when no cached answer fits and a stronger-model call is about to run,
+    # THINKING once that call is actually underway (it uses extended
+    # reasoning and is typically much slower than a normal tool call, so the
+    # UI has a distinct signal to show a "thinking" state for it).
+    ESCALATING = "escalating"
+    THINKING = "thinking"
 
 
 def emit_status(status: StatusStage, **fields: str) -> None:

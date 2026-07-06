@@ -42,6 +42,16 @@ class TutorSettings(BaseSettings):
             # Summarizing already-generated conversation is a compression
             # task, not a generation one: LIGHT is plenty.
             TaskType.MEMORY: ModelTier.LIGHT,
+            # A computational question none of the domain tool groups could
+            # answer needs the strongest model available, same tier as
+            # worked solutions. To get genuine extended-thinking mode (see
+            # ai_gateway.thinking.thinking_kwargs) rather than just a
+            # stronger plain model, point this at a direct
+            # "anthropic:"/"google_genai:" model id via TASK_MODEL_CHAINS —
+            # the default HEAVY chain's AnyAPI-routed entries don't qualify,
+            # since thinking_kwargs dispatches on the literal provider
+            # prefix, not the underlying model brand.
+            TaskType.ESCALATION: ModelTier.HEAVY,
         }
     )
 
@@ -70,6 +80,7 @@ class TutorSettings(BaseSettings):
                 GroupToolName.DATETIME,
                 GroupToolName.PHYSICS,
                 GroupToolName.CHEMISTRY,
+                GroupToolName.ESCALATION,
             ],
         }
     )
@@ -100,6 +111,13 @@ class TutorSettings(BaseSettings):
     # typically smaller than or equal to, max_tool_rounds above. Configurable
     # via env: MAX_GROUP_TOOL_ROUNDS.
     max_group_tool_rounds: int = 3
+
+    # Minimum cosine similarity (ai_tutor.tools.escalation.agent, via
+    # pkg.utils.cosine_similarity) between a new question's embedding and a
+    # previously-escalated one, for the escalation tool group to reuse that
+    # prior answer instead of paying for another stronger-model call.
+    # Configurable via env: ESCALATION_SIMILARITY_THRESHOLD.
+    escalation_similarity_threshold: float = 0.92
 
     # Once a chat thread's message count passes this, older messages are
     # folded into a rolling summary instead of kept verbatim (see

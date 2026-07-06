@@ -6,12 +6,17 @@ session directly — so swapping backends or substituting a fake in tests
 means overriding these functions, not touching every call site.
 """
 
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+
 from fastapi import Depends
+from sqlalchemy.ext.asyncio import async_sessionmaker
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from storages.interface import (
     ChatCacheStore,
     ChatThreadStore,
+    EscalationStore,
     ObjectStore,
     RefreshTokenStore,
     UploadedFileStore,
@@ -19,9 +24,11 @@ from storages.interface import (
 )
 from storages.postgres import (
     PostgresChatThreadStore,
+    PostgresEscalationStore,
     PostgresRefreshTokenStore,
     PostgresUploadedFileStore,
     PostgresUserStore,
+    get_engine,
     get_session,
 )
 from storages.redis import RedisChatCacheStore, get_redis_client, get_redis_settings
@@ -61,3 +68,18 @@ def get_chat_cache_store() -> ChatCacheStore | None:
     if not settings.url:
         return None
     return RedisChatCacheStore(get_redis_client(), ttl_seconds=settings.chat_cache_ttl_seconds)
+
+
+@asynccontextmanager
+async def get_escalation_store() -> AsyncIterator[EscalationStore]:
+    """A second, structurally different exception to the `Depends`-only
+    pattern above (after `get_chat_cache_store`): called from
+    `ai_tutor.tools.escalation.agent`, deep inside a tool-execution path
+    with no ambient request-scoped session — unlike every other store here,
+    there's no FastAPI request to hang a `Depends(get_session)` off of. An
+    async context manager (rather than a bare callable) so the session it
+    opens stays alive for the caller's `async with` block: `async with
+    get_escalation_store() as store: await store.save(...)`."""
+    session_factory = async_sessionmaker(get_engine(), class_=AsyncSession, expire_on_commit=False)
+    async with session_factory() as session:
+        yield PostgresEscalationStore(session)

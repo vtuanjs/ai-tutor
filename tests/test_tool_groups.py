@@ -19,6 +19,7 @@ _EXPECTED_GROUP_NAMES = {
     "datetime_tools_agent",
     "physics_tools_agent",
     "chemistry_tools_agent",
+    "escalation_tools_agent",
 }
 
 

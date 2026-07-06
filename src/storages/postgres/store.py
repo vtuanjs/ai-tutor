@@ -11,7 +11,14 @@ import sqlalchemy as sa
 from sqlmodel import select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
-from storages.postgres.models import ChatThreadOwner, RefreshToken, UploadedFile, User
+from pkg.utils import cosine_similarity
+from storages.postgres.models import (
+    ChatThreadOwner,
+    RefreshToken,
+    ToolEscalation,
+    UploadedFile,
+    User,
+)
 
 
 class PostgresUserStore:
@@ -143,3 +150,64 @@ class PostgresUploadedFileStore:
             select(UploadedFile).where(UploadedFile.object_key == object_key)
         )
         return result.first()
+
+
+class PostgresEscalationStore:
+    def __init__(self, session: AsyncSession) -> None:
+        self._session = session
+
+    async def save(
+        self,
+        *,
+        tool_group: str,
+        question: str,
+        model_chain: list[str],
+        thinking_budget_tokens: int,
+        steps: list[str],
+        final_answer: str,
+        embedding: list[float] | None,
+        thread_id: str | None,
+        user_id: int | None,
+        request_id: str | None,
+    ) -> ToolEscalation:
+        escalation = ToolEscalation(
+            tool_group=tool_group,
+            question=question,
+            model_chain=model_chain,
+            thinking_budget_tokens=thinking_budget_tokens,
+            steps=steps,
+            final_answer=final_answer,
+            embedding=embedding,
+            thread_id=thread_id,
+            user_id=user_id,
+            request_id=request_id,
+        )
+        self._session.add(escalation)
+        await self._session.commit()
+        await self._session.refresh(escalation)
+        return escalation
+
+    async def find_similar(
+        self, *, tool_group: str, embedding: list[float], threshold: float, limit: int = 500
+    ) -> ToolEscalation | None:
+        # Filtering `embedding IS NOT NULL` at the SQL level is skipped —
+        # a JSON column's null semantics aren't identical between SQLite
+        # (used by the test suite) and Postgres, so this filters in Python
+        # instead, on the same bounded row set.
+        result = await self._session.exec(
+            select(ToolEscalation)
+            .where(ToolEscalation.tool_group == tool_group)
+            .order_by(sa.desc(ToolEscalation.created_at))
+            .limit(limit)
+        )
+        best: ToolEscalation | None = None
+        best_score = 0.0
+        for row in result.all():
+            if row.embedding is None:
+                continue
+            score = cosine_similarity(embedding, row.embedding)
+            if score > best_score:
+                best_score, best = score, row
+        if best is not None and best_score >= threshold:
+            return best
+        return None

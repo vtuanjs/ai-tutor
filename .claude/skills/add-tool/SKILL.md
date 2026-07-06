@@ -7,7 +7,7 @@ description: Add a new model-invokable tool (function calling) to the tutor. Use
 
 Tools are the model's permission boundary: the model *requests*, the flow's bounded loop *executes*, `TOOL_REGISTRY` is the whitelist. Reference implementation: `src/ai_tutor/tools/math/tools.py`.
 
-Tools live in per-domain packages (`src/ai_tutor/tools/<domain>/`: `math`, `text`, `measurement`, `quant`, `datetime`, `physics`), each with `tools.py` (raw `@tool`s), `agent.py` (a `ToolGroupAgent` wrapping them into one `<domain>_tools_agent` tool — see `src/ai_tutor/tools/group_agent.py`), and `__init__.py` (re-exports + `RAW_TOOLS`). Tasks are normally granted the domain's *group* tool, not raw tools directly, so a chat call's prompt carries one small schema per domain instead of every tool in every domain — see the "Tool groups" bullet in `CLAUDE.md`.
+Tools live in per-domain packages (`src/ai_tutor/tools/<domain>/`: `math`, `text`, `measurement`, `quant`, `datetime`, `physics`, `chemistry`), each with `tools.py` (raw `@tool`s), `agent.py` (a `ToolGroupAgent` wrapping them into one `<domain>_tools_agent` tool — see `src/ai_tutor/tools/group_agent.py`), and `__init__.py` (re-exports + `RAW_TOOLS`). Tasks are normally granted the domain's *group* tool, not raw tools directly, so a chat call's prompt carries one small schema per domain instead of every tool in every domain — see the "Tool groups" bullet in `CLAUDE.md`. (`escalation/` is a deliberate exception to this shape — no raw tools, not a `ToolGroupAgent`; see the "Escalation" bullet in `CLAUDE.md` if you're touching that domain specifically.)
 
 ## Authoring rules (non-negotiable)
 

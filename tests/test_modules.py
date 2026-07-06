@@ -9,6 +9,12 @@ from ai_tutor.modules.hint import (
     HintOutput,
     default_hint_config,
 )
+from ai_tutor.modules.escalation import (
+    EscalationInput,
+    EscalationModule,
+    EscalationOutput,
+    default_escalation_config,
+)
 from ai_tutor.modules.solution import SolutionInput, SolutionModule, default_solution_config
 
 
@@ -78,6 +84,25 @@ def test_solution_render_input_is_multimodal_with_an_image():
         {"type": "text", "text": "Question:\n2+2"},
         {"type": "image_url", "image_url": {"url": "data:image/png;base64,Zm9v"}},
     ]
+
+
+def test_escalation_render_input_is_plain_text():
+    module = EscalationModule(default_escalation_config())
+    content = module.render_input(EscalationInput(question="2+2"))
+    assert content == "Question:\n2+2"
+
+
+def test_default_escalation_config_enables_thinking():
+    config = default_escalation_config()
+    assert config.thinking is True
+
+
+async def test_escalation_module_forwards_thinking_kwargs_to_gateway():
+    gateway = RecordingGateway(reply=EscalationOutput(steps=["step 1"], final_answer="42"))
+    module = EscalationModule(default_escalation_config(), gateway=gateway)
+    await module.run(EscalationInput(question="hard question"))
+    assert gateway.calls[0]["thinking"] is True
+    assert gateway.calls[0]["schema"] is EscalationOutput
 
 
 async def test_base_module_forwards_configured_max_tokens_to_gateway():
