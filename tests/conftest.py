@@ -94,3 +94,25 @@ async def auth_headers(client):
     )
     token = response.json()["access_token"]
     return {"Authorization": f"Bearer {token}"}
+
+
+@pytest.fixture
+async def admin_headers(client, db_session_factory):
+    """Registers a user, promotes it to ADMIN directly in the shared in-memory
+    DB (registration always creates a USER), then logs in — the seed-only
+    admin bootstrap has no HTTP promotion path, so tests set the role at the
+    storage layer."""
+    from sqlmodel import select
+
+    from storages import User, UserType
+
+    email = "admin@example.com"
+    await client.post("/auth/register", json={"email": email, "password": "password123"})
+    async with db_session_factory() as session:
+        user = (await session.exec(select(User).where(User.email == email))).one()
+        user.type = UserType.ADMIN
+        session.add(user)
+        await session.commit()
+    response = await client.post("/auth/login", json={"email": email, "password": "password123"})
+    token = response.json()["access_token"]
+    return {"Authorization": f"Bearer {token}"}

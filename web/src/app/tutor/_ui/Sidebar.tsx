@@ -12,8 +12,10 @@ import {
   PlusOutlined,
   PushpinFilled,
   PushpinOutlined,
+  SafetyOutlined,
   SolutionOutlined,
 } from "@ant-design/icons";
+import { useNavigate } from "react-router-dom";
 import { useAuth } from "../../../hooks/useAuth";
 import { logout } from "../../../lib/auth";
 import { useHealth } from "../_logic/useHealth";
@@ -59,6 +61,7 @@ export default function Sidebar({
   onNewChat,
 }: SidebarProps) {
   const { user } = useAuth();
+  const navigate = useNavigate();
   const { circuits, unreachable } = useHealth();
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingValue, setEditingValue] = useState("");
@@ -215,6 +218,17 @@ export default function Sidebar({
           <Typography.Text ellipsis className="muted">
             {user.email}
           </Typography.Text>
+        )}
+        {user?.type === "ADMIN" && (
+          <Button
+            size="small"
+            icon={<SafetyOutlined />}
+            onClick={() => navigate("/admin")}
+            title="Admin"
+            block={!collapsed}
+          >
+            {!collapsed && "Admin"}
+          </Button>
         )}
         <Button
           size="small"

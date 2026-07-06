@@ -30,6 +30,7 @@ from sse_starlette.sse import EventSourceResponse
 from ai_gateway.settings import get_settings as get_gateway_settings
 from ai_tutor.agents.ai_tutor.graph import graph, graph_builder
 from ai_tutor.api import service
+from ai_tutor.api.admin import router as admin_router
 from ai_tutor.api.schemas import (
     ChatRequest,
     ChatThreadDetail,
@@ -108,6 +109,7 @@ app.add_middleware(
 app.add_middleware(RequestIDMiddleware)
 app.include_router(auth_router)
 app.include_router(platform_api_router)
+app.include_router(admin_router)
 
 
 @app.post("/tutor/hints", response_model=HintOutput)

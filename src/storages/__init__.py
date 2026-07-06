@@ -1,5 +1,6 @@
 from storages.interface import (
     ChatThreadStore,
+    EscalationStore,
     ObjectStore,
     RefreshTokenStore,
     UploadedFileStore,
@@ -7,14 +8,18 @@ from storages.interface import (
 )
 from storages.postgres import (
     ChatThreadOwner,
+    EscalationStatus,
     RefreshToken,
+    ToolEscalation,
     UploadedFile,
     User,
+    UserType,
     get_engine,
     get_session,
 )
 from storages.providers import (
     get_chat_thread_store,
+    get_escalation_store_dep,
     get_object_store,
     get_refresh_token_store,
     get_uploaded_file_store,
@@ -24,15 +29,20 @@ from storages.providers import (
 __all__ = [
     "ChatThreadOwner",
     "ChatThreadStore",
+    "EscalationStatus",
+    "EscalationStore",
     "ObjectStore",
     "RefreshToken",
     "RefreshTokenStore",
+    "ToolEscalation",
     "UploadedFile",
     "UploadedFileStore",
     "User",
     "UserStore",
+    "UserType",
     "get_chat_thread_store",
     "get_engine",
+    "get_escalation_store_dep",
     "get_object_store",
     "get_refresh_token_store",
     "get_session",

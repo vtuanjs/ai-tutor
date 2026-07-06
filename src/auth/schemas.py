@@ -6,6 +6,8 @@ from datetime import datetime
 
 from pydantic import BaseModel, EmailStr, Field
 
+from storages import UserType
+
 
 class RegisterRequest(BaseModel):
     email: EmailStr
@@ -25,4 +27,5 @@ class TokenResponse(BaseModel):
 class UserPublic(BaseModel):
     id: int
     email: str
+    type: UserType
     created_at: datetime

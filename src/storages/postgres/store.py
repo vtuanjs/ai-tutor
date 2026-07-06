@@ -20,6 +20,7 @@ from sqlmodel.ext.asyncio.session import AsyncSession
 from pkg.utils import cosine_similarity
 from storages.postgres.models import (
     ChatThreadOwner,
+    EscalationStatus,
     RefreshToken,
     SemanticCacheEntry,
     ToolEscalation,
@@ -205,6 +206,56 @@ class PostgresEscalationStore:
             stmt.order_by(sa.desc(ToolEscalation.created_at)).limit(limit)
         )
         return list(result.all())
+
+    async def list_all(
+        self,
+        *,
+        status: EscalationStatus | None = None,
+        source: str | None = None,
+        tool_group: str | None = None,
+        limit: int,
+        offset: int,
+    ) -> tuple[Sequence[ToolEscalation], bool]:
+        # Admin listing (any status), newest first. Fetches one extra row to
+        # answer `has_more` without a second COUNT(*), same pattern as
+        # `PostgresChatThreadStore.list_owners_for_user`.
+        stmt = select(ToolEscalation)
+        if status is not None:
+            stmt = stmt.where(ToolEscalation.status == status)
+        if source is not None:
+            stmt = stmt.where(ToolEscalation.source == source)
+        if tool_group is not None:
+            stmt = stmt.where(ToolEscalation.tool_group == tool_group)
+        result = await self._session.exec(
+            stmt.order_by(sa.desc(ToolEscalation.created_at)).limit(limit + 1).offset(offset)
+        )
+        rows = result.all()
+        return rows[:limit], len(rows) > limit
+
+    async def get(self, escalation_id: str) -> ToolEscalation | None:
+        return await self._session.get(ToolEscalation, escalation_id)
+
+    async def update(
+        self,
+        escalation_id: str,
+        *,
+        name: str | None = None,
+        status: EscalationStatus | None = None,
+    ) -> ToolEscalation | None:
+        # Partial update: only fields explicitly provided are changed. `name`
+        # can't be cleared back to NULL through this path (None means
+        # "leave as-is"), which is fine — an admin sets a label, never unsets.
+        escalation = await self._session.get(ToolEscalation, escalation_id)
+        if escalation is None:
+            return None
+        if name is not None:
+            escalation.name = name
+        if status is not None:
+            escalation.status = status
+        self._session.add(escalation)
+        await self._session.commit()
+        await self._session.refresh(escalation)
+        return escalation
 
     async def mark_promoted(self, escalation_id: str) -> ToolEscalation | None:
         escalation = await self._session.get(ToolEscalation, escalation_id)

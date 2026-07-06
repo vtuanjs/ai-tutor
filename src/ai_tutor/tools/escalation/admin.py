@@ -25,7 +25,11 @@ async def _list(tool_group: str | None, limit: int) -> None:
         print("No pending escalations.")
         return
     for row in rows:
-        print(f"[{row.id}] ({row.tool_group}, {row.created_at}) {row.question!r}")
+        label = row.name or "(unnamed)"
+        print(
+            f"[{row.id}] {row.status} {label} "
+            f"({row.source}/{row.tool_group}, {row.created_at}) {row.question!r}"
+        )
         print(f"    -> [{row.reply_schema}] {row.reply_payload!r}")
 
 

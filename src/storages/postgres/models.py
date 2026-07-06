@@ -4,12 +4,40 @@ boundary is a typed model" style rule.
 """
 
 from datetime import UTC, datetime
+from enum import StrEnum
 
 from pgvector.sqlalchemy import Vector
-from sqlalchemy import JSON, Column
+from sqlalchemy import JSON, Column, String
 from sqlmodel import Field, SQLModel
 
 from pkg.utils import uuid7
+
+# The escalation audit trail's default `source` — the product/app that
+# raised the escalation. A plain string (not an enum) since new sources are
+# expected as the platform grows; only the current default is named here.
+DEFAULT_ESCALATION_SOURCE = "ai_tutor"
+
+
+class UserType(StrEnum):
+    """Account role. `ADMIN` unlocks the `/admin` escalation-review surface
+    (`ai_tutor.api.admin`, gated by `auth.get_current_admin`); everyone else
+    is a plain `USER`. New registrations default to `USER` — an admin is
+    seeded, not self-promoted (see `db/seed/`)."""
+
+    USER = "USER"
+    ADMIN = "ADMIN"
+
+
+class EscalationStatus(StrEnum):
+    """Review lifecycle of a `ToolEscalation` row, moved forward by an admin
+    in `/admin` as a developer builds the real tool that would cover the
+    escalated question: newly recorded → being worked on → in QA → shipped."""
+
+    NEW = "NEW"
+    IN_PROGRESS = "IN_PROGRESS"
+    QA = "QA"
+    DONE = "DONE"
+
 
 # nomic-embed-text's output dimension (ai_gateway.embeddings' default
 # embedding model) — pgvector's `vector` column type is fixed-dimension, so
@@ -45,6 +73,13 @@ class User(SQLModel, table=True):
     email: str = Field(unique=True, index=True)
     password: str
     is_active: bool = True
+    # Stored as a plain string column (not a native Postgres enum): keeps the
+    # in-memory SQLite test engine happy and lets the role vocabulary grow
+    # without an enum-type migration; pydantic re-validates it into UserType.
+    type: UserType = Field(
+        default=UserType.USER,
+        sa_column=Column(String, nullable=False, server_default=UserType.USER.value),
+    )
     created_at: datetime = Field(default_factory=_utcnow)
 
 
@@ -120,12 +155,32 @@ class ToolEscalation(SQLModel, table=True):
     finds the backlog. `reply_payload`/`model_chain` are plain `JSON`
     columns (not Postgres `ARRAY`/native JSONB quirks) so this table also
     works against the in-memory SQLite engine `tests/conftest.py` uses for
-    every other Postgres-backed test."""
+    every other Postgres-backed test.
+
+    Admin-review fields (managed from `/admin`, `ai_tutor.api.admin`):
+    `source` is the product/app that raised the escalation (default
+    `ai_tutor`); `name` is a human label an admin gives a triaged row
+    (unique, nullable until set); `status` is the review lifecycle
+    (`EscalationStatus`). All three are plain string columns for the same
+    SQLite-friendliness reason as `User.type`."""
 
     __tablename__ = "tool_escalations"
 
     id: str = Field(default_factory=uuid7, primary_key=True)
     tool_group: str = Field(index=True)
+    source: str = Field(
+        default=DEFAULT_ESCALATION_SOURCE,
+        sa_column=Column(
+            String, nullable=False, index=True, server_default=DEFAULT_ESCALATION_SOURCE
+        ),
+    )
+    name: str | None = Field(default=None, sa_column=Column(String, nullable=True, unique=True))
+    status: EscalationStatus = Field(
+        default=EscalationStatus.NEW,
+        sa_column=Column(
+            String, nullable=False, index=True, server_default=EscalationStatus.NEW.value
+        ),
+    )
     question: str
     model_chain: list[str] = Field(sa_column=Column(JSON, nullable=False))
     thinking_budget_tokens: int

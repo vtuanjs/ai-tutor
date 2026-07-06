@@ -57,6 +57,16 @@ async def get_uploaded_file_store(
     return PostgresUploadedFileStore(session)
 
 
+async def get_escalation_store_dep(
+    session: AsyncSession = Depends(get_session),
+) -> EscalationStore:
+    """Request-scoped `EscalationStore` for the `/admin` API
+    (`ai_tutor.api.admin`) — the ordinary `Depends(get_session)` shape, unlike
+    the `get_escalation_store` async context manager below, which exists for
+    the CLI where there's no ambient request session to inject."""
+    return PostgresEscalationStore(session)
+
+
 async def get_object_store() -> ObjectStore:
     return RustfsObjectStore(get_boto_session())
 

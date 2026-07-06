@@ -7,11 +7,13 @@ here so it can be swapped for a different backend without touching
 
 from storages.postgres.models import (
     ChatThreadOwner,
+    EscalationStatus,
     RefreshToken,
     SemanticCacheEntry,
     ToolEscalation,
     UploadedFile,
     User,
+    UserType,
 )
 from storages.postgres.session import get_engine, get_session
 from storages.postgres.settings import StorageSettings, get_storage_settings
@@ -27,6 +29,7 @@ from storages.postgres.store import (
 
 __all__ = [
     "ChatThreadOwner",
+    "EscalationStatus",
     "PostgresChatThreadStore",
     "PostgresEmbeddingCacheStore",
     "PostgresEscalationStore",
@@ -40,6 +43,7 @@ __all__ = [
     "ToolEscalation",
     "UploadedFile",
     "User",
+    "UserType",
     "get_engine",
     "get_session",
     "get_storage_settings",

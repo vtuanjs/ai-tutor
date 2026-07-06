@@ -13,6 +13,7 @@ from pydantic import BaseModel
 
 from storages.postgres.models import (
     ChatThreadOwner,
+    EscalationStatus,
     RefreshToken,
     ToolEscalation,
     UploadedFile,
@@ -165,7 +166,8 @@ class EscalationStore(Protocol):
     (linked only loosely via `source_ref`, never through this Protocol).
     `list_pending`/`mark_promoted`/`delete` back the maintenance CLI
     (`ai_tutor.tools.escalation.admin`, `just list-escalations` /
-    `promote-escalation` / `delete-escalation`)."""
+    `promote-escalation` / `delete-escalation`); `list_all`/`get`/`update`
+    back the `/admin` review UI (`ai_tutor.api.admin`)."""
 
     async def save(
         self,
@@ -184,6 +186,26 @@ class EscalationStore(Protocol):
     async def list_pending(
         self, *, tool_group: str | None = None, limit: int = 50
     ) -> list[ToolEscalation]: ...
+
+    async def list_all(
+        self,
+        *,
+        status: EscalationStatus | None = None,
+        source: str | None = None,
+        tool_group: str | None = None,
+        limit: int,
+        offset: int,
+    ) -> tuple[Sequence[ToolEscalation], bool]: ...
+
+    async def get(self, escalation_id: str) -> ToolEscalation | None: ...
+
+    async def update(
+        self,
+        escalation_id: str,
+        *,
+        name: str | None = None,
+        status: EscalationStatus | None = None,
+    ) -> ToolEscalation | None: ...
 
     async def mark_promoted(self, escalation_id: str) -> ToolEscalation | None: ...
 

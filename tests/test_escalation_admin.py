@@ -45,6 +45,9 @@ async def test_list_prints_pending_rows(monkeypatch, capsys):
     row = SimpleNamespace(
         id="abc",
         tool_group="escalation",
+        source="ai_tutor",
+        name=None,
+        status="NEW",
         created_at="2026-01-01",
         question="q",
         reply_schema="EscalationOutput",

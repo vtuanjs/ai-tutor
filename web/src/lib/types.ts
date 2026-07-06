@@ -2,9 +2,12 @@
 // to (src/auth/schemas.py, src/ai_tutor/api/schemas.py) — kept here rather
 // than colocated with each hook since several features share them.
 
+export type UserType = "USER" | "ADMIN";
+
 export interface User {
   id: number;
   email: string;
+  type: UserType;
   created_at: string;
 }
 
@@ -50,3 +53,38 @@ export interface Solution {
 export type Hints = string[];
 
 export type CircuitState = Record<string, string>;
+
+// Admin escalation-review types — mirror ai_tutor.api.schemas'
+// EscalationSummary/EscalationDetail/EscalationPage/UpdateEscalationRequest.
+export type EscalationStatus = "NEW" | "IN_PROGRESS" | "QA" | "DONE";
+
+export interface EscalationSummary {
+  id: string;
+  tool_group: string;
+  source: string;
+  name: string | null;
+  status: EscalationStatus;
+  question: string;
+  created_at: string;
+  promoted_at: string | null;
+}
+
+export interface EscalationDetail extends EscalationSummary {
+  model_chain: string[];
+  thinking_budget_tokens: number;
+  reply_schema: string;
+  reply_payload: Record<string, unknown>;
+  thread_id: string | null;
+  user_id: number | null;
+  request_id: string | null;
+}
+
+export interface EscalationPage {
+  items: EscalationSummary[];
+  has_more: boolean;
+}
+
+export interface UpdateEscalationRequest {
+  name?: string | null;
+  status?: EscalationStatus | null;
+}

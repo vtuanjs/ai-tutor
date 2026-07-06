@@ -27,7 +27,7 @@ interface MockConfig {
   chatStreamEvents: SseEvent[];
   hints: { hints: string[] };
   solution: { overview: string; steps: string[]; final_answer: string };
-  user: { id: number; email: string; created_at: string };
+  user: { id: number; email: string; type: "USER" | "ADMIN"; created_at: string };
 }
 
 const DEFAULTS: MockConfig = {
@@ -41,7 +41,12 @@ const DEFAULTS: MockConfig = {
   ],
   hints: { hints: ["Mock hint."] },
   solution: { overview: "Mock overview.", steps: ["Mock step."], final_answer: "Mock answer." },
-  user: { id: 1, email: "student@example.com", created_at: "2026-01-01T00:00:00Z" },
+  user: {
+    id: 1,
+    email: "student@example.com",
+    type: "USER",
+    created_at: "2026-01-01T00:00:00Z",
+  },
 };
 
 const MOCK_ACCESS_TOKEN = "mock-access-token";
@@ -131,5 +136,87 @@ export async function installApiMocks(page: Page, overrides: Partial<MockConfig>
     }
 
     return route.continue();
+  });
+}
+
+export interface MockEscalation {
+  id: string;
+  tool_group: string;
+  source: string;
+  name: string | null;
+  status: string;
+  question: string;
+  created_at: string;
+  promoted_at: string | null;
+  model_chain: string[];
+  thinking_budget_tokens: number;
+  reply_schema: string;
+  reply_payload: Record<string, unknown>;
+  thread_id: string | null;
+  user_id: number | null;
+  request_id: string | null;
+}
+
+export function mockEscalation(overrides: Partial<MockEscalation> = {}): MockEscalation {
+  return {
+    id: "esc-1",
+    tool_group: "escalation",
+    source: "ai_tutor",
+    name: null,
+    status: "NEW",
+    question: "integrate x^2 * sin(x) dx",
+    created_at: "2026-07-06T12:00:00Z",
+    promoted_at: null,
+    model_chain: ["ollama:qwen3:4b"],
+    thinking_budget_tokens: 1024,
+    reply_schema: "EscalationOutput",
+    reply_payload: { steps: ["integrate by parts"], final_answer: "the answer" },
+    thread_id: null,
+    user_id: null,
+    request_id: null,
+    ...overrides,
+  };
+}
+
+// Stubs the /admin escalation API for the admin spec. `escalations` is a
+// mutable list so a PATCH updates it and the follow-up GET reflects the change.
+export async function installAdminMocks(page: Page, escalations: MockEscalation[]) {
+  const rows = [...escalations];
+
+  await page.route("**/admin/escalations**", async (route) => {
+    const request = route.request();
+    const { pathname } = new URL(request.url());
+
+    const detailMatch = pathname.match(/^\/admin\/escalations\/([^/]+)$/);
+    if (detailMatch) {
+      const id = decodeURIComponent(detailMatch[1]);
+      const idx = rows.findIndex((r) => r.id === id);
+      if (idx === -1) return route.fulfill({ status: 404, json: { detail: "not found" } });
+      if (request.method() === "PATCH") {
+        const patch = request.postDataJSON() as { name?: string | null; status?: string | null };
+        if (patch.name !== undefined && patch.name !== null) rows[idx].name = patch.name;
+        if (patch.status) rows[idx].status = patch.status;
+      }
+      return route.fulfill({ json: rows[idx] });
+    }
+
+    // The glob also catches Vite's own source modules under
+    // /src/app/admin/escalations/* — pass those through to the dev server
+    // instead of answering them with JSON (same route.continue() escape
+    // hatch installApiMocks uses for /src/app/tutor/*).
+    if (!pathname.startsWith("/admin/escalations")) return route.continue();
+
+    // List: strip the detail-only fields down to the summary shape.
+    const items = rows.map((r) => ({
+      id: r.id,
+      tool_group: r.tool_group,
+      source: r.source,
+      name: r.name,
+      status: r.status,
+      question: r.question,
+      created_at: r.created_at,
+      promoted_at: r.promoted_at,
+    }));
+    return route.fulfill({ json: { items, has_more: false } });
   });
 }
