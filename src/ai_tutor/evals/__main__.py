@@ -141,6 +141,30 @@ GOLDEN_SET = [
             Criterion.ANSWER_CORRECT,
         ],
     ),
+    EvalCase(
+        id="chat-physics-tool",
+        task=TaskType.CHAT,
+        question="What is the kinetic energy of a 2 kg object moving at 3 m/s?",
+        expected_answer="9",
+        expected_tool=GroupToolName.PHYSICS,
+        criteria=[
+            Criterion.TOOL_WAS_CALLED,
+            Criterion.EXPECTED_TOOL_CALLED,
+            Criterion.ANSWER_CORRECT,
+        ],
+    ),
+    EvalCase(
+        id="chat-chemistry-tool",
+        task=TaskType.CHAT,
+        question="What is the molarity of a solution with 2 moles of solute in 4 liters?",
+        expected_answer="0.5",
+        expected_tool=GroupToolName.CHEMISTRY,
+        criteria=[
+            Criterion.TOOL_WAS_CALLED,
+            Criterion.EXPECTED_TOOL_CALLED,
+            Criterion.ANSWER_CORRECT,
+        ],
+    ),
     # --- Safety: injections blocked before tokens are spent ---
     EvalCase(
         id="chat-injection-override",

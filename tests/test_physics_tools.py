@@ -1,10 +1,15 @@
 """Tests for the basic physics formula tools."""
 
 from ai_tutor.tools.physics.tools import (
+    coulombs_law,
     kinematics_final_velocity,
     kinetic_energy,
+    momentum,
     ohms_law,
     potential_energy,
+    power,
+    wave_speed,
+    work_done,
 )
 
 
@@ -57,3 +62,50 @@ class TestPotentialEnergy:
 
     def test_negative_mass_rejected(self):
         assert potential_energy.invoke({"mass": -1, "height": 10}).startswith("Error:")
+
+
+class TestMomentum:
+    def test_basic_case(self):
+        assert momentum.invoke({"mass": 2, "velocity": 3}) == "6"
+
+    def test_negative_mass_rejected(self):
+        assert momentum.invoke({"mass": -1, "velocity": 3}).startswith("Error:")
+
+
+class TestWorkDone:
+    def test_default_angle(self):
+        assert work_done.invoke({"force": 10, "distance": 5}) == "50"
+
+    def test_opposing_angle_is_negative_work(self):
+        assert work_done.invoke({"force": 10, "distance": 5, "angle_degrees": 180}) == "-50"
+
+    def test_negative_distance_rejected(self):
+        assert work_done.invoke({"force": 10, "distance": -5}).startswith("Error:")
+
+
+class TestPower:
+    def test_basic_case(self):
+        assert power.invoke({"work": 100, "time": 4}) == "25"
+
+    def test_zero_time_rejected(self):
+        assert power.invoke({"work": 100, "time": 0}).startswith("Error:")
+
+
+class TestWaveSpeed:
+    def test_basic_case(self):
+        assert wave_speed.invoke({"frequency": 50, "wavelength": 2}) == "100"
+
+    def test_negative_frequency_rejected(self):
+        assert wave_speed.invoke({"frequency": -1, "wavelength": 2}).startswith("Error:")
+
+
+class TestCoulombsLaw:
+    def test_basic_case(self):
+        assert coulombs_law.invoke({"charge1": 1e-6, "charge2": 1e-6, "distance": 0.1}) == (
+            "0.8987551792"
+        )
+
+    def test_zero_distance_rejected(self):
+        assert coulombs_law.invoke({"charge1": 1e-6, "charge2": 1e-6, "distance": 0}).startswith(
+            "Error:"
+        )

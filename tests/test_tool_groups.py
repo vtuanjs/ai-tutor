@@ -3,6 +3,7 @@
 from ai_tutor.settings import TutorSettings
 from ai_tutor.task_type import TaskType
 from ai_tutor.tools import GROUP_TOOLS, TOOL_REGISTRY, resolve_tools
+from ai_tutor.tools.chemistry.agent import _AGENT as chemistry_agent
 from ai_tutor.tools.datetime.agent import _AGENT as datetime_agent
 from ai_tutor.tools.math.agent import _AGENT as math_agent
 from ai_tutor.tools.measurement.agent import _AGENT as measurement_agent
@@ -17,6 +18,7 @@ _EXPECTED_GROUP_NAMES = {
     "quant_tools_agent",
     "datetime_tools_agent",
     "physics_tools_agent",
+    "chemistry_tools_agent",
 }
 
 
@@ -64,6 +66,7 @@ class TestGroupCoverage:
             quant_agent,
             datetime_agent,
             physics_agent,
+            chemistry_agent,
         ]
         seen: set[str] = set()
         for agent in agents:
@@ -79,6 +82,7 @@ class TestGroupCoverage:
             quant_agent,
             datetime_agent,
             physics_agent,
+            chemistry_agent,
         ]
         for agent in agents:
             assert set(agent._by_name) <= set(TOOL_REGISTRY)

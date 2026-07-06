@@ -4,6 +4,8 @@ computation aid. Wrapped as a single sub-agent for callers in
 `ai_tutor.tools.physics.agent`.
 """
 
+import math
+
 from langchain_core.tools import tool
 
 _MAX_MAGNITUDE = 1e15
@@ -78,3 +80,75 @@ def potential_energy(mass: float, height: float, gravity: float = _STANDARD_GRAV
     if any(abs(x) > _MAX_MAGNITUDE for x in (mass, height, gravity)):
         return "Error: inputs out of supported range."
     return _format_number(mass * gravity * height)
+
+
+@tool
+def momentum(mass: float, velocity: float) -> str:
+    """Compute linear momentum exactly: p = m * v (mass in kg, velocity in
+    m/s, result in kg*m/s). Use this instead of doing the arithmetic
+    yourself. Example: momentum(2, 3) -> "6".
+    """
+    if mass < 0:
+        return "Error: mass must be non-negative."
+    if abs(mass) > _MAX_MAGNITUDE or abs(velocity) > _MAX_MAGNITUDE:
+        return "Error: inputs out of supported range."
+    return _format_number(mass * velocity)
+
+
+@tool
+def work_done(force: float, distance: float, angle_degrees: float = 0) -> str:
+    """Compute work done by a constant force exactly: W = F * d * cos(theta)
+    (force in newtons, distance in m, angle between force and displacement
+    in degrees, defaulting to 0 i.e. force along the displacement). Use this
+    instead of doing the arithmetic yourself. Example: work_done(10, 5) ->
+    "50".
+    """
+    if distance < 0:
+        return "Error: distance must be non-negative."
+    if any(abs(x) > _MAX_MAGNITUDE for x in (force, distance)):
+        return "Error: inputs out of supported range."
+    return _format_number(force * distance * math.cos(math.radians(angle_degrees)))
+
+
+@tool
+def power(work: float, time: float) -> str:
+    """Compute power exactly: P = W / t (work in joules, time in seconds,
+    result in watts). Use this instead of doing the arithmetic yourself.
+    Example: power(100, 4) -> "25".
+    """
+    if time <= 0:
+        return "Error: time must be positive."
+    if any(abs(x) > _MAX_MAGNITUDE for x in (work, time)):
+        return "Error: inputs out of supported range."
+    return _format_number(work / time)
+
+
+@tool
+def wave_speed(frequency: float, wavelength: float) -> str:
+    """Compute wave speed exactly: v = f * lambda (frequency in Hz,
+    wavelength in m, result in m/s). Use this instead of doing the
+    arithmetic yourself. Example: wave_speed(50, 2) -> "100".
+    """
+    if frequency < 0 or wavelength < 0:
+        return "Error: frequency and wavelength must be non-negative."
+    if any(abs(x) > _MAX_MAGNITUDE for x in (frequency, wavelength)):
+        return "Error: inputs out of supported range."
+    return _format_number(frequency * wavelength)
+
+
+_COULOMB_CONSTANT = 8.9875517923e9
+
+
+@tool
+def coulombs_law(charge1: float, charge2: float, distance: float) -> str:
+    """Compute the electrostatic force between two point charges exactly:
+    F = k * q1 * q2 / d^2 (charges in coulombs, distance in m, k =
+    8.9875517923e9 N*m^2/C^2, result in newtons — positive means repulsive,
+    negative means attractive). Use this instead of doing the arithmetic
+    yourself. Example: coulombs_law(1e-6, 1e-6, 0.1) -> "0.8987551792".
+    """
+    if distance <= 0:
+        return "Error: distance must be positive."
+    if any(abs(x) > _MAX_MAGNITUDE for x in (charge1, charge2, distance)):
+        return "Error: inputs out of supported range."
+    return _format_number(_COULOMB_CONSTANT * charge1 * charge2 / distance**2)

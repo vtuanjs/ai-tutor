@@ -1,7 +1,7 @@
 """Tools layer: external capabilities the model can request during a call.
 
 Each domain lives in its own package below (`math/`, `text/`,
-`measurement/`, `quant/`, `datetime/`, `physics/`), each with:
+`measurement/`, `quant/`, `datetime/`, `physics/`, `chemistry/`), each with:
 - `tools.py` — the raw `@tool`s, typed schema + selection-prompt docstring
 - `agent.py` — a `ToolGroupAgent` (see `group_agent.py`) that wraps those
   raw tools behind one `<domain>_tools_agent` tool
@@ -10,7 +10,7 @@ Each domain lives in its own package below (`math/`, `text/`,
 `TOOL_REGISTRY` holds every raw tool and every group tool by name; which
 tools a task gets is config (`ai_tutor.settings.TutorSettings.task_tools`),
 not code — so a capability can be given or denied a tool without touching
-the flow. Tasks are normally granted only the six group tools, so a chat
+the flow. Tasks are normally granted only the seven group tools, so a chat
 call's prompt carries one small schema per domain instead of every tool in
 every domain; the raw tools stay registered so each group's own internal
 tool loop can still resolve them by name.
@@ -22,12 +22,22 @@ resolves to nothing.
 
 from langchain_core.tools import BaseTool
 
+from ai_tutor.tools import chemistry as chemistry_domain
 from ai_tutor.tools import datetime as datetime_domain
 from ai_tutor.tools import math as math_domain
 from ai_tutor.tools import measurement as measurement_domain
 from ai_tutor.tools import physics as physics_domain
 from ai_tutor.tools import quant as quant_domain
 from ai_tutor.tools import text as text_domain
+from ai_tutor.tools.chemistry import (
+    chemistry_tools_agent,
+    dilution,
+    ideal_gas_law,
+    molarity,
+    moles_from_mass,
+    percent_yield,
+    ph_from_concentration,
+)
 from ai_tutor.tools.datetime import (
     add_days_to_date,
     age_in_years,
@@ -64,11 +74,16 @@ from ai_tutor.tools.measurement import (
     triangle_area,
 )
 from ai_tutor.tools.physics import (
+    coulombs_law,
     kinematics_final_velocity,
     kinetic_energy,
+    momentum,
     ohms_law,
     physics_tools_agent,
     potential_energy,
+    power,
+    wave_speed,
+    work_done,
 )
 from ai_tutor.tools.quant import (
     compound_interest,
@@ -102,6 +117,7 @@ _DOMAINS = (
     quant_domain,
     datetime_domain,
     physics_domain,
+    chemistry_domain,
 )
 
 GROUP_TOOLS: list[BaseTool] = [
@@ -111,6 +127,7 @@ GROUP_TOOLS: list[BaseTool] = [
     quant_tools_agent,
     datetime_tools_agent,
     physics_tools_agent,
+    chemistry_tools_agent,
 ]
 
 _RAW_TOOLS: list[BaseTool] = [tool for domain in _DOMAINS for tool in domain.RAW_TOOLS]
@@ -182,5 +199,17 @@ __all__ = [
     "kinetic_energy",
     "ohms_law",
     "potential_energy",
+    "momentum",
+    "work_done",
+    "power",
+    "wave_speed",
+    "coulombs_law",
     "physics_tools_agent",
+    "molarity",
+    "moles_from_mass",
+    "ideal_gas_law",
+    "ph_from_concentration",
+    "dilution",
+    "percent_yield",
+    "chemistry_tools_agent",
 ]

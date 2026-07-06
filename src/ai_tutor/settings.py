@@ -55,7 +55,7 @@ class TutorSettings(BaseSettings):
     # TASK_TOOLS='{"chat": ["calculate"]}'.
     #
     # Chat is granted the *group* tools (one per domain package under
-    # ai_tutor.tools, e.g. ai_tutor.tools.math), not the ~50 raw
+    # ai_tutor.tools, e.g. ai_tutor.tools.math), not the ~60 raw
     # per-capability tools they wrap — each group tool delegates to its own
     # sub-agent with an isolated tool loop (ai_tutor.tools.group_agent), so
     # the chat call's prompt carries one small schema per domain instead of
@@ -69,6 +69,7 @@ class TutorSettings(BaseSettings):
                 GroupToolName.QUANT,
                 GroupToolName.DATETIME,
                 GroupToolName.PHYSICS,
+                GroupToolName.CHEMISTRY,
             ],
         }
     )

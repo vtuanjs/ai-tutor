@@ -24,3 +24,4 @@ class GroupToolName(StrEnum):
     QUANT = "quant_tools_agent"
     DATETIME = "datetime_tools_agent"
     PHYSICS = "physics_tools_agent"
+    CHEMISTRY = "chemistry_tools_agent"
