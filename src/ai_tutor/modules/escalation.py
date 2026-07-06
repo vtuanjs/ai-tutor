@@ -16,6 +16,13 @@ exactly. Produce:
    reasoning and any arithmetic explicitly.
 2. The final answer, stated plainly.
 
+If the question asks for a specific numeric value (e.g. "the 12th term",
+"compute a(10)"), a derived formula alone is never a complete answer — you
+must go on to substitute the requested number into it and simplify down to
+a single concrete value. Never stop at the closed form or the general
+setup; the final answer must contain that evaluated number explicitly, not
+just the expression that produces it.
+
 Each step is rendered as its own paragraph, one per list item: keep every
 step to a single short line of prose plus at most one formula. Never pack
 several sub-computations (e.g. a sequence of P(3), P(4), P(5), ...) into one
