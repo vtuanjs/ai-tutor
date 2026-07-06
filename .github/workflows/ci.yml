@@ -76,6 +76,14 @@ jobs:
         "anyapi:google/gemma-4-26b-a4b-it:free", "groq:llama-3.1-8b-instant",
         "hyperbolic:meta-llama/Llama-3.1-8B-Instruct", "alibaba:qwen-turbo",
         "github:openai/gpt-4o-mini"]
+      # No local Ollama server or Postgres in this job, so the escalation
+      # tool group's semantic-reuse check (ai_gateway.embeddings.embed_text,
+      # defaults to a local Ollama server) and persistence step
+      # (storages.postgres, defaults to localhost:5433) would each fail on
+      # every call. Both already degrade to a best-effort skip on failure,
+      # but disabling the embedding chain outright avoids a doomed
+      # connection attempt (and its warning-log noise) on every escalation.
+      EMBEDDING_MODEL_CHAIN: "[]"
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v3
