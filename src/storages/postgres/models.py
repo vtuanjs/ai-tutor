@@ -5,10 +5,30 @@ boundary is a typed model" style rule.
 
 from datetime import UTC, datetime
 
+from pgvector.sqlalchemy import Vector
 from sqlalchemy import JSON, Column
 from sqlmodel import Field, SQLModel
 
 from pkg.utils import uuid7
+
+# nomic-embed-text's output dimension (ai_gateway.embeddings' default
+# embedding model) — pgvector's `vector` column type is fixed-dimension, so
+# this must match whatever model Settings.embedding_model_chain resolves to.
+EMBEDDING_DIM = 768
+
+# `ToolEscalation.embedding`'s column type: a pgvector `vector(EMBEDDING_DIM)`
+# on Postgres — enabling `PostgresEscalationStore.find_similar` to run its
+# cosine-distance comparison in SQL instead of pulling rows into Python —
+# falling back to plain JSON on any other dialect. `with_variant` (not a
+# `TypeDecorator`) is required here: pgvector's `cosine_distance`/etc. are
+# defined on `Vector`'s comparator, and only `with_variant` preserves a
+# type's own comparator for query construction while swapping the
+# dialect-level column type — a `TypeDecorator` would use its own generic
+# comparator instead and lose `cosine_distance`. SQLite (the in-memory
+# engine `tests/conftest.py` uses for every Postgres-backed test per this
+# project's testing rule) has no pgvector extension, so tests exercise the
+# JSON fallback path instead.
+EmbeddingType = Vector(EMBEDDING_DIM).with_variant(JSON(), "sqlite")
 
 
 def _utcnow() -> datetime:
@@ -89,10 +109,12 @@ class ToolEscalation(SQLModel, table=True):
     marks that decision, so `WHERE promoted_at IS NULL` finds the backlog.
     Before that, `embedding` lets a semantically similar future question
     reuse this row's answer instead of paying for another escalation (see
-    `PostgresEscalationStore.find_similar`). `steps`/`model_chain`/
-    `embedding` are `JSON` columns (not Postgres `ARRAY`) so this table also
-    works against the in-memory SQLite engine `tests/conftest.py` uses for
-    every other Postgres-backed test."""
+    `PostgresEscalationStore.find_similar`) — a pgvector `vector(EMBEDDING_DIM)`
+    column on Postgres (`EmbeddingType`), so that lookup runs as a SQL
+    cosine-distance query instead of pulling rows into Python. `steps`/
+    `model_chain` are plain `JSON` columns (not Postgres `ARRAY`) so this
+    table also works against the in-memory SQLite engine
+    `tests/conftest.py` uses for every other Postgres-backed test."""
 
     __tablename__ = "tool_escalations"
 
@@ -103,7 +125,9 @@ class ToolEscalation(SQLModel, table=True):
     thinking_budget_tokens: int
     steps: list[str] = Field(sa_column=Column(JSON, nullable=False))
     final_answer: str
-    embedding: list[float] | None = Field(default=None, sa_column=Column(JSON, nullable=True))
+    embedding: list[float] | None = Field(
+        default=None, sa_column=Column(EmbeddingType, nullable=True)
+    )
     thread_id: str | None = Field(default=None)
     user_id: int | None = Field(default=None)
     request_id: str | None = Field(default=None)

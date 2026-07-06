@@ -54,19 +54,27 @@ def has_credentials(settings: Settings, provider: str) -> bool:
     return bool(getattr(settings, key_field))
 
 
-def ollama_connection_kwargs(settings: Settings) -> dict[str, Any]:
-    """Shared `base_url`/auth kwargs for any `langchain-ollama` client
-    (`ChatOllama` or `OllamaEmbeddings`) — the underlying `ollama` SDK takes
-    no `api_key` constructor kwarg; auth is a bearer token header instead,
-    passed through `client_kwargs` to its httpx client."""
+def ollama_connection_kwargs_for(base_url: str, api_key: str) -> dict[str, Any]:
+    """`base_url`/auth kwargs for any `langchain-ollama` client (`ChatOllama`
+    or `OllamaEmbeddings`) — the underlying `ollama` SDK takes no `api_key`
+    constructor kwarg; auth is a bearer token header instead, passed through
+    `client_kwargs` to its httpx client."""
     kwargs: dict[str, Any] = {}
-    if settings.ollama_base_url:
-        kwargs["base_url"] = settings.ollama_base_url
-    if settings.ollama_api_key:
-        kwargs["client_kwargs"] = {
-            "headers": {"Authorization": f"Bearer {settings.ollama_api_key}"}
-        }
+    if base_url:
+        kwargs["base_url"] = base_url
+    if api_key:
+        kwargs["client_kwargs"] = {"headers": {"Authorization": f"Bearer {api_key}"}}
     return kwargs
+
+
+def ollama_connection_kwargs(settings: Settings) -> dict[str, Any]:
+    """`Provider.OLLAMA` (chat)'s connection — see
+    `ollama_connection_kwargs_for`. `ai_gateway.embeddings.build_embeddings_model`
+    uses its own `Provider.OLLAMA_EMBED` settings
+    (`ollama_embed_base_url`/`ollama_embed_api_key`) instead, since the
+    embedding model is deliberately routed independently of chat (e.g. a
+    local Ollama server for embeddings while chat stays cloud-first)."""
+    return ollama_connection_kwargs_for(settings.ollama_base_url, settings.ollama_api_key)
 
 
 def build_chat_model(

@@ -62,7 +62,7 @@ async def test_escalates_and_persists_when_no_similar_match(monkeypatch):
     result = await EscalationAgent(gateway=gateway).run("a hard question")
 
     assert (
-        result == f"Step 1: do X\nStep 2: do Y\nFinal answer: 42\n\n{agent_module._STABILITY_NOTE}"
+        result == f"Step 1: do X\nStep 2: do Y\nFinal answer: 42\n\n{agent_module.STABILITY_NOTE}"
     )
     assert len(gateway.calls) == 1
     assert gateway.calls[0]["thinking"] is True
@@ -84,7 +84,7 @@ async def test_reuses_a_similar_prior_answer_without_calling_the_model(monkeypat
 
     assert (
         result
-        == f"Step 1: cached step\nFinal answer: cached answer\n\n{agent_module._STABILITY_NOTE}"
+        == f"Step 1: cached step\nFinal answer: cached answer\n\n{agent_module.STABILITY_NOTE}"
     )
     assert gateway.calls == []
     assert store.saved == []
@@ -98,7 +98,7 @@ async def test_degrades_gracefully_when_no_embedding_available(monkeypatch):
 
     result = await EscalationAgent(gateway=gateway).run("no embedding available")
 
-    assert result == f"Step 1: step\nFinal answer: 7\n\n{agent_module._STABILITY_NOTE}"
+    assert result == f"Step 1: step\nFinal answer: 7\n\n{agent_module.STABILITY_NOTE}"
     assert len(gateway.calls) == 1
     assert store.saved == []
 
@@ -117,7 +117,7 @@ async def test_every_answer_carries_the_stability_note(monkeypatch):
     _patch_embed(monkeypatch, None)
     gateway = ScriptedModuleGateway(EscalationOutput(steps=["step"], final_answer="1"))
     result = await EscalationAgent(gateway=gateway).run("q")
-    assert agent_module._STABILITY_NOTE in result
+    assert agent_module.STABILITY_NOTE in result
 
 
 async def test_emits_escalating_then_thinking_status_when_escalating(monkeypatch):
@@ -161,5 +161,5 @@ async def test_reuse_lookup_failure_still_escalates(monkeypatch):
 
     result = await EscalationAgent(gateway=gateway).run("question")
 
-    assert result == f"Step 1: step\nFinal answer: 9\n\n{agent_module._STABILITY_NOTE}"
+    assert result == f"Step 1: step\nFinal answer: 9\n\n{agent_module.STABILITY_NOTE}"
     assert len(gateway.calls) == 1

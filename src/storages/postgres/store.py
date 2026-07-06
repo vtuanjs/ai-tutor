@@ -190,6 +190,52 @@ class PostgresEscalationStore:
     async def find_similar(
         self, *, tool_group: str, embedding: list[float], threshold: float, limit: int = 500
     ) -> ToolEscalation | None:
+        # `embedding` is a real pgvector `vector(EMBEDDING_DIM)` column on
+        # Postgres (see `EmbeddingType`), so the similarity search runs as a
+        # SQL cosine-distance query there instead of pulling rows into
+        # Python. SQLite (the test suite's in-memory engine) has no pgvector
+        # extension — `EmbeddingType` falls back to plain JSON there, so this
+        # branch falls back to the same Python brute-force comparison this
+        # store used before pgvector.
+        dialect = self._session.bind.dialect.name if self._session.bind is not None else ""
+        if dialect == "postgresql":
+            return await self._find_similar_pgvector(
+                tool_group=tool_group, embedding=embedding, threshold=threshold, limit=limit
+            )
+        return await self._find_similar_in_python(
+            tool_group=tool_group, embedding=embedding, threshold=threshold, limit=limit
+        )
+
+    async def _find_similar_pgvector(
+        self, *, tool_group: str, embedding: list[float], threshold: float, limit: int
+    ) -> ToolEscalation | None:
+        # pgvector's cosine_distance is `1 - cosine_similarity` — smaller is
+        # more similar, so the equivalent of `score >= threshold` is
+        # `distance <= 1 - threshold`. ORDER BY the index-backed distance
+        # expression and take the single closest row rather than pulling
+        # `limit` rows, since SQL can now do the ranking itself.
+        distance = ToolEscalation.embedding.cosine_distance(embedding)
+        result = await self._session.execute(
+            sa.select(ToolEscalation, distance.label("distance"))
+            .where(
+                ToolEscalation.tool_group == tool_group,
+                ToolEscalation.promoted_at.is_(None),
+                ToolEscalation.embedding.is_not(None),
+            )
+            .order_by(distance)
+            .limit(1)
+        )
+        row = result.first()
+        if row is None:
+            return None
+        best, best_distance = row
+        if best_distance <= 1 - threshold:
+            return best
+        return None
+
+    async def _find_similar_in_python(
+        self, *, tool_group: str, embedding: list[float], threshold: float, limit: int
+    ) -> ToolEscalation | None:
         # Filtering `embedding IS NOT NULL` at the SQL level is skipped —
         # a JSON column's null semantics aren't identical between SQLite
         # (used by the test suite) and Postgres, so this filters in Python

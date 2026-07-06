@@ -244,17 +244,28 @@ class Settings(BaseSettings):
         ]
     )
 
-    # Model chain for ai_gateway.embeddings.embed_text — a single Ollama
-    # Cloud entry by default (still a list for consistency with every other
-    # chain, and so a fallback could be added later without a code change).
-    # No chat-completion provider here needs a key beyond what's already
-    # configured for group_tool_model_chain/tier chains, so this stays free
-    # to use out of the box, same "empty .env still works" pattern.
-    # Configurable via env, e.g.
-    # EMBEDDING_MODEL_CHAIN='["ollama:nomic-embed-text"]'.
+    # Model chain for ai_gateway.embeddings.embed_text — a single
+    # Provider.OLLAMA_EMBED entry by default (still a list for consistency
+    # with every other chain, and so a fallback could be added later without
+    # a code change). Configurable via env, e.g.
+    # EMBEDDING_MODEL_CHAIN='["ollama_embed:nomic-embed-text"]'.
     embedding_model_chain: list[str] = Field(
-        default_factory=lambda: [Provider.OLLAMA.model_id(Model.NOMIC_EMBED_TEXT)]
+        default_factory=lambda: [Provider.OLLAMA_EMBED.model_id(Model.NOMIC_EMBED_TEXT)]
     )
+
+    # Provider.OLLAMA_EMBED's connection — deliberately separate from
+    # ollama_base_url/ollama_api_key (Provider.OLLAMA, used for chat), since
+    # an Ollama Cloud API key can be authorized for /api/chat but not
+    # /api/embed (observed: 401 on embeddings, 200 on chat, same key).
+    # Defaults to a local native Ollama server (`just ollama-up`, no auth
+    # needed) rather than Ollama Cloud, so the escalation dedup's embedding
+    # step doesn't depend on cloud embeddings access at all; override to
+    # point at Ollama Cloud (with OLLAMA_EMBED_API_KEY) if that access is
+    # ever confirmed working for a given account.
+    ollama_embed_base_url: str = Field(
+        default="http://localhost:11434", validation_alias="OLLAMA_EMBED_API_URL"
+    )
+    ollama_embed_api_key: str = Field(default="", validation_alias="OLLAMA_EMBED_API_KEY")
 
     # Circuit breaker tuning (per provider).
     circuit_failure_threshold: int = 5

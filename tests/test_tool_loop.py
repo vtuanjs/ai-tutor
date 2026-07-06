@@ -7,6 +7,8 @@ from ai_tutor.agents.ai_tutor.context import TutorContext
 from ai_tutor.agents.ai_tutor.flows.tutor_flow import TutorFlow
 from ai_tutor.agents.ai_tutor.state import RoutingCommand, TutorState
 from ai_tutor.settings import TutorSettings
+from ai_tutor.tool_names import GroupToolName
+from ai_tutor.tools.escalation.agent import STABILITY_NOTE
 
 MAX_TOOL_ROUNDS = TutorSettings(_env_file=None).max_tool_rounds
 
@@ -157,3 +159,40 @@ async def test_no_chat_image_block_leaves_message_content_as_plain_text():
     replies = await make_flow(gateway, tool_names=()).chat_reply()
     assert replies[-1].content == "plain reply"
     assert isinstance(gateway.calls[0]["messages"][-1].content, str)
+
+
+def _escalation_tool_message(content):
+    return ToolMessage(
+        content=content, tool_call_id="call_esc", name=GroupToolName.ESCALATION.value
+    )
+
+
+def test_repair_keeps_reply_that_relays_escalation_verbatim():
+    escalation_text = f"Step 1: do X\nFinal answer: 42\n\n{STABILITY_NOTE}"
+    flow = make_flow(ScriptedGateway([]))
+    produced = [_escalation_tool_message(escalation_text)]
+    reply = AIMessage(content=escalation_text)
+
+    repaired = flow._repair_if_escalation_dropped(produced, reply)
+
+    assert repaired is reply
+
+
+def test_repair_substitutes_raw_tool_text_when_model_rewrote_it():
+    escalation_text = f"Step 1: do X\nFinal answer: 42\n\n{STABILITY_NOTE}"
+    flow = make_flow(ScriptedGateway([]))
+    produced = [_escalation_tool_message(escalation_text)]
+    reply = AIMessage(content="Here's a nicer summary: the answer is 42.")
+
+    repaired = flow._repair_if_escalation_dropped(produced, reply)
+
+    assert repaired.content == escalation_text
+
+
+def test_repair_is_a_no_op_when_escalation_was_not_used_this_turn():
+    flow = make_flow(ScriptedGateway([]))
+    reply = AIMessage(content="plain reply, no escalation involved")
+
+    repaired = flow._repair_if_escalation_dropped([], reply)
+
+    assert repaired is reply

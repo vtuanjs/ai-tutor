@@ -17,7 +17,7 @@ import logging
 from langchain_core.embeddings import Embeddings
 from langchain_ollama import OllamaEmbeddings
 
-from ai_gateway.client_factory import ollama_connection_kwargs, parse_provider
+from ai_gateway.client_factory import ollama_connection_kwargs_for, parse_provider
 from ai_gateway.providers import Provider
 from ai_gateway.settings import Settings, get_settings
 from pkg.utils import parse_model_id
@@ -27,17 +27,20 @@ logger = logging.getLogger(__name__)
 
 def build_embeddings_model(settings: Settings, model_id: str) -> Embeddings:
     """Build an `Embeddings` client for a `"<provider>:<model>"` id. Only
-    `Provider.OLLAMA` is supported today (the only provider configured in
-    `Settings.embedding_model_chain`'s default) — raises `ValueError` for
+    `Provider.OLLAMA_EMBED` is supported today (the only provider configured
+    in `Settings.embedding_model_chain`'s default) — raises `ValueError` for
     anything else, same fail-fast spirit as `pkg.utils.parse_model_id` on a
     malformed id, since silently misrouting an embedding call is worse than
     erroring loudly to the (internal, best-effort) caller.
     """
     provider, model = parse_model_id(model_id)
     provider_enum = parse_provider(provider)
-    if provider_enum != Provider.OLLAMA:
+    if provider_enum != Provider.OLLAMA_EMBED:
         raise ValueError(f"Unsupported embedding provider {provider!r} in {model_id!r}")
-    return OllamaEmbeddings(model=model, **ollama_connection_kwargs(settings))
+    kwargs = ollama_connection_kwargs_for(
+        settings.ollama_embed_base_url, settings.ollama_embed_api_key
+    )
+    return OllamaEmbeddings(model=model, **kwargs)
 
 
 async def embed_text(text: str, model_chain: list[str] | None = None) -> list[float] | None:

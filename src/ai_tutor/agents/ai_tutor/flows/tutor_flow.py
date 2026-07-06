@@ -23,7 +23,9 @@ from ai_tutor.modules.base import ModuleConfig
 from ai_tutor.modules.hint import HintInput, HintModule, HintOutput
 from ai_tutor.modules.solution import SolutionInput, SolutionModule, SolutionOutput
 from ai_tutor.settings import get_settings as get_tutor_settings
+from ai_tutor.tool_names import GroupToolName
 from ai_tutor.tools import GROUP_TOOLS, resolve_tools
+from ai_tutor.tools.escalation.agent import STABILITY_NOTE
 
 logger = logging.getLogger(__name__)
 
@@ -163,7 +165,7 @@ class TutorFlow:
             requested_calls = getattr(reply, "tool_calls", None)
             if not requested_calls:
                 logger.debug("tool-loop round %d: final answer, no tool calls requested", round_num)
-                return [*produced, reply]
+                return [*produced, self._repair_if_escalation_dropped(produced, reply)]
 
             logger.info(
                 "tool-loop round %d: tool calls requested=%s",
@@ -205,7 +207,33 @@ class TutorFlow:
         except GatewayError:
             logger.warning("Final post-tool-loop gateway call failed; no model available")
             raise
-        return [*produced, reply]
+        return [*produced, self._repair_if_escalation_dropped(produced, reply)]
+
+    def _repair_if_escalation_dropped(
+        self, produced: list[BaseMessage], reply: AIMessage
+    ) -> AIMessage:
+        """`escalation_tools_agent` results are already correct and
+        correctly formatted (see `ai_tutor.tools.escalation.agent`) — but the
+        model composing the final reply sometimes paraphrases or reformats
+        them anyway despite `chat_system_prompt` instructing it to relay them
+        verbatim. Retrying with a stronger model wouldn't guarantee
+        compliance either, so this is a free, deterministic check instead: if
+        this turn's escalation result (identified by its fixed
+        `STABILITY_NOTE` suffix) didn't survive into the reply, substitute
+        the tool's raw, already-correct text rather than the model's rewrite."""
+        escalation_result = next(
+            (
+                message.content
+                for message in reversed(produced)
+                if isinstance(message, ToolMessage) and message.name == GroupToolName.ESCALATION
+            ),
+            None,
+        )
+        if escalation_result is None:
+            return reply
+        if isinstance(reply.content, str) and STABILITY_NOTE in reply.content:
+            return reply
+        return AIMessage(content=str(escalation_result))
 
     def _attach_image_for_this_call(self, messages: list) -> None:
         """Swap the newest human turn's content for a multimodal list

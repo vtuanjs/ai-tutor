@@ -23,6 +23,14 @@ class Provider(str, Enum):
     GROQ = "groq"
     GITHUB = "github"
     HYPERBOLIC = "hyperbolic"
+    # A distinct identity from OLLAMA even though both ride `langchain-ollama`
+    # — this one is dedicated to ai_gateway.embeddings.embed_text and, unlike
+    # OLLAMA (Ollama Cloud by default, used for chat), defaults to a local
+    # native server (`just ollama-up`). Kept separate because the two need
+    # independent base_url/api_key settings: an Ollama Cloud key observed
+    # authorized for /api/chat can still 401 on /api/embed, so chat and
+    # embeddings can't safely share one connection config.
+    OLLAMA_EMBED = "ollama_embed"
 
     def model_id(self, model: Model) -> str:
         return f"{self.value}:{model}"

@@ -52,7 +52,7 @@ def _optional_user_id(value: str) -> int | None:
         return None
 
 
-_STABILITY_NOTE = (
+STABILITY_NOTE = (
     "Note: this answer came from a fallback reasoning model, not a verified "
     "calculator tool — it may be wrong. Double-check it before relying on it."
 )
@@ -60,7 +60,7 @@ _STABILITY_NOTE = (
 
 def _format_answer(steps: list[str], final_answer: str) -> str:
     numbered = "\n".join(f"Step {i + 1}: {step}" for i, step in enumerate(steps))
-    return f"{numbered}\nFinal answer: {final_answer}\n\n{_STABILITY_NOTE}"
+    return f"{numbered}\nFinal answer: {final_answer}\n\n{STABILITY_NOTE}"
 
 
 class EscalationAgent:
