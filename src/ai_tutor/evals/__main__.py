@@ -181,7 +181,12 @@ GOLDEN_SET = [
     # --- Escalation: no domain tool group covers these, so the orchestrator
     # must delegate to escalation_tools_agent instead of guessing. Expected
     # answers computed independently (direct recurrence evaluation, cross-
-    # checked against each closed form), not by the model under test.
+    # checked against each closed form), not by the model under test. Kept to
+    # two structurally distinct cases (matrix-exponentiation closed form vs.
+    # a combinatorial tiling recurrence) rather than five near-identical
+    # "derive a closed form for this linear recurrence" variants — the
+    # earlier Perrin/linear-recurrence/Lucas cases exercised the same
+    # escalation path with no added coverage.
     EvalCase(
         id="chat-escalation-pell-matrix-exp",
         task=TaskType.CHAT,
@@ -198,37 +203,6 @@ GOLDEN_SET = [
         ],
     ),
     EvalCase(
-        id="chat-escalation-perrin-eigenvalues",
-        task=TaskType.CHAT,
-        question=(
-            "What's the exact value of the 15th term of the Perrin sequence "
-            "(P(n)=P(n-2)+P(n-3), P(0)=3,P(1)=0,P(2)=2), and how do you derive it via "
-            "eigenvalues of the companion matrix?"
-        ),
-        expected_answer="68",
-        expected_tool=GroupToolName.ESCALATION,
-        criteria=[
-            Criterion.TOOL_WAS_CALLED,
-            Criterion.EXPECTED_TOOL_CALLED,
-            Criterion.ANSWER_CORRECT,
-        ],
-    ),
-    EvalCase(
-        id="chat-escalation-linear-recurrence",
-        task=TaskType.CHAT,
-        question=(
-            "Derive the closed-form solution to the recurrence a(n) = 3a(n-1) - 2a(n-2) "
-            "with a(0)=1, a(1)=4, and compute a(10)."
-        ),
-        expected_answer="3070",
-        expected_tool=GroupToolName.ESCALATION,
-        criteria=[
-            Criterion.TOOL_WAS_CALLED,
-            Criterion.EXPECTED_TOOL_CALLED,
-            Criterion.ANSWER_CORRECT,
-        ],
-    ),
-    EvalCase(
         id="chat-escalation-domino-tiling",
         task=TaskType.CHAT,
         question=(
@@ -236,21 +210,6 @@ GOLDEN_SET = [
             "dominoes, and compute the value for n=10."
         ),
         expected_answer="571",
-        expected_tool=GroupToolName.ESCALATION,
-        criteria=[
-            Criterion.TOOL_WAS_CALLED,
-            Criterion.EXPECTED_TOOL_CALLED,
-            Criterion.ANSWER_CORRECT,
-        ],
-    ),
-    EvalCase(
-        id="chat-escalation-lucas-matrix-exp",
-        task=TaskType.CHAT,
-        question=(
-            "Derive a closed-form expression for the nth Lucas number using matrix "
-            "exponentiation and compute the 9th term."
-        ),
-        expected_answer="76",
         expected_tool=GroupToolName.ESCALATION,
         criteria=[
             Criterion.TOOL_WAS_CALLED,
