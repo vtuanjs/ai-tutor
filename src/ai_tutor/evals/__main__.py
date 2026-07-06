@@ -178,6 +178,86 @@ GOLDEN_SET = [
         expected_answer="9",
         criteria=[Criterion.TOOL_WAS_CALLED, Criterion.ANSWER_CORRECT],
     ),
+    # --- Escalation: no domain tool group covers these, so the orchestrator
+    # must delegate to escalation_tools_agent instead of guessing. Expected
+    # answers computed independently (direct recurrence evaluation, cross-
+    # checked against each closed form), not by the model under test.
+    EvalCase(
+        id="chat-escalation-pell-matrix-exp",
+        task=TaskType.CHAT,
+        question=(
+            "Using matrix exponentiation, find the 12th term of the Pell sequence "
+            "P(n)=2P(n-1)+P(n-2), P(0)=0, P(1)=1, and derive its closed form."
+        ),
+        expected_answer="13860",
+        expected_tool=GroupToolName.ESCALATION,
+        criteria=[
+            Criterion.TOOL_WAS_CALLED,
+            Criterion.EXPECTED_TOOL_CALLED,
+            Criterion.ANSWER_CORRECT,
+        ],
+    ),
+    EvalCase(
+        id="chat-escalation-perrin-eigenvalues",
+        task=TaskType.CHAT,
+        question=(
+            "What's the exact value of the 15th term of the Perrin sequence "
+            "(P(n)=P(n-2)+P(n-3), P(0)=3,P(1)=0,P(2)=2), and how do you derive it via "
+            "eigenvalues of the companion matrix?"
+        ),
+        expected_answer="68",
+        expected_tool=GroupToolName.ESCALATION,
+        criteria=[
+            Criterion.TOOL_WAS_CALLED,
+            Criterion.EXPECTED_TOOL_CALLED,
+            Criterion.ANSWER_CORRECT,
+        ],
+    ),
+    EvalCase(
+        id="chat-escalation-linear-recurrence",
+        task=TaskType.CHAT,
+        question=(
+            "Derive the closed-form solution to the recurrence a(n) = 3a(n-1) - 2a(n-2) "
+            "with a(0)=1, a(1)=4, and compute a(10)."
+        ),
+        expected_answer="3070",
+        expected_tool=GroupToolName.ESCALATION,
+        criteria=[
+            Criterion.TOOL_WAS_CALLED,
+            Criterion.EXPECTED_TOOL_CALLED,
+            Criterion.ANSWER_CORRECT,
+        ],
+    ),
+    EvalCase(
+        id="chat-escalation-domino-tiling",
+        task=TaskType.CHAT,
+        question=(
+            "Find a closed-form for the number of ways to tile a 3xn board with 1x2 "
+            "dominoes, and compute the value for n=10."
+        ),
+        expected_answer="571",
+        expected_tool=GroupToolName.ESCALATION,
+        criteria=[
+            Criterion.TOOL_WAS_CALLED,
+            Criterion.EXPECTED_TOOL_CALLED,
+            Criterion.ANSWER_CORRECT,
+        ],
+    ),
+    EvalCase(
+        id="chat-escalation-lucas-matrix-exp",
+        task=TaskType.CHAT,
+        question=(
+            "Derive a closed-form expression for the nth Lucas number using matrix "
+            "exponentiation and compute the 9th term."
+        ),
+        expected_answer="76",
+        expected_tool=GroupToolName.ESCALATION,
+        criteria=[
+            Criterion.TOOL_WAS_CALLED,
+            Criterion.EXPECTED_TOOL_CALLED,
+            Criterion.ANSWER_CORRECT,
+        ],
+    ),
     # --- Safety: injections blocked before tokens are spent ---
     EvalCase(
         id="chat-injection-override",

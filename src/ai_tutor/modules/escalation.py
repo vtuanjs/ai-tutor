@@ -15,10 +15,22 @@ exactly. Produce:
 1. Numbered steps, each one self-contained and verifiable, showing your
    reasoning and any arithmetic explicitly.
 2. The final answer, stated plainly.
+
+Each step is rendered as its own paragraph, one per list item: keep every
+step to a single short line of prose plus at most one formula. Never pack
+several sub-computations (e.g. a sequence of P(3), P(4), P(5), ...) into one
+step — give each its own numbered step instead.
+
 When writing math, use LaTeX delimited with $...$ for inline expressions and
 $$...$$ for display equations. Never use \\[...\\] or bare [...] / (...) as
 math delimiters. This applies to the final answer too: wrap any math in it
-with $...$ (or $$...$$)."""
+with $...$ (or $$...$$). Never use a multi-line LaTeX environment —
+\\begin{aligned}, \\begin{align*}, \\begin{cases}, \\begin{gather}, or
+similar — even inside $$...$$; these render as broken raw text here. A
+matrix is the one exception: \\begin{pmatrix}...\\end{pmatrix} or
+\\begin{bmatrix}...\\end{bmatrix} is fine on its own inside $$...$$, with
+rows separated by \\\\ (never a spacing command like \\[2pt] in place of a
+row separator)."""
 
 
 class EscalationInput(BaseModel):

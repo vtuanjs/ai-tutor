@@ -59,8 +59,11 @@ STABILITY_NOTE = (
 
 
 def _format_answer(steps: list[str], final_answer: str) -> str:
-    numbered = "\n".join(f"Step {i + 1}: {step}" for i, step in enumerate(steps))
-    return f"{numbered}\nFinal answer: {final_answer}\n\n{STABILITY_NOTE}"
+    # Double newlines, not single — markdown collapses a single "\n" into a
+    # space, which ran every "Step N:" together as one unreadable paragraph
+    # instead of one line per step.
+    numbered = "\n\n".join(f"Step {i + 1}: {step}" for i, step in enumerate(steps))
+    return f"{numbered}\n\nFinal answer: {final_answer}\n\n{STABILITY_NOTE}"
 
 
 class EscalationAgent:
