@@ -119,5 +119,11 @@ jobs:
       # (sentence-transformers) that sync-tools and Layer-2 routing need.
       - run: uv sync --extra huggingface
       - run: just db-migrate
-      - run: just sync-tools
+      # First-use download of the embedding weights (all-MiniLM-L6-v2) must run
+      # online: the recipe defaults to HF_HUB_OFFLINE=1, which on a cold GHA
+      # cache blocks the download the cache is meant to hold — collapsing tool
+      # routing to its degraded escalation fallback (expected_tool_called → 0).
+      # Force it online here so the weights land in ~/.cache/huggingface (saved
+      # by the cache step above); `just eval` below then resolves them offline.
+      - run: HF_HUB_OFFLINE=0 just sync-tools
       - run: just eval
