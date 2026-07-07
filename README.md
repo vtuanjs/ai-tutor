@@ -2,6 +2,8 @@
 
 Multi-agent AI tutor backend built on **LangGraph**, with a **multi-provider AI gateway** (circuit breaker + fallback chains). OpenAI is the primary provider; Anthropic and Google are optional fallbacks; Ollama is a free no-key fallback for local dev.
 
+> **Design decisions** — the "why" behind non-obvious choices (provider ordering, tool routing, escalation, package boundaries, image storage, caching, auth) lives in [`docs/adr/`](docs/adr/README.md). For working in the codebase with Claude Code, see [`CLAUDE.md`](CLAUDE.md).
+
 ## Architecture
 
 ```
