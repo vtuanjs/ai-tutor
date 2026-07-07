@@ -131,7 +131,12 @@ def structured_output_method(provider_enum: Provider | None) -> str | None:
     catalog (e.g. `llama-3.1-8b-instant`) supports that response format, and the
     request is rejected outright (400) rather than degrading gracefully.
     `"function_calling"` is broadly supported across Groq's catalog instead.
+    Alibaba (DashScope's OpenAI-wire endpoint) also rides `langchain-openai`,
+    but rejects `response_format` of type `json_object`/`json_schema` unless the
+    literal word "json" appears in the messages (a DashScope-side constraint we
+    don't control from the gateway) — again a hard 400. `"function_calling"`
+    sidesteps `response_format` entirely, so it works without polluting prompts.
     """
-    if provider_enum in (Provider.OLLAMA, Provider.GROQ):
+    if provider_enum in (Provider.OLLAMA, Provider.GROQ, Provider.ALIBABA):
         return "function_calling"
     return None

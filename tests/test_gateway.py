@@ -338,6 +338,10 @@ def test_structured_output_method_overrides_groq_to_function_calling():
     assert structured_output_method(Provider.GROQ) == "function_calling"
 
 
+def test_structured_output_method_overrides_alibaba_to_function_calling():
+    assert structured_output_method(Provider.ALIBABA) == "function_calling"
+
+
 def test_structured_output_method_no_override_elsewhere():
     assert structured_output_method(Provider.OPENAI) is None
     assert structured_output_method(Provider.ANTHROPIC) is None
