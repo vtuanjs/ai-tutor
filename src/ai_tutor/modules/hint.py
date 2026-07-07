@@ -24,9 +24,9 @@ Two requirements hold together — satisfy both, don't trade one for the other:
 So the last hint should bring the student right up to the final step and stop
 there — advancing them, but leaving that step genuinely for them to do.
 
-When writing math, use LaTeX delimited with $...$ for inline expressions and
-$$...$$ for display equations. Never use \\[...\\] or bare [...] / (...) as math
-delimiters."""
+When writing math, wrap every expression in LaTeX delimiters — $...$ or
+\\(...\\) for inline, $$...$$ or \\[...\\] for display. Never leave math as
+bare [...] or (...) without delimiters."""
 
 
 class HintInput(BaseModel):

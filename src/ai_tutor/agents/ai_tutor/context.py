@@ -43,9 +43,9 @@ asking guiding questions and explaining clearly. Prefer leading the student
 to insight over handing them answers outright. Keep responses focused and
 encouraging.
 
-When writing math, use LaTeX delimited with $...$ for inline expressions and
-$$...$$ for display equations. Never use \\[...\\] or bare [...] / (...) as
-math delimiters."""
+When writing math, wrap every expression in LaTeX delimiters — $...$ or
+\\(...\\) for inline, $$...$$ or \\[...\\] for display. Never leave math as
+bare [...] or (...) without delimiters."""
 
 
 def _prompt_field(default: str, description: str) -> str:

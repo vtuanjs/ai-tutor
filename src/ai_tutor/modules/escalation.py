@@ -28,10 +28,10 @@ step to a single short line of prose plus at most one formula. Never pack
 several sub-computations (e.g. a sequence of P(3), P(4), P(5), ...) into one
 step — give each its own numbered step instead.
 
-When writing math, use LaTeX delimited with $...$ for inline expressions and
-$$...$$ for display equations. Never use \\[...\\] or bare [...] / (...) as
-math delimiters. This applies to the final answer too: wrap any math in it
-with $...$ (or $$...$$). Never use a multi-line LaTeX environment —
+When writing math, wrap every expression in LaTeX delimiters — $...$ or
+\\(...\\) for inline, $$...$$ or \\[...\\] for display. Never leave math as
+bare [...] or (...) without delimiters. This applies to the final answer too:
+wrap any math in it. Never use a multi-line LaTeX environment —
 \\begin{aligned}, \\begin{align*}, \\begin{cases}, \\begin{gather}, or
 similar — even inside $$...$$; these render as broken raw text here. A
 matrix is the one exception: \\begin{pmatrix}...\\end{pmatrix} or
@@ -47,7 +47,7 @@ class EscalationInput(BaseModel):
 class EscalationOutput(BaseModel):
     steps: list[str] = Field(description="Ordered, self-contained reasoning steps")
     final_answer: str = Field(
-        description="The final answer, with any math wrapped in $...$/$$...$$ delimiters"
+        description="The final answer, with any math wrapped in LaTeX delimiters"
     )
 
 

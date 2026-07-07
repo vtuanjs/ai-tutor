@@ -103,7 +103,8 @@ test:
 # (isolating whether that specific model is good/bad, not the fallback chain).
 # Pass judge_model="provider:model" to also override the judge's model.
 eval model="" judge_model="":
-    EVAL_MODEL="{{model}}" EVAL_JUDGE_MODEL="{{judge_model}}" uv run python -m ai_tutor.evals
+    HF_HUB_OFFLINE="${HF_HUB_OFFLINE:-1}" \
+        EVAL_MODEL="{{model}}" EVAL_JUDGE_MODEL="{{judge_model}}" uv run python -m ai_tutor.evals
 
 # Stress-test one domain's tool group against the live model chain — run
 # this whenever you add a tool that could plausibly be confused with an
@@ -111,7 +112,8 @@ eval model="" judge_model="":
 # Pass expect="substring" to assert the answer, tries="N" to repeat (default 5).
 # e.g. just check-tool-group chemistry "pH of hydrogen ion concentration 1e-3" expect="3"
 check-tool-group domain question expect="" tries="5":
-    uv run python -m ai_tutor.evals.tool_group_check "{{domain}}" "{{question}}" \
+    HF_HUB_OFFLINE="${HF_HUB_OFFLINE:-1}" \
+        uv run python -m ai_tutor.evals.tool_group_check "{{domain}}" "{{question}}" \
         {{ if expect != "" { "--expect=" + expect } else { "" } }} --tries "{{tries}}"
 
 # Rebuild both routing catalogs from the in-code registry/taxonomy: the
@@ -122,8 +124,12 @@ check-tool-group domain question expect="" tries="5":
 # tool or group (independently) whose content hash — name/description/schema/
 # exemplars — is unchanged since the last sync; no version to bump,
 # force="true" rebuilds all. Needs Postgres (just up + db-migrate) + embeddings.
+# Runs the embedding model offline (HF_HUB_OFFLINE=1) to skip Hub cache-validation
+# round-trips; on a fresh machine that hasn't downloaded the weights yet, force the
+# one-time download with `HF_HUB_OFFLINE=0 just sync-tools`.
 sync-tools force="false":
-    uv run python -m ai_tutor.tools.catalog \
+    HF_HUB_OFFLINE="${HF_HUB_OFFLINE:-1}" \
+        uv run python -m ai_tutor.tools.catalog \
         {{ if force =~ "true" { "--force" } else { "" } }}
 
 # List escalations with no tool covering them yet (ai_tutor.tools.escalation.admin).

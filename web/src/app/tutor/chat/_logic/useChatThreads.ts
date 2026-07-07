@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { getJSON, patchNoContent, sendNoContent } from "../../../../lib/api";
+import { ApiError, getJSON, patchNoContent, sendNoContent } from "../../../../lib/api";
 import type {
   ChatMessage,
   ChatThreadDetail,
@@ -67,6 +67,13 @@ export function useChatThreads() {
       setHasMoreMessages(detail.has_more);
       setNextBefore(detail.next_before);
     } catch (err) {
+      // A stored thread that's gone server-side (deleted, or the DB was
+      // reseeded) 404s on auto-load — that's a stale pointer, not an error
+      // worth showing. Clear it and fall back to a fresh chat.
+      if (err instanceof ApiError && err.status === 404) {
+        startNewChat();
+        return;
+      }
       setMessages((prev) => [
         ...prev,
         { role: "error", content: `Couldn't load conversation: ${err}` },

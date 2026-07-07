@@ -10,6 +10,15 @@ function withAuthHeaders(options: RequestInit, token: string | null): RequestIni
   return { ...options, headers, credentials: "include" };
 }
 
+// Carries the HTTP status so callers can branch on it (e.g. a 404 for a
+// stored-but-deleted thread is a clean reset, not an error to surface).
+export class ApiError extends Error {
+  constructor(readonly status: number, message?: string) {
+    super(message ?? `HTTP ${status}`);
+    this.name = "ApiError";
+  }
+}
+
 async function authedFetch(url: string, options: RequestInit = {}): Promise<Response> {
   const fullUrl = apiUrl(url);
   let res = await fetch(fullUrl, withAuthHeaders(options, getToken()));
@@ -33,7 +42,7 @@ async function authedFetch(url: string, options: RequestInit = {}): Promise<Resp
 
 export async function getJSON<T>(url: string): Promise<T> {
   const res = await authedFetch(url);
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  if (!res.ok) throw new ApiError(res.status);
   return res.json();
 }
 
