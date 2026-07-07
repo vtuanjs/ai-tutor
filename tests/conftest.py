@@ -46,6 +46,47 @@ def _disable_secure_cookies(monkeypatch):
     get_auth_settings.cache_clear()
 
 
+# Every env var that flips a provider/backend from "unconfigured" to
+# "configured" (an API key, or a base-URL override that itself counts as
+# credentials — e.g. OLLAMA_API_URL makes self-hosted Ollama credentialed).
+# The suite MUST run with no keys and no network, but `Settings(_env_file=None)`
+# only disables the dotenv *file* — a var a developer has exported (or that mise
+# loaded from `.env`) still leaks in through `os.environ`, breaking the
+# "disabled/unconfigured by default" assertions. Cleared per-test below.
+_AMBIENT_CONFIG_ENV_VARS = (
+    "OPENAI_API_KEY",
+    "ANTHROPIC_API_KEY",
+    "GOOGLE_API_KEY",
+    "GROQ_API_KEY",
+    "HYPERBOLIC_API_KEY",
+    "OPENROUTER_API_KEY",
+    "ANYAPI_API_KEY",
+    "ALIBABA_API_KEY",
+    "GITHUB_MODEL_KEY",
+    "OLLAMA_API_KEY",
+    "OPENAI_API_URL",
+    "OPENROUTER_API_URL",
+    "ALIBABA_OPENAI_API_URL",
+    "ANYAPI_API_URL",
+    "GROQ_API_URL",
+    "HYPERBOLIC_API_URL",
+    "GITHUB_MODELS_API_URL",
+    "OLLAMA_API_URL",
+    "REDIS_URL",
+)
+
+
+@pytest.fixture(autouse=True)
+def _hermetic_env(monkeypatch):
+    """Strip ambient provider/backend config from the environment so the suite
+    is hermetic to the developer's shell — `_env_file=None` alone doesn't cover
+    an exported `REDIS_URL`/`OLLAMA_API_KEY` (etc.), which pydantic still reads
+    from `os.environ`. A test that wants one set does so explicitly with
+    `monkeypatch.setenv`/a `Settings(...)` kwarg, which overrides this."""
+    for name in _AMBIENT_CONFIG_ENV_VARS:
+        monkeypatch.delenv(name, raising=False)
+
+
 @pytest.fixture(autouse=True)
 def _no_real_tool_routing_by_default(monkeypatch):
     """`ai_tutor.tools.router.ToolRouter` now always runs full 2-layer
