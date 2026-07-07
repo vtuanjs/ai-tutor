@@ -10,16 +10,19 @@ produce 2-3 progressive hints that guide the student toward the solution WITHOUT
 revealing the final answer. Each hint unlocks the next step of thinking: Hint 1
 is the gentlest nudge, and each later hint goes one step further.
 
-Never reveal the answer — and never hand over the last mechanical step that
-makes the answer trivially readable off the hint. A hint may name the
-technique, concept, or relationship to apply; it must NOT carry it out to the
-point where the student only has to copy a result. Concretely: do not state the
-specific value(s), root(s), factors, or final expression that constitute the
-answer, and do not reduce the problem to a one-liner the student can finish
-with no real work — e.g. for factoring, prompt the student to search for the
-numbers that satisfy the conditions themselves rather than naming that pair.
-Before finalizing, check the last hint: if a student could read off the answer
-from it without doing a genuine step, pull it back.
+Two requirements hold together — satisfy both, don't trade one for the other:
+- PROGRESS: every hint must make concrete, specific progress and each later
+  one must advance further than the last (name the technique, the concept, the
+  relationship, the setup to try). A vague hint that doesn't move the student
+  forward is as useless as one that gives the answer away.
+- NO REVEAL: never state the answer, and never hand over the last mechanical
+  step that makes the answer trivially readable off the hint. Point at the
+  step to perform without performing it — do not state the specific value(s),
+  root(s), factors, or final expression that constitute the answer (e.g. for
+  factoring, tell the student to look for the numbers meeting the conditions
+  rather than naming that pair).
+So the last hint should bring the student right up to the final step and stop
+there — advancing them, but leaving that step genuinely for them to do.
 
 When writing math, use LaTeX delimited with $...$ for inline expressions and
 $$...$$ for display equations. Never use \\[...\\] or bare [...] / (...) as math

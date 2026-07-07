@@ -13,8 +13,6 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from ai_gateway.guardrails import GuardrailName
 from ai_gateway.model_tier import ModelTier
-from ai_gateway.models import Model
-from ai_gateway.providers import Provider
 from ai_gateway.settings import get_settings as get_gateway_settings
 from ai_gateway.weight_resolver import escalate_for_input_size
 from ai_tutor.task_type import TaskType
@@ -70,28 +68,17 @@ class TutorSettings(BaseSettings):
     # resolution above for a task that needs something bespoke. Configurable
     # via env, e.g. TASK_MODEL_CHAINS='{"hint": ["ollama:qwen3:4b"]}'.
     #
-    # ESCALATION gets its own override rather than riding the shared HEAVY
-    # chain (`Settings.tier_model_chains`) verbatim: it drops
-    # `ANYAPI_GEMMA_4_26B_FREE`, the one entry there that's a genuinely weak
-    # free-tier model rather than a strong model that's merely
-    # rate/credit-limited — every other HEAVY-tier task can tolerate landing
-    # on it as a last resort, but an escalation answer that "succeeds" on a
-    # weak model degrades silently (an incomplete/wrong derivation that
-    # still returns 200, unlike every model ahead of it in the chain, which
-    # at least fails loudly and falls through) — worse than the same
-    # question failing over to the next stronger entry instead.
+    # ESCALATION and ROUTER need bespoke chains rather than a shared tier, but
+    # the concrete "<provider>:<model>" ids they name live in the gateway
+    # (`Settings.escalation_model_chain` / `Settings.router_model_chain`,
+    # alongside the other flat chains there) so no feature-layer file
+    # references a Model/Provider name — see the architecture rule "feature
+    # libraries must not know model names at all". This dict just maps the
+    # owning TaskType onto each; a TASK_MODEL_CHAINS env override still wins.
     task_model_chains: dict[TaskType, list[str]] = Field(
         default_factory=lambda: {
-            TaskType.ESCALATION: [
-                Provider.OPENROUTER.model_id(Model.GPT_4O),
-                Provider.HYPERBOLIC.model_id(Model.HYPERBOLIC_DEEPSEEK_V3),
-                Provider.GROQ.model_id(Model.GROQ_GPT_OSS_120B),
-                Provider.ANYAPI.model_id(Model.ANYAPI_CLAUDE_SONNET_5),
-                Provider.ANYAPI.model_id(Model.ANYAPI_GEMINI_2_5_PRO),
-                Provider.OLLAMA.model_id(Model.OLLAMA_GPT_OSS_120B_CLOUD),
-                Provider.ALIBABA.model_id(Model.QWEN_MAX),
-                Provider.GITHUB.model_id(Model.GPT_4O),
-            ]
+            TaskType.ESCALATION: get_gateway_settings().escalation_model_chain,
+            TaskType.ROUTER: get_gateway_settings().router_model_chain,
         }
     )
 
