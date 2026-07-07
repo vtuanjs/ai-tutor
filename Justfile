@@ -178,6 +178,16 @@ promote-escalation id:
 delete-escalation id:
     uv run python -m ai_tutor.tools.escalation.admin delete "{{id}}"
 
+# Apply this repo's Langfuse monitoring surface (score configs + dashboard
+# widgets, defined in ai_tutor.observability.langfuse_monitoring) to the server
+# your LANGFUSE_* env vars point at. Idempotent: score configs are matched by
+# name, widgets tracked in a local .langfuse-monitoring-state.json (gitignored)
+# keyed by server URL. Run it whenever you point at a new/fresh Langfuse. Two
+# steps stay manual (pin widget to a dashboard, wire an alert) — it prints them.
+langfuse-bootstrap force="false":
+    uv run python -m ai_tutor.observability \
+        {{ if force =~ "true" { "--force" } else { "" } }}
+
 # Live smoke check: one real gateway call (hits OpenRouter with your .env key —
 # costs a fraction of a cent). NOT part of `just test`, which is fully mocked.
 llm-smoke message="Reply with exactly: pong":

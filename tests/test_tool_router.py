@@ -281,8 +281,8 @@ class TestRouterDegradedSignal:
         await ToolRouter(gateway=ScriptedGateway([])).select_tools(query="q")
         degraded = self._degraded(scores)
         assert len(degraded) == 1
-        assert degraded[0]["value"] == 1.0
-        assert degraded[0]["comment"] == RouterDegradedCause.GROUP_CATALOG_ERROR
+        assert degraded[0]["value"] == RouterDegradedCause.GROUP_CATALOG_ERROR
+        assert degraded[0]["data_type"] == "CATEGORICAL"
 
     async def test_confirmation_gateway_error_chirps(self, known_settings, monkeypatch):
         scores = _capture_router_scores(monkeypatch)
@@ -291,7 +291,7 @@ class TestRouterDegradedSignal:
         await ToolRouter(gateway=gw).select_tools(query="q")
         degraded = self._degraded(scores)
         assert len(degraded) == 1
-        assert degraded[0]["comment"] == RouterDegradedCause.CONFIRM_UNAVAILABLE
+        assert degraded[0]["value"] == RouterDegradedCause.CONFIRM_UNAVAILABLE
 
     async def test_layer2_catalog_error_chirps(self, known_settings, monkeypatch):
         scores = _capture_router_scores(monkeypatch)
@@ -307,7 +307,7 @@ class TestRouterDegradedSignal:
         await ToolRouter(gateway=gw).select_tools(query="q")
         degraded = self._degraded(scores)
         assert len(degraded) == 1
-        assert degraded[0]["comment"] == RouterDegradedCause.TOOL_CATALOG_ERROR
+        assert degraded[0]["value"] == RouterDegradedCause.TOOL_CATALOG_ERROR
 
     async def test_correct_null_verdict_does_not_chirp(self, known_settings, monkeypatch):
         scores = _capture_router_scores(monkeypatch)

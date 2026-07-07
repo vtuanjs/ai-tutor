@@ -12,3 +12,5 @@ playwright-report/
 test-results/
 secrets/**
 !secrets/.gitkeep
+# Per-server ids of Langfuse widgets created by `just langfuse-bootstrap`
+.langfuse-monitoring-state.json

@@ -93,11 +93,18 @@ _ALL_GROUP_IDS = [g.value for g in ToolGroup]
 # silent, sliced by cause so a spike points at the broken layer. Emitted only on
 # the infra-failure paths, never on a correct "no domain fits" verdict.
 # Best-effort + keyless-no-op, same contract as `tool_compliance`.
+#
+# Emitted CATEGORICAL with the cause as the score *value* (not NUMERIC-1.0 with
+# the cause in a free-text comment): Langfuse's scores-numeric dashboard view
+# exposes no `comment` dimension, so a comment-carried cause can't be grouped or
+# alerted on — only a categorical value can be. The score fires *only* on
+# degradation, so there's no "healthy" datapoint to average away; the count of
+# scores is the rate, and grouping that count by value is the per-cause slice.
 _ROUTER_DEGRADED_SCORE = "router_degraded"
 
 
 class RouterDegradedCause(StrEnum):
-    """Which layer's infrastructure failed, carried as the score's comment."""
+    """Which layer's infrastructure failed, carried as the score's value."""
 
     GROUP_CATALOG_ERROR = "group_catalog_error"  # Layer 1a embedding/DB error
     CONFIRM_UNAVAILABLE = "confirm_unavailable"  # Layer 1b model chain exhausted
@@ -105,7 +112,7 @@ class RouterDegradedCause(StrEnum):
 
 
 def _emit_router_degraded(cause: RouterDegradedCause) -> None:
-    score_current_trace(name=_ROUTER_DEGRADED_SCORE, value=1.0, data_type="NUMERIC", comment=cause)
+    score_current_trace(name=_ROUTER_DEGRADED_SCORE, value=cause, data_type="CATEGORICAL")
 
 
 @dataclass
