@@ -18,8 +18,8 @@ class FakeEscalationStore:
         self.deleted_ids: list[str] = []
         self.list_calls: list[dict] = []
 
-    async def list_pending(self, *, tool_group=None, limit=50):
-        self.list_calls.append({"tool_group": tool_group, "limit": limit})
+    async def list_pending(self, *, tool_domain=None, limit=50):
+        self.list_calls.append({"tool_domain": tool_domain, "limit": limit})
         return self.pending
 
     async def mark_promoted(self, escalation_id):
@@ -44,7 +44,7 @@ def _patch_store(monkeypatch, store):
 async def test_list_prints_pending_rows(monkeypatch, capsys):
     row = SimpleNamespace(
         id="abc",
-        tool_group="escalation",
+        tool_domain="escalation",
         source="ai_tutor",
         name=None,
         status="NEW",
@@ -62,7 +62,7 @@ async def test_list_prints_pending_rows(monkeypatch, capsys):
     assert "abc" in out
     assert "q" in out
     assert "42" in out
-    assert store.list_calls == [{"tool_group": None, "limit": 50}]
+    assert store.list_calls == [{"tool_domain": None, "limit": 50}]
 
 
 async def test_list_with_no_pending_rows(monkeypatch, capsys):

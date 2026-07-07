@@ -37,7 +37,7 @@ export default function AdminPage() {
     },
     { title: "Question", dataIndex: "question", ellipsis: true },
     { title: "Source", dataIndex: "source", width: 120 },
-    { title: "Group", dataIndex: "tool_group", width: 130 },
+    { title: "Domain", dataIndex: "tool_domain", width: 130 },
     {
       title: "Created",
       dataIndex: "created_at",

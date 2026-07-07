@@ -65,7 +65,7 @@ def test_categorical_score_config_body():
     body = spec.request_body()
     assert body["dataType"] == "CATEGORICAL"
     assert body["categories"] == [
-        {"label": "group_catalog_error", "value": 0},
+        {"label": "domain_catalog_error", "value": 0},
         {"label": "confirm_unavailable", "value": 1},
         {"label": "tool_catalog_error", "value": 2},
     ]

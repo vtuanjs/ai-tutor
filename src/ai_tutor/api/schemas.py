@@ -59,7 +59,7 @@ class EscalationSummary(BaseModel):
     the full reply payload (`model_dump`ed from `storages.ToolEscalation`)."""
 
     id: str
-    tool_group: str
+    tool_domain: str
     source: str
     name: str | None
     status: EscalationStatus

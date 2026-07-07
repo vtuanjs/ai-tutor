@@ -1,5 +1,5 @@
 """Tests for the Layer-2 tool catalog: PostgresToolCatalogStore's
-group-scoped retrieval, which ranks each tool by the MAX similarity across
+domain-scoped retrieval, which ranks each tool by the MAX similarity across
 its `ai_tool_exemplars` rows (not a single description vector), plus
 upsert/replace_exemplars/prune, and the `sync_tool_catalog` job that
 populates it from the in-code registry. In-memory SQLite, stubbed embeddings
@@ -12,8 +12,8 @@ from contextlib import asynccontextmanager
 import pytest
 from sqlmodel import select
 
-from ai_tutor.tool_names import ToolGroup
-from ai_tutor.tools import RAW_TOOLS_BY_GROUP, TOOL_GROUP_DESCRIPTIONS, TOOL_GROUP_OF
+from ai_tutor.tool_names import ToolDomain
+from ai_tutor.tools import RAW_TOOLS_BY_DOMAIN, TOOL_DOMAIN_DESCRIPTIONS, TOOL_DOMAIN_OF
 from ai_tutor.tools.catalog import (
     _dedup,
     sync_tool_catalog,
@@ -23,9 +23,9 @@ from ai_tutor.tools.catalog import (
 from storages.postgres import (
     AiTool,
     AiToolExemplar,
-    AiToolGroup,
+    AiToolDomain,
     PostgresToolCatalogStore,
-    PostgresToolGroupCatalogStore,
+    PostgresToolDomainCatalogStore,
 )
 
 
@@ -37,75 +37,63 @@ async def store(sqlite_session_factory):
 
 async def _seed(store):
     # Two math tools and one text tool; each ranked by its exemplar vector.
-    await store.upsert(
-        name="add", group_id="math", description="add", schema_json={}, embedding=None
-    )
+    await store.upsert(name="add", domain_id="math", description="add", schema_json={})
     await store.replace_exemplars(
-        tool_name="add", group_id="math", exemplars=[("add", [1.0, 0.0, 0.0])]
+        tool_name="add", domain_id="math", exemplars=[("add", [1.0, 0.0, 0.0])]
     )
-    await store.upsert(
-        name="mul", group_id="math", description="mul", schema_json={}, embedding=None
-    )
+    await store.upsert(name="mul", domain_id="math", description="mul", schema_json={})
     await store.replace_exemplars(
-        tool_name="mul", group_id="math", exemplars=[("mul", [0.0, 1.0, 0.0])]
+        tool_name="mul", domain_id="math", exemplars=[("mul", [0.0, 1.0, 0.0])]
     )
-    await store.upsert(
-        name="upper", group_id="text", description="upper", schema_json={}, embedding=None
-    )
+    await store.upsert(name="upper", domain_id="text", description="upper", schema_json={})
     await store.replace_exemplars(
-        tool_name="upper", group_id="text", exemplars=[("upper", [1.0, 0.0, 0.0])]
+        tool_name="upper", domain_id="text", exemplars=[("upper", [1.0, 0.0, 0.0])]
     )
 
 
 class TestRetrieve:
-    async def test_ranks_by_similarity_within_group(self, store):
+    async def test_ranks_by_similarity_within_domain(self, store):
         await _seed(store)
         # Closest to "add"'s [1,0,0]; "upper" shares that vector but is a
-        # different group and must not leak in.
-        names = await store.retrieve(group_id="math", embedding=[0.9, 0.1, 0.0], limit=5)
+        # different domain and must not leak in.
+        names = await store.retrieve(domain_id="math", embedding=[0.9, 0.1, 0.0], limit=5)
         assert names == ["add", "mul"]
 
     async def test_respects_limit(self, store):
         await _seed(store)
-        names = await store.retrieve(group_id="math", embedding=[0.9, 0.1, 0.0], limit=1)
+        names = await store.retrieve(domain_id="math", embedding=[0.9, 0.1, 0.0], limit=1)
         assert names == ["add"]
 
-    async def test_group_scoped(self, store):
+    async def test_domain_scoped(self, store):
         await _seed(store)
-        names = await store.retrieve(group_id="text", embedding=[1.0, 0.0, 0.0], limit=5)
+        names = await store.retrieve(domain_id="text", embedding=[1.0, 0.0, 0.0], limit=5)
         assert names == ["upper"]
 
     async def test_none_embedding_returns_empty(self, store):
         await _seed(store)
-        assert await store.retrieve(group_id="math", embedding=None, limit=5) == []
+        assert await store.retrieve(domain_id="math", embedding=None, limit=5) == []
 
     async def test_skips_rows_without_embedding(self, store):
         await _seed(store)
-        await store.upsert(
-            name="noemb", group_id="math", description="x", schema_json={}, embedding=None
-        )
-        await store.replace_exemplars(tool_name="noemb", group_id="math", exemplars=[("x", None)])
-        names = await store.retrieve(group_id="math", embedding=[0.9, 0.1, 0.0], limit=5)
+        await store.upsert(name="noemb", domain_id="math", description="x", schema_json={})
+        await store.replace_exemplars(tool_name="noemb", domain_id="math", exemplars=[("x", None)])
+        names = await store.retrieve(domain_id="math", embedding=[0.9, 0.1, 0.0], limit=5)
         assert "noemb" not in names
 
     async def test_ranked_by_max_similarity_across_exemplars(self, store):
         # 'calc' has a far and a near exemplar; it wins on the near one (MAX,
         # not average) over 'other' whose single exemplar is only middling.
-        await store.upsert(
-            name="calc", group_id="math", description="c", schema_json={}, embedding=None
-        )
+        await store.upsert(name="calc", domain_id="math", description="c", schema_json={})
         await store.replace_exemplars(
             tool_name="calc",
-            group_id="math",
+            domain_id="math",
             exemplars=[("far", [0.0, 1.0, 0.0]), ("near", [1.0, 0.0, 0.0])],
         )
-        await store.upsert(
-            name="other", group_id="math", description="o", schema_json={}, embedding=None
-        )
+        await store.upsert(name="other", domain_id="math", description="o", schema_json={})
         await store.replace_exemplars(
-            tool_name="other", group_id="math", exemplars=[("mid", [0.6, 0.6, 0.0])]
+            tool_name="other", domain_id="math", exemplars=[("mid", [0.6, 0.6, 0.0])]
         )
-        names = await store.retrieve(group_id="math", embedding=[1.0, 0.0, 0.0], limit=5)
+        names = await store.retrieve(domain_id="math", embedding=[1.0, 0.0, 0.0], limit=5)
         assert names[0] == "calc"
 
 
@@ -113,17 +101,15 @@ class TestUpsert:
     async def test_updates_existing_row_in_place(self, store, sqlite_session_factory):
         await store.upsert(
             name="add",
-            group_id="math",
+            domain_id="math",
             description="old",
             schema_json={},
-            embedding=[1.0, 0.0, 0.0],
         )
         await store.upsert(
             name="add",
-            group_id="math",
+            domain_id="math",
             description="new",
             schema_json={"k": 1},
-            embedding=[0.0, 1.0, 0.0],
         )
         async with sqlite_session_factory() as session:
             rows = (await session.exec(select(AiTool).where(AiTool.name == "add"))).all()
@@ -134,14 +120,12 @@ class TestUpsert:
 
 class TestReplaceExemplars:
     async def test_overwrites_prior_exemplars(self, store, sqlite_session_factory):
-        await store.upsert(
-            name="add", group_id="math", description="add", schema_json={}, embedding=None
-        )
+        await store.upsert(name="add", domain_id="math", description="add", schema_json={})
         await store.replace_exemplars(
-            tool_name="add", group_id="math", exemplars=[("a", [1.0]), ("b", None)]
+            tool_name="add", domain_id="math", exemplars=[("a", [1.0]), ("b", None)]
         )
         embedded = await store.replace_exemplars(
-            tool_name="add", group_id="math", exemplars=[("c", [1.0])]
+            tool_name="add", domain_id="math", exemplars=[("c", [1.0])]
         )
         assert embedded == 1  # only the non-None embedding counts
         async with sqlite_session_factory() as session:
@@ -173,7 +157,7 @@ class TestPrune:
 
 class TestSchemaHelpers:
     def test_discovery_text_and_schema(self):
-        tool = RAW_TOOLS_BY_GROUP[ToolGroup.MATH][0]
+        tool = RAW_TOOLS_BY_DOMAIN[ToolDomain.MATH][0]
         text = tool_discovery_text(tool)
         assert tool.name in text and tool.description in text
         schema = tool_schema_json(tool)
@@ -188,12 +172,14 @@ def _patch_catalog_providers(monkeypatch, sqlite_session_factory):
             yield PostgresToolCatalogStore(session)
 
     @asynccontextmanager
-    async def fake_group_provider():
+    async def fake_domain_provider():
         async with sqlite_session_factory() as session:
-            yield PostgresToolGroupCatalogStore(session)
+            yield PostgresToolDomainCatalogStore(session)
 
     monkeypatch.setattr("ai_tutor.tools.catalog.get_tool_catalog_store", fake_tool_provider)
-    monkeypatch.setattr("ai_tutor.tools.catalog.get_tool_group_catalog_store", fake_group_provider)
+    monkeypatch.setattr(
+        "ai_tutor.tools.catalog.get_tool_domain_catalog_store", fake_domain_provider
+    )
 
 
 class TestSyncToolCatalog:
@@ -205,25 +191,25 @@ class TestSyncToolCatalog:
 
         result = await sync_tool_catalog(embed=fake_embed)
 
-        total_tools = sum(len(tools) for tools in RAW_TOOLS_BY_GROUP.values())
+        total_tools = sum(len(tools) for tools in RAW_TOOLS_BY_DOMAIN.values())
         assert result.tools_upserted == total_tools
         assert result.tools_pruned == 0
         # Every tool gets at least its discovery-text exemplar embedded.
         assert result.tool_exemplars_embedded >= total_tools
-        assert result.groups_upserted == len(TOOL_GROUP_DESCRIPTIONS)
-        assert result.groups_pruned == 0
-        # Every group gets at least its description exemplar embedded.
-        assert result.group_exemplars_embedded >= len(TOOL_GROUP_DESCRIPTIONS)
+        assert result.domains_upserted == len(TOOL_DOMAIN_DESCRIPTIONS)
+        assert result.domains_pruned == 0
+        # Every domain gets at least its description exemplar embedded.
+        assert result.domain_exemplars_embedded >= len(TOOL_DOMAIN_DESCRIPTIONS)
 
         async with sqlite_session_factory() as session:
             rows = (await session.exec(select(AiTool))).all()
-            group_rows = (await session.exec(select(AiToolGroup))).all()
+            domain_rows = (await session.exec(select(AiToolDomain))).all()
             exemplar_rows = (await session.exec(select(AiToolExemplar))).all()
         assert len(rows) == total_tools
-        # Every row is tagged with the group its tool belongs to.
+        # Every row is tagged with the domain its tool belongs to.
         for row in rows:
-            assert row.group_id == TOOL_GROUP_OF[row.name].value
-        assert {row.group_id for row in group_rows} == {g.value for g in ToolGroup}
+            assert row.domain_id == TOOL_DOMAIN_OF[row.name].value
+        assert {row.id for row in domain_rows} == {g.value for g in ToolDomain}
         # Every tool has at least one exemplar row (its discovery text).
         assert {r.tool_name for r in exemplar_rows} == {r.name for r in rows}
 
@@ -231,22 +217,20 @@ class TestSyncToolCatalog:
         _patch_catalog_providers(monkeypatch, sqlite_session_factory)
 
         # A stale row for a tool no longer in the registry, and a stale
-        # group no longer in the taxonomy.
+        # domain no longer in the taxonomy.
         async with sqlite_session_factory() as session:
             store = PostgresToolCatalogStore(session)
-            await store.upsert(
-                name="_gone", group_id="math", description="x", schema_json={}, embedding=[1.0]
-            )
+            await store.upsert(name="_gone", domain_id="math", description="x", schema_json={})
         async with sqlite_session_factory() as session:
-            group_store = PostgresToolGroupCatalogStore(session)
-            await group_store.upsert(group_id="_gone", description="x", embedding=[1.0])
+            domain_store = PostgresToolDomainCatalogStore(session)
+            await domain_store.upsert(domain_id="_gone", description="x")
 
         async def none_embed(_text: str):
             return None
 
         result = await sync_tool_catalog(embed=none_embed)
         assert result.tools_pruned == 1
-        assert result.groups_pruned == 1
+        assert result.domains_pruned == 1
 
 
 class TestSyncVersioning:
@@ -260,21 +244,21 @@ class TestSyncVersioning:
             calls["n"] += 1
             return [1.0, 0.0, 0.0]
 
-        total_tools = sum(len(tools) for tools in RAW_TOOLS_BY_GROUP.values())
+        total_tools = sum(len(tools) for tools in RAW_TOOLS_BY_DOMAIN.values())
 
         first = await sync_tool_catalog(embed=counting_embed)
         assert first.tools_skipped == 0
-        assert first.groups_skipped == 0
+        assert first.domains_skipped == 0
         assert calls["n"] > 0  # embedded on the first run
 
         calls["n"] = 0
         second = await sync_tool_catalog(embed=counting_embed)
-        # Every tool and group hash matches now → skip them all, embed nothing.
+        # Every tool and domain hash matches now → skip them all, embed nothing.
         assert second.tools_skipped == total_tools
-        assert second.groups_skipped == len(TOOL_GROUP_DESCRIPTIONS)
+        assert second.domains_skipped == len(TOOL_DOMAIN_DESCRIPTIONS)
         assert calls["n"] == 0
         assert second.tool_exemplars_embedded == 0
-        assert second.group_exemplars_embedded == 0
+        assert second.domain_exemplars_embedded == 0
 
         # The exemplars from the first run are still there (not pruned).
         async with sqlite_session_factory() as session:
@@ -290,8 +274,8 @@ class TestSyncVersioning:
 
         await sync_tool_catalog(embed=fake_embed)  # everything at its code hash
 
-        total_tools = sum(len(tools) for tools in RAW_TOOLS_BY_GROUP.values())
-        changed_tool = RAW_TOOLS_BY_GROUP[ToolGroup.MATH][0].name
+        total_tools = sum(len(tools) for tools in RAW_TOOLS_BY_DOMAIN.values())
+        changed_tool = RAW_TOOLS_BY_DOMAIN[ToolDomain.MATH][0].name
 
         from ai_tutor.tools.catalog import tool_content_hash as real_hash
 
@@ -301,13 +285,13 @@ class TestSyncVersioning:
 
         monkeypatch.setattr("ai_tutor.tools.catalog.tool_content_hash", changed)
         result = await sync_tool_catalog(embed=fake_embed)
-        # Only one tool's hash changed → every other tool and every group skipped.
+        # Only one tool's hash changed → every other tool and every domain skipped.
         assert result.tools_skipped == total_tools - 1
         assert result.tools_upserted == 1
-        assert result.groups_skipped == len(TOOL_GROUP_DESCRIPTIONS)
+        assert result.domains_skipped == len(TOOL_DOMAIN_DESCRIPTIONS)
         assert result.tool_exemplars_embedded > 0  # the changed tool re-embedded
 
-    async def test_changing_one_group_hash_resyncs_only_it(
+    async def test_changing_one_domain_hash_resyncs_only_it(
         self, sqlite_session_factory, monkeypatch
     ):
         _patch_catalog_providers(monkeypatch, sqlite_session_factory)
@@ -317,20 +301,20 @@ class TestSyncVersioning:
 
         await sync_tool_catalog(embed=fake_embed)
 
-        total_tools = sum(len(tools) for tools in RAW_TOOLS_BY_GROUP.values())
+        total_tools = sum(len(tools) for tools in RAW_TOOLS_BY_DOMAIN.values())
 
-        from ai_tutor.tools.catalog import group_content_hash as real_hash
+        from ai_tutor.tools.catalog import domain_content_hash as real_hash
 
-        def changed(group):
-            base = real_hash(group)
-            return base + "-changed" if group is ToolGroup.MATH else base
+        def changed(domain):
+            base = real_hash(domain)
+            return base + "-changed" if domain is ToolDomain.MATH else base
 
-        monkeypatch.setattr("ai_tutor.tools.catalog.group_content_hash", changed)
+        monkeypatch.setattr("ai_tutor.tools.catalog.domain_content_hash", changed)
         result = await sync_tool_catalog(embed=fake_embed)
-        # Only MATH's group hash changed → no tool re-syncs, only that group.
+        # Only MATH's domain hash changed → no tool re-syncs, only that domain.
         assert result.tools_skipped == total_tools
-        assert result.groups_skipped == len(TOOL_GROUP_DESCRIPTIONS) - 1
-        assert result.groups_upserted == 1
+        assert result.domains_skipped == len(TOOL_DOMAIN_DESCRIPTIONS) - 1
+        assert result.domains_upserted == 1
 
     async def test_force_rebuilds_everything(self, sqlite_session_factory, monkeypatch):
         _patch_catalog_providers(monkeypatch, sqlite_session_factory)
@@ -341,7 +325,7 @@ class TestSyncVersioning:
         await sync_tool_catalog(embed=fake_embed)
         result = await sync_tool_catalog(embed=fake_embed, force=True)
         assert result.tools_skipped == 0
-        assert result.groups_skipped == 0
+        assert result.domains_skipped == 0
         assert result.tool_exemplars_embedded > 0
 
 

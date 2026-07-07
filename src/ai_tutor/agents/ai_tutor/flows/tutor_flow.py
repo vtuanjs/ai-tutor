@@ -25,8 +25,8 @@ from ai_tutor.modules.base import ModuleConfig
 from ai_tutor.modules.hint import HintInput, HintModule, HintOutput
 from ai_tutor.modules.solution import SolutionInput, SolutionModule, SolutionOutput
 from ai_tutor.settings import get_settings as get_tutor_settings
-from ai_tutor.tool_names import GroupToolName
-from ai_tutor.tools import GROUP_TOOLS, TOOL_REGISTRY, resolve_tools
+from ai_tutor.tool_names import DomainToolName
+from ai_tutor.tools import DOMAIN_TOOLS, TOOL_REGISTRY, resolve_tools
 from ai_tutor.tools.escalation.agent import STABILITY_NOTE
 from ai_tutor.tools.router import ToolRouter, ToolSelection
 
@@ -53,10 +53,10 @@ _FORCE_TOOL_CHOICE = "required"
 _TOOL_COMPLIANCE_SCORE = "tool_compliance"
 _SCORE_COMMENT_MAX_CHARS = 200
 
-# Group tools (e.g. "math_tools_agent") delegate to a sub-agent; every other
+# Domain tools (e.g. "math_tools_agent") delegate to a sub-agent; every other
 # granted tool executes directly. Distinguishes "delegating" from
 # "calling_tool" status events without guessing from the tool name.
-_GROUP_TOOL_NAMES = frozenset(tool.name for tool in GROUP_TOOLS)
+_DOMAIN_TOOL_NAMES = frozenset(tool.name for tool in DOMAIN_TOOLS)
 
 
 class TutorFlow:
@@ -64,7 +64,7 @@ class TutorFlow:
         self.state = state
         self.context = context
         self.gateway = gateway or get_gateway()
-        # 2-layer tool routing: narrows a task's granted group tools to the
+        # 2-layer tool routing: narrows a task's granted domain tools to the
         # relevant raw tools per query (see ai_tutor.tools.router). Shares
         # this flow's gateway so its Layer-1 router call rides the same
         # fallback chain (and the same stub in tests).
@@ -317,10 +317,10 @@ class TutorFlow:
         observation, so the turn's persisted trajectory still reads as a
         normal tool round. Returns None if escalation isn't bound (it always
         is in practice) or the query is empty (nothing to escalate)."""
-        escalation = tools_by_name.get(GroupToolName.ESCALATION)
+        escalation = tools_by_name.get(DomainToolName.ESCALATION)
         if escalation is None or not query:
             return None
-        call = {"name": GroupToolName.ESCALATION.value, "args": {"query": query}, "id": uuid7()}
+        call = {"name": DomainToolName.ESCALATION.value, "args": {"query": query}, "id": uuid7()}
         logger.info("tool-loop: model skipped tools on a matched domain; forcing escalation")
         observation = await self._run_tool_call(call, tools_by_name)
         request = AIMessage(content="", tool_calls=[call])
@@ -342,7 +342,7 @@ class TutorFlow:
             (
                 message.content
                 for message in reversed(produced)
-                if isinstance(message, ToolMessage) and message.name == GroupToolName.ESCALATION
+                if isinstance(message, ToolMessage) and message.name == DomainToolName.ESCALATION
             ),
             None,
         )
@@ -359,7 +359,7 @@ class TutorFlow:
         if not query:
             # Can't embed nothing to route on — resolve any raw-tool-name
             # override as-is, still with escalation always available.
-            escalation = TOOL_REGISTRY[GroupToolName.ESCALATION]
+            escalation = TOOL_REGISTRY[DomainToolName.ESCALATION]
             return ToolSelection(tools=[*resolve_tools(self.context.chat_tool_names), escalation])
         return await self.tool_router.select_tools(
             query=query, raw_tool_names=self.context.chat_tool_names
@@ -434,11 +434,11 @@ class TutorFlow:
 
     async def _run_tool_call(self, call: dict, tools_by_name: dict[str, BaseTool]) -> ToolMessage:
         """Emit the right status for one requested tool call (delegating for a
-        group tool, calling_tool otherwise), execute it, and return the
+        domain tool, calling_tool otherwise), execute it, and return the
         observation — shared by `chat_reply`'s loop and the hint/solution
         tool-context pre-round, which then do their own bookkeeping."""
         name = call["name"]
-        if name in _GROUP_TOOL_NAMES:
+        if name in _DOMAIN_TOOL_NAMES:
             emit_status(StatusStage.DELEGATING, agent=name)
         else:
             emit_status(StatusStage.CALLING_TOOL, tool=name)

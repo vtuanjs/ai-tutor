@@ -1,5 +1,5 @@
 """Ad hoc tool-selection stress check for one domain's raw tools, run
-directly against the live model chain (`just check-tool-group`) — separate
+directly against the live model chain (`just check-tool-domain`) — separate
 from the golden-set runner (`ai_tutor.evals.__main__`), which asserts a
 fixed set of curated cases.
 
@@ -17,7 +17,7 @@ Binds the domain's `RAW_TOOLS` directly to one bounded Reason->Act->Observe
 loop (mirroring how the 2-layer router binds them in production, minus the
 routing step itself — this always exercises the full domain's tool set) and
 reports the final text answer, same shape as before the per-domain sub-agent
-(`ai_tutor.tools.group_agent.ToolGroupAgent`, removed once the router started
+(`ai_tutor.tools.domain_agent.ToolDomainAgent`, removed once the router started
 binding raw tools directly in every case) was removed.
 """
 

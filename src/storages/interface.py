@@ -179,7 +179,7 @@ class EmbeddingCacheStore(Protocol):
 class ToolCatalogStore(Protocol):
     """Contract for the Layer-2 tool catalog (`storages.postgres.AiTool`) the
     2-layer tool router retrieves against: `retrieve` runs the
-    `group_id`-filtered, embedding-ranked lookup that collapses a domain's
+    `domain_id`-filtered, embedding-ranked lookup that collapses a domain's
     tools to the top-`limit` most relevant to a query; `upsert`/`prune` keep
     the catalog in sync with the in-code `TOOL_REGISTRY` (called by
     `ai_tutor.tools.catalog.sync_tool_catalog`). `retrieve` returns tool
@@ -192,7 +192,7 @@ class ToolCatalogStore(Protocol):
     async def retrieve(
         self,
         *,
-        group_id: str,
+        domain_id: str,
         embedding: list[float] | None,
         limit: int,
         metadata_filter: dict[str, Any] | None = None,
@@ -209,21 +209,20 @@ class ToolCatalogStore(Protocol):
         self,
         *,
         name: str,
-        group_id: str,
+        domain_id: str,
         description: str,
         schema_json: dict[str, Any],
-        embedding: list[float] | None,
         content_hash: str = "",
         tool_metadata: dict[str, Any] | None = None,
     ) -> None: ...
 
     async def replace_exemplars(
-        self, *, tool_name: str, group_id: str, exemplars: Sequence[tuple[str, list[float] | None]]
+        self, *, tool_name: str, domain_id: str, exemplars: Sequence[tuple[str, list[float] | None]]
     ) -> int:
         """Replace a tool's Layer-2 retrieval exemplars (`ai_tool_exemplars`)
         with the given `(text, embedding)` pairs — a full rewrite per sync.
-        `retrieve` ranks a tool by MAX similarity across these, not its
-        `AiTool.embedding`. Returns how many got a non-`None` embedding."""
+        `retrieve` ranks a tool by MAX similarity across these; the tool row
+        itself has no embedding. Returns how many got a non-`None` embedding."""
         ...
 
     async def prune(self, keep_names: Sequence[str]) -> int:
@@ -233,59 +232,57 @@ class ToolCatalogStore(Protocol):
         ...
 
 
-class ToolGroupCatalogStore(Protocol):
-    """Contract for the Layer-1 group catalog (`storages.postgres.
-    AiToolGroup`) the 2-layer tool router's Layer 1 narrows against before
+class ToolDomainCatalogStore(Protocol):
+    """Contract for the Layer-1 domain catalog (`storages.postgres.
+    AiToolDomain`) the 2-layer tool router's Layer 1 narrows against before
     `ai_tutor.modules.router.RouterModule` confirms one candidate:
-    `retrieve` runs a `group_id IN (allowed_group_ids)`-filtered,
-    embedding-ranked lookup returning the top-`limit` candidate group ids for
+    `retrieve` runs a `domain_id IN (allowed_domain_ids)`-filtered,
+    embedding-ranked lookup returning the top-`limit` candidate domain ids for
     a query — unlike `ToolCatalogStore.retrieve`, which filters to one
-    group, this searches across every group a task is allowed to use at
+    domain, this searches across every domain a task is allowed to use at
     once, since Layer 1 doesn't know the domain yet. `upsert`/`prune` keep
-    the catalog in sync with the in-code `ToolGroup` taxonomy (called by
+    the catalog in sync with the in-code `ToolDomain` taxonomy (called by
     `ai_tutor.tools.catalog.sync_tool_catalog`). Backed by Postgres+pgvector
-    — see `storages.postgres.PostgresToolGroupCatalogStore`."""
+    — see `storages.postgres.PostgresToolDomainCatalogStore`."""
 
     async def retrieve(
-        self, *, allowed_group_ids: list[str], embedding: list[float] | None, limit: int
+        self, *, allowed_domain_ids: list[str], embedding: list[float] | None, limit: int
     ) -> list[str]: ...
 
-    async def upsert(
-        self, *, group_id: str, description: str, embedding: list[float] | None
-    ) -> None: ...
+    async def upsert(self, *, domain_id: str, description: str) -> None: ...
 
     async def replace_exemplars(
-        self, *, group_id: str, exemplars: Sequence[tuple[str, list[float] | None]]
+        self, *, domain_id: str, exemplars: Sequence[tuple[str, list[float] | None]]
     ) -> int:
-        """Replace a group's Layer-1a retrieval exemplars
-        (`ai_tool_group_exemplars`) with the given `(text, embedding)` pairs —
-        a full rewrite per sync. `retrieve` ranks a group by MAX similarity
-        across these, not its `AiToolGroup.embedding`. Returns how many got a
-        non-`None` embedding."""
+        """Replace a domain's Layer-1a retrieval exemplars
+        (`ai_tool_domain_exemplars`) with the given `(text, embedding)` pairs —
+        a full rewrite per sync. `retrieve` ranks a domain by MAX similarity
+        across these; the domain row itself has no embedding. Returns how many
+        got a non-`None` embedding."""
         ...
 
     async def get_catalog_hashes(self) -> dict[str, str]:
-        """`{group_id: catalog_hash}` for every catalogued group — the
+        """`{domain_id: catalog_hash}` for every catalogued domain — the
         last-synced per-domain content hash, which `sync_tool_catalog` compares
         against the in-code `domain_content_hash` to skip unchanged domains. A
-        group absent from the map has never been synced."""
+        domain absent from the map has never been synced."""
         ...
 
-    async def set_catalog_hash(self, group_id: str, content_hash: str) -> None:
+    async def set_catalog_hash(self, domain_id: str, content_hash: str) -> None:
         """Record the content hash a domain was just synced at (no-op if the
-        group row is absent)."""
+        domain row is absent)."""
         ...
 
-    async def prune(self, keep_group_ids: Sequence[str]) -> int:
-        """Delete catalog rows whose `group_id` is not in `keep_group_ids`
+    async def prune(self, keep_domain_ids: Sequence[str]) -> int:
+        """Delete catalog rows whose `domain_id` is not in `keep_domain_ids`
         (domains removed from the code), along with their orphaned exemplars.
-        Returns the number of group rows deleted."""
+        Returns the number of domain rows deleted."""
         ...
 
 
 class EscalationStore(Protocol):
     """Contract for the `tool_escalations` audit trail — a computational
-    question none of the domain tool groups could answer with their own
+    question none of the domain tool domains could answer with their own
     tools, and the stronger-model, thinking-mode answer generated instead.
     See `storages.postgres.models.ToolEscalation` for field meanings. Pure
     record-keeping: reuse of a semantically similar prior answer is a
@@ -299,7 +296,7 @@ class EscalationStore(Protocol):
     async def save(
         self,
         *,
-        tool_group: str,
+        tool_domain: str,
         question: str,
         model_chain: list[str],
         thinking_budget_tokens: int,
@@ -311,7 +308,7 @@ class EscalationStore(Protocol):
     ) -> ToolEscalation: ...
 
     async def list_pending(
-        self, *, tool_group: str | None = None, limit: int = DEFAULT_PENDING_ESCALATION_LIMIT
+        self, *, tool_domain: str | None = None, limit: int = DEFAULT_PENDING_ESCALATION_LIMIT
     ) -> list[ToolEscalation]: ...
 
     async def list_all(
@@ -319,7 +316,7 @@ class EscalationStore(Protocol):
         *,
         status: EscalationStatus | None = None,
         source: str | None = None,
-        tool_group: str | None = None,
+        tool_domain: str | None = None,
         limit: int,
         offset: int,
     ) -> tuple[Sequence[ToolEscalation], bool]: ...

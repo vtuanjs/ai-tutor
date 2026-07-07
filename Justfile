@@ -138,22 +138,22 @@ eval model="" judge_model="":
     HF_HUB_OFFLINE="${HF_HUB_OFFLINE:-1}" \
         EVAL_MODEL="{{model}}" EVAL_JUDGE_MODEL="{{judge_model}}" uv run python -m ai_tutor.evals
 
-# Stress-test one domain's tool group against the live model chain — run
+# Stress-test one domain's tool domain against the live model chain — run
 # this whenever you add a tool that could plausibly be confused with an
-# existing one in the same group (see ai_tutor.evals.tool_group_check).
+# existing one in the same domain (see ai_tutor.evals.tool_domain_check).
 # Pass expect="substring" to assert the answer, tries="N" to repeat (default 5).
-# e.g. just check-tool-group chemistry "pH of hydrogen ion concentration 1e-3" expect="3"
-check-tool-group domain question expect="" tries="5":
+# e.g. just check-tool-domain chemistry "pH of hydrogen ion concentration 1e-3" expect="3"
+check-tool-domain domain question expect="" tries="5":
     HF_HUB_OFFLINE="${HF_HUB_OFFLINE:-1}" \
-        uv run python -m ai_tutor.evals.tool_group_check "{{domain}}" "{{question}}" \
+        uv run python -m ai_tutor.evals.tool_domain_check "{{domain}}" "{{question}}" \
         {{ if expect != "" { "--expect=" + expect } else { "" } }} --tries "{{tries}}"
 
 # Rebuild both routing catalogs from the in-code registry/taxonomy: the
 # Rebuild the tool-router catalogs + their exemplar retrieval indexes
-# (ai_tool_exemplars / ai_tool_group_exemplars) from the in-code
-# registry/taxonomy + TOOL_EXEMPLARS/GROUP_EXEMPLARS — embeds each example
+# (ai_tool_exemplars / ai_tool_domain_exemplars) from the in-code
+# registry/taxonomy + TOOL_EXEMPLARS/DOMAIN_EXEMPLARS — embeds each example
 # query and upserts, pruning removed tools/domains. Skips re-embedding any
-# tool or group (independently) whose content hash — name/description/schema/
+# tool or domain (independently) whose content hash — name/description/schema/
 # exemplars — is unchanged since the last sync; no version to bump,
 # force="true" rebuilds all. Needs Postgres (just up + db-migrate) + embeddings.
 # Runs the embedding model offline (HF_HUB_OFFLINE=1) to skip Hub cache-validation
@@ -165,9 +165,9 @@ sync-tools force="false":
         {{ if force =~ "true" { "--force" } else { "" } }}
 
 # List escalations with no tool covering them yet (ai_tutor.tools.escalation.admin).
-list-escalations tool_group="" limit="50":
+list-escalations tool_domain="" limit="50":
     uv run python -m ai_tutor.tools.escalation.admin list \
-        {{ if tool_group != "" { "--tool-group=" + tool_group } else { "" } }} --limit "{{limit}}"
+        {{ if tool_domain != "" { "--tool-domain=" + tool_domain } else { "" } }} --limit "{{limit}}"
 
 # Mark an escalation as covered by a real tool now — excludes it from the
 # semantic-reuse cache immediately; the row stays as history unless deleted.

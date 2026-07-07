@@ -2,10 +2,10 @@
 
 > Cập nhật: **không còn allowlist theo task nữa.** Trước đây mỗi task
 > (chat/hint/solution) phải liệt kê domain nào được dùng trong
-> `TutorSettings.task_tools` (7 dòng `GroupToolName.MATH`, `TEXT`, ...).
+> `TutorSettings.task_tools` (7 dòng `DomainToolName.MATH`, `TEXT`, ...).
 > Vì Layer 1a đã tự tìm domain bằng vector rồi, danh sách đó chỉ gây "loạn"
 > khi số domain tăng lên (100 domain thì phải liệt kê 100 dòng). Giờ mọi
-> task luôn tìm kiếm trên **toàn bộ** catalog `ai_tool_groups` — không giới
+> task luôn tìm kiếm trên **toàn bộ** catalog `ai_tool_domains` — không giới
 > hạn. `task_tools` chỉ còn là 1 "cửa thoát" hẹp: nếu bạn set nó thành 1
 > danh sách raw tool name cụ thể, request đó **bỏ qua routing hoàn toàn**
 > và bind đúng những tool đó (dùng cho test offline, hoặc khi muốn ép cứng
@@ -37,15 +37,15 @@ Router (Layer 1a: vector, KHÔNG giới hạn domain nào) --> ứng viên
 flowchart TD
     Q["User query: 'căn bậc hai của 144 là bao nhiêu?'"] --> B{task_tools có raw tool name\nnào được set cho task này không?}
     B -- "có (override tường minh)" --> R0["resolve_tools(raw_tool_names) + escalation\n— BỎ QUA routing hoàn toàn"]
-    B -- "không (mặc định — mọi task)" --> C["LAYER 1a: embed(query) rồi\nquery SQL bảng ai_tool_groups\n(KHÔNG lọc theo domain nào cả)\nORDER BY cosine similarity\nLIMIT group_retrieval_limit"]
+    B -- "không (mặc định — mọi task)" --> C["LAYER 1a: embed(query) rồi\nquery SQL bảng ai_tool_domains\n(KHÔNG lọc theo domain nào cả)\nORDER BY cosine similarity\nLIMIT domain_retrieval_limit"]
 
     C --> D{Có ứng viên nào không?}
-    D -- "không (catalog rỗng/lỗi DB/embedding)" --> NOTFOUND["'Group not found':\nbind CHỈ escalation_tools_agent\n+ tiêm CATEGORY_NOT_SUPPORTED_NOTICE\nvào context của model"]
+    D -- "không (catalog rỗng/lỗi DB/embedding)" --> NOTFOUND["'Domain not found':\nbind CHỈ escalation_tools_agent\n+ tiêm CATEGORY_NOT_SUPPORTED_NOTICE\nvào context của model"]
     D -- "có, vd ['math', 'physics']" --> E["LAYER 1b: RouterModule (LLM, structured output)\nchỉ chọn trong số ỨNG VIÊN đã thu hẹp"]
 
-    E --> F{"group_id hợp lệ?\n+ confidence >= threshold?"}
+    E --> F{"domain_id hợp lệ?\n+ confidence >= threshold?"}
     F -- "null / hallucinate / confidence thấp / lỗi gateway" --> NOTFOUND
-    F -- "OK, vd group = MATH" --> G["LAYER 2: embed(query) lại, rồi\nquery SQL bảng ai_tools\nWHERE group_id='math'\nORDER BY cosine similarity\nLIMIT tool_retrieval_limit"]
+    F -- "OK, vd domain = MATH" --> G["LAYER 2: embed(query) lại, rồi\nquery SQL bảng ai_tools\nWHERE domain_id='math'\nORDER BY cosine similarity\nLIMIT tool_retrieval_limit"]
 
     G --> H{Trả về tên tool nào không?}
     H -- "không (lỗi DB/embedding, catalog rỗng)" --> ESCONLY["'Layer 2 miss':\nbind CHỈ escalation_tools_agent\n(không notice — escalation tự là tín hiệu)"]
@@ -87,30 +87,30 @@ if raw_tool_names:  # task_tools[CHAT] mặc định là [] -> falsy
 Override này chỉ dùng khi bạn tự set (vd trong test, hoặc
 `TASK_TOOLS='{"chat": ["calculate"]}'`) — không phải hành vi mặc định.
 
-### Bước 2 — Layer 1a: vector search trên TOÀN BỘ `ai_tool_groups`
+### Bước 2 — Layer 1a: vector search trên TOÀN BỘ `ai_tool_domains`
 
 ```python
 embedding = await embed_text("1 người đi 60km trong 2 giờ...")
-# SELECT group_id FROM ai_tool_groups
+# SELECT domain_id FROM ai_tool_domains
 # ORDER BY embedding <=> :query_embedding
-# LIMIT group_retrieval_limit   -- mặc định 3, KHÔNG có WHERE group_id IN (...)
+# LIMIT domain_retrieval_limit   -- mặc định 3, KHÔNG có WHERE domain_id IN (...)
 ```
 
 Kết quả: `["math", "measurement"]` (ví dụ) — ứng viên, chưa phải quyết định
 cuối. Catalog rỗng/chưa sync/lỗi DB/embedding → trả về `[]` → nhảy thẳng
-tới nhánh "group not found" (bước 4a), không gọi `RouterModule`.
+tới nhánh "domain not found" (bước 4a), không gọi `RouterModule`.
 
 ### Bước 3 — Layer 1b: `RouterModule` xác nhận (structured output)
 
 ```json
-{"reasoning": "Đây là bài toán vận tốc...", "group_id": "math", "confidence": 0.9}
+{"reasoning": "Đây là bài toán vận tốc...", "domain_id": "math", "confidence": 0.9}
 ```
 
-`confidence >= router_confidence_threshold` (mặc định 0.6) và `group_id`
-nằm trong ứng viên đã gửi → group được xác nhận. Nếu không → nhánh "group
+`confidence >= router_confidence_threshold` (mặc định 0.6) và `domain_id`
+nằm trong ứng viên đã gửi → domain được xác nhận. Nếu không → nhánh "domain
 not found".
 
-### Bước 4a — "Group not found" → escalation + notice
+### Bước 4a — "Domain not found" → escalation + notice
 
 ```python
 return ToolSelection(tools=[escalation_tools_agent], notice=CATEGORY_NOT_SUPPORTED_NOTICE)
@@ -119,10 +119,10 @@ return ToolSelection(tools=[escalation_tools_agent], notice=CATEGORY_NOT_SUPPORT
 `notice` được tiêm làm 1 `SystemMessage` vào context của model — model tự
 quyết định dùng escalation hay trả lời trực tiếp.
 
-### Bước 4b — Group xác nhận → Layer 2
+### Bước 4b — Domain xác nhận → Layer 2
 
 ```python
-# SELECT name FROM ai_tools WHERE group_id = 'math'
+# SELECT name FROM ai_tools WHERE domain_id = 'math'
 # ORDER BY embedding <=> :query_embedding LIMIT tool_retrieval_limit
 ```
 
@@ -133,11 +133,11 @@ rỗng/lỗi) → chỉ `[escalation]`, không notice.
 
 ```mermaid
 flowchart LR
-    CodeG["Code: TOOL_GROUP_DESCRIPTIONS\n(taxonomy — mô tả từng ToolGroup)"] -- "just sync-tools" --> SyncG["embed(description)\nupsert vào ai_tool_groups"]
-    CodeT["Code: RAW_TOOLS_BY_GROUP\n(các @tool trong tools.py)"] -- "just sync-tools" --> SyncT["embed(name+description)\nupsert vào ai_tools"]
-    SyncG --> DBG[("Postgres: ai_tool_groups\n(group_id, description, embedding)")]
-    SyncT --> DBT[("Postgres: ai_tools\n(name, group_id, description, embedding)")]
-    DBG -- "Layer 1a (không giới hạn)" --> RouterA["ToolRouter._retrieve_group_candidates()"]
+    CodeG["Code: TOOL_DOMAIN_DESCRIPTIONS\n(taxonomy — mô tả từng ToolDomain)"] -- "just sync-tools" --> SyncG["embed(description)\nupsert vào ai_tool_domains"]
+    CodeT["Code: RAW_TOOLS_BY_DOMAIN\n(các @tool trong tools.py)"] -- "just sync-tools" --> SyncT["embed(name+description)\nupsert vào ai_tools"]
+    SyncG --> DBG[("Postgres: ai_tool_domains\n(domain_id, description, embedding)")]
+    SyncT --> DBT[("Postgres: ai_tools\n(name, domain_id, description, embedding)")]
+    DBG -- "Layer 1a (không giới hạn)" --> RouterA["ToolRouter._retrieve_domain_candidates()"]
     DBT -- "Layer 2" --> RouterB["ToolRouter._retrieve()"]
     RouterA --> RouterModule["RouterModule xác nhận (Layer 1b)"]
     RouterModule --> RouterB
@@ -146,7 +146,7 @@ flowchart LR
 ```
 
 Thêm domain mới giờ **không cần sửa `task_tools` của bất kỳ task nào** —
-chỉ cần: (1) thêm package + `ToolGroup` + `_CATALOG_DOMAINS` entry trong
+chỉ cần: (1) thêm package + `ToolDomain` + `_CATALOG_DOMAINS` entry trong
 code, (2) chạy `just sync-tools`. Domain đó lập tức được mọi task (chat,
 hint, solution) tự động có thể route tới.
 
@@ -156,13 +156,13 @@ hint, solution) tự động có thể route tới.
 |---|---|---|
 | `task_tools` của task này có set raw tool name (override) | Đúng raw tool đó + escalation, **bỏ qua routing** | Không |
 | Layer 1a: catalog rỗng/chưa sync/lỗi DB/embedding | Chỉ `escalation_tools_agent` | **Có** — "category not supported" |
-| Layer 1b: `group_id = null` / id lạ / confidence thấp / lỗi gateway | Chỉ `escalation_tools_agent` | **Có** |
-| Layer 1b xác nhận 1 group, Layer 2 trả về tên tool | Raw tools đã thu hẹp + escalation | Không |
-| Layer 1b xác nhận 1 group, nhưng Layer 2 rỗng/lỗi | Chỉ `escalation_tools_agent` | Không |
+| Layer 1b: `domain_id = null` / id lạ / confidence thấp / lỗi gateway | Chỉ `escalation_tools_agent` | **Có** |
+| Layer 1b xác nhận 1 domain, Layer 2 trả về tên tool | Raw tools đã thu hẹp + escalation | Không |
+| Layer 1b xác nhận 1 domain, nhưng Layer 2 rỗng/lỗi | Chỉ `escalation_tools_agent` | Không |
 
 `escalation_tools_agent` **luôn có mặt** trong mọi hàng trên. Không còn khái
 niệm "domain nào task này được cấp" nữa — mọi task luôn tìm trên toàn bộ
-`ToolGroup` taxonomy, trừ khi override tường minh bằng raw tool name.
+`ToolDomain` taxonomy, trừ khi override tường minh bằng raw tool name.
 
 ## 5. Test suite: vì sao cần 1 fixture autouse
 
@@ -170,10 +170,10 @@ niệm "domain nào task này được cấp" nữa — mọi task luôn tìm tr
 `None` mặc định cho **mọi** test — nếu không, test nào không set override
 raw tool name sẽ kích hoạt Layer 1a/1b/2 thật, load model
 sentence-transformers thật và mở kết nối Postgres thật (vi phạm nguyên tắc
-test offline của dự án). Cả `ToolGroupCatalogStore.retrieve` lẫn
+test offline của dự án). Cả `ToolDomainCatalogStore.retrieve` lẫn
 `ToolCatalogStore.retrieve` đều return `[]` ngay khi `embedding is None`,
 trước khi chạm tới session/query — nên chỉ cần stub đúng 1 hàm này là đủ để
-mọi test rơi vào nhánh "group not found" (escalation-only) một cách xác
+mọi test rơi vào nhánh "domain not found" (escalation-only) một cách xác
 định, không cần I/O thật. Test nào muốn kiểm tra routing thật
 (`tests/test_tool_router.py`) tự monkeypatch `embed_text` lại với vector
 thật, đè lên fixture mặc định.

@@ -18,9 +18,9 @@ import asyncio
 from storages.providers import get_escalation_store, invalidate_embedding_cache
 
 
-async def _list(tool_group: str | None, limit: int) -> None:
+async def _list(tool_domain: str | None, limit: int) -> None:
     async with get_escalation_store() as store:
-        rows = await store.list_pending(tool_group=tool_group, limit=limit)
+        rows = await store.list_pending(tool_domain=tool_domain, limit=limit)
     if not rows:
         print("No pending escalations.")
         return
@@ -28,7 +28,7 @@ async def _list(tool_group: str | None, limit: int) -> None:
         label = row.name or "(unnamed)"
         print(
             f"[{row.id}] {row.status} {label} "
-            f"({row.source}/{row.tool_group}, {row.created_at}) {row.question!r}"
+            f"({row.source}/{row.tool_domain}, {row.created_at}) {row.question!r}"
         )
         print(f"    -> [{row.reply_schema}] {row.reply_payload!r}")
 
@@ -57,7 +57,7 @@ def main() -> None:
     subparsers = parser.add_subparsers(dest="command", required=True)
 
     list_parser = subparsers.add_parser("list", help="List escalations with no tool yet")
-    list_parser.add_argument("--tool-group", default=None)
+    list_parser.add_argument("--tool-domain", default=None)
     list_parser.add_argument("--limit", type=int, default=50)
 
     promote_parser = subparsers.add_parser(
@@ -71,7 +71,7 @@ def main() -> None:
     args = parser.parse_args()
 
     if args.command == "list":
-        asyncio.run(_list(args.tool_group, args.limit))
+        asyncio.run(_list(args.tool_domain, args.limit))
     elif args.command == "promote":
         asyncio.run(_promote(args.escalation_id))
     elif args.command == "delete":

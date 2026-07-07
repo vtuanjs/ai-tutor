@@ -1,5 +1,5 @@
 """Escalation module: a stronger-model, step-by-step answer for a
-computational question none of the domain tool groups could handle. Called
+computational question none of the domain tool domains could handle. Called
 from `ai_tutor.tools.escalation.agent.EscalationAgent`, not from a graph
 node — this task has no user-facing routing command of its own, unlike
 chat/hint/solution."""

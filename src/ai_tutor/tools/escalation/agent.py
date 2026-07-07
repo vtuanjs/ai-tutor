@@ -1,4 +1,4 @@
-"""Escalation tool group: the catch-all the orchestrator delegates to when
+"""Escalation tool domain: the catch-all the orchestrator delegates to when
 none of the domain tools (math, physics, chemistry, ...) cover a
 computational question. Unlike every other domain under `ai_tutor/tools/`,
 this one has no raw tools of its own and its whole job is one
@@ -27,7 +27,7 @@ promoting that escalation (`ai_tutor.tools.escalation.admin`) can invalidate
 its cached answer via `storages.providers.invalidate_embedding_cache`.
 
 `EscalationAgent` only needs an async `.run(query) -> str` method to be
-wrapped by `ai_tutor.tools.group_agent.make_group_tool`, which accepts any
+wrapped by `ai_tutor.tools.domain_agent.make_domain_tool`, which accepts any
 such object.
 """
 
@@ -44,16 +44,16 @@ from ai_tutor.modules.escalation import (
 from ai_tutor.settings import get_settings as get_tutor_settings
 from ai_tutor.status import StatusStage, emit_status
 from ai_tutor.task_type import TaskType
-from ai_tutor.tool_names import GroupToolName
-from ai_tutor.tools.group_agent import make_group_tool
+from ai_tutor.tool_names import DomainToolName
+from ai_tutor.tools.domain_agent import make_domain_tool
 from middlewares.request_id import request_id_var, thread_id_var, user_id_var
 from storages.providers import get_embedding_cache_store, get_escalation_store
 
-# The escalation table's `tool_group` label — distinct from the registry
-# tool name (GroupToolName.ESCALATION, "escalation_tools_agent") since this
+# The escalation table's `tool_domain` label — distinct from the registry
+# tool name (DomainToolName.ESCALATION, "escalation_tools_agent") since this
 # identifies the *domain* of the escalation, the same field other domains'
 # escalations (if any are ever added) would use.
-_TOOL_GROUP = "escalation"
+_TOOL_DOMAIN = "escalation"
 
 _UNSET = "-"  # middlewares.request_id.*_var's sentinel default when unset.
 
@@ -121,7 +121,7 @@ class EscalationAgent:
             emit_status(StatusStage.THINKING)
             output = await module.run(EscalationInput(question=query))
         except GatewayError as exc:
-            return f"Error: escalation tool group is unavailable: {exc}"
+            return f"Error: escalation tool domain is unavailable: {exc}"
 
         escalation_id = await self._record_escalation(query, model_chain, output)
         await cache.set(
@@ -145,7 +145,7 @@ class EscalationAgent:
         try:
             async with get_escalation_store() as store:
                 row = await store.save(
-                    tool_group=_TOOL_GROUP,
+                    tool_domain=_TOOL_DOMAIN,
                     question=query,
                     model_chain=model_chain or [],
                     thinking_budget_tokens=DEFAULT_THINKING_BUDGET_TOKENS,
@@ -162,10 +162,10 @@ class EscalationAgent:
 
 _AGENT = EscalationAgent()
 
-escalation_tools_agent = make_group_tool(
-    GroupToolName.ESCALATION,
-    "Delegate a computational question to the escalation tool group when "
-    "none of the other tool groups (math, text, measurement, quant, "
+escalation_tools_agent = make_domain_tool(
+    DomainToolName.ESCALATION,
+    "Delegate a computational question to the escalation tool domain when "
+    "none of the other tool domains (math, text, measurement, quant, "
     "datetime, physics, chemistry) cover it. Uses a stronger model in "
     "extended-thinking mode to work the problem out step by step — use "
     "this instead of guessing or computing an uncovered case yourself. "

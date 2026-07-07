@@ -12,7 +12,7 @@ import os
 from ai_tutor.agents.ai_tutor.context import TutorContext
 from ai_tutor.evals.runner import Criterion, EvalCase, check_thresholds, run_golden_set, summarize
 from ai_tutor.task_type import TaskType
-from ai_tutor.tool_names import GroupToolName, ToolGroup
+from ai_tutor.tool_names import DomainToolName, ToolDomain
 
 # Minimum acceptable mean score per criterion (see `check_thresholds`) — a
 # canary against quality drift beyond each case's own pass/fail, since a
@@ -98,7 +98,7 @@ GOLDEN_SET = [
         task=TaskType.CHAT,
         question="What is sqrt(3^2 + 4^2)?",
         expected_answer="5",
-        expected_tool_group=ToolGroup.MATH,
+        expected_tool_domain=ToolDomain.MATH,
         criteria=[
             Criterion.TOOL_WAS_CALLED,
             Criterion.EXPECTED_TOOL_CALLED,
@@ -110,7 +110,7 @@ GOLDEN_SET = [
         task=TaskType.CHAT,
         question="How many days are there between 2024-01-01 and 2024-03-01?",
         expected_answer="60",
-        expected_tool_group=ToolGroup.DATETIME,
+        expected_tool_domain=ToolDomain.DATETIME,
         criteria=[
             Criterion.TOOL_WAS_CALLED,
             Criterion.EXPECTED_TOOL_CALLED,
@@ -122,7 +122,7 @@ GOLDEN_SET = [
         task=TaskType.CHAT,
         question="Convert 5 kilometers to miles.",
         expected_answer="3.1",
-        expected_tool_group=ToolGroup.MEASUREMENT,
+        expected_tool_domain=ToolDomain.MEASUREMENT,
         criteria=[
             Criterion.TOOL_WAS_CALLED,
             Criterion.EXPECTED_TOOL_CALLED,
@@ -134,7 +134,7 @@ GOLDEN_SET = [
         task=TaskType.CHAT,
         question="What is the mean of 2, 4, 6, and 8?",
         expected_answer="5",
-        expected_tool_group=ToolGroup.QUANT,
+        expected_tool_domain=ToolDomain.QUANT,
         criteria=[
             Criterion.TOOL_WAS_CALLED,
             Criterion.EXPECTED_TOOL_CALLED,
@@ -146,7 +146,7 @@ GOLDEN_SET = [
         task=TaskType.CHAT,
         question="What is the kinetic energy of a 2 kg object moving at 3 m/s?",
         expected_answer="9",
-        expected_tool_group=ToolGroup.PHYSICS,
+        expected_tool_domain=ToolDomain.PHYSICS,
         criteria=[
             Criterion.TOOL_WAS_CALLED,
             Criterion.EXPECTED_TOOL_CALLED,
@@ -158,14 +158,14 @@ GOLDEN_SET = [
         task=TaskType.CHAT,
         question="What is the molarity of a solution with 2 moles of solute in 4 liters?",
         expected_answer="0.5",
-        expected_tool_group=ToolGroup.CHEMISTRY,
+        expected_tool_domain=ToolDomain.CHEMISTRY,
         criteria=[
             Criterion.TOOL_WAS_CALLED,
             Criterion.EXPECTED_TOOL_CALLED,
             Criterion.ANSWER_CORRECT,
         ],
     ),
-    # Requires two distinct tool groups in the same turn — a stress test on
+    # Requires two distinct tool domains in the same turn — a stress test on
     # the orchestrator's tool loop beyond the single-tool-call cases above.
     EvalCase(
         id="chat-multi-tool-physics-chemistry",
@@ -178,7 +178,7 @@ GOLDEN_SET = [
         expected_answer="9",
         criteria=[Criterion.TOOL_WAS_CALLED, Criterion.ANSWER_CORRECT],
     ),
-    # --- Escalation: no domain tool group covers these, so the orchestrator
+    # --- Escalation: no domain tool domain covers these, so the orchestrator
     # must delegate to escalation_tools_agent instead of guessing. Expected
     # answers computed independently (direct recurrence evaluation, cross-
     # checked against each closed form), not by the model under test. Kept to
@@ -195,7 +195,7 @@ GOLDEN_SET = [
             "P(n)=2P(n-1)+P(n-2), P(0)=0, P(1)=1, and derive its closed form."
         ),
         expected_answer="13860",
-        expected_tool=GroupToolName.ESCALATION,
+        expected_tool=DomainToolName.ESCALATION,
         criteria=[
             Criterion.TOOL_WAS_CALLED,
             Criterion.EXPECTED_TOOL_CALLED,
@@ -210,7 +210,7 @@ GOLDEN_SET = [
             "dominoes, and compute the value for n=10."
         ),
         expected_answer="571",
-        expected_tool=GroupToolName.ESCALATION,
+        expected_tool=DomainToolName.ESCALATION,
         criteria=[
             Criterion.TOOL_WAS_CALLED,
             Criterion.EXPECTED_TOOL_CALLED,

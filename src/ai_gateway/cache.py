@@ -29,7 +29,7 @@ at the top of `chat()` (before the fallback loop) and populates it on success.
 It defaults to `None` (no cache), so wiring the parameter in is behavior-neutral.
 `SemanticCache` isn't wired into `chat()`'s automatic cache slot yet — it's
 also usable standalone, calling `.get()`/`.set()` directly around a single
-`BaseModule.run()`-shaped call, which is how the escalation tool group uses
+`BaseModule.run()`-shaped call, which is how the escalation tool domain uses
 it (a thinking-mode call, excluded from `chat()`'s own cache check).
 """
 

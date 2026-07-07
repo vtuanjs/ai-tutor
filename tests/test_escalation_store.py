@@ -12,9 +12,9 @@ async def store(sqlite_session_factory):
         yield PostgresEscalationStore(session)
 
 
-async def _save(store, *, question="q", tool_group="escalation"):
+async def _save(store, *, question="q", tool_domain="escalation"):
     return await store.save(
-        tool_group=tool_group,
+        tool_domain=tool_domain,
         question=question,
         model_chain=["openrouter:openai/gpt-4o"],
         thinking_budget_tokens=2048,
@@ -49,11 +49,11 @@ class TestListPending:
 
         assert [r.id for r in rows] == [pending.id]
 
-    async def test_scoped_to_tool_group(self, store):
-        await _save(store, question="physics gap", tool_group="physics")
-        await _save(store, question="escalation gap", tool_group="escalation")
+    async def test_scoped_to_tool_domain(self, store):
+        await _save(store, question="physics gap", tool_domain="physics")
+        await _save(store, question="escalation gap", tool_domain="escalation")
 
-        rows = await store.list_pending(tool_group="physics")
+        rows = await store.list_pending(tool_domain="physics")
 
         assert [r.question for r in rows] == ["physics gap"]
 

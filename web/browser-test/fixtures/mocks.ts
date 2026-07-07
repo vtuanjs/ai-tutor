@@ -141,7 +141,7 @@ export async function installApiMocks(page: Page, overrides: Partial<MockConfig>
 
 export interface MockEscalation {
   id: string;
-  tool_group: string;
+  tool_domain: string;
   source: string;
   name: string | null;
   status: string;
@@ -160,7 +160,7 @@ export interface MockEscalation {
 export function mockEscalation(overrides: Partial<MockEscalation> = {}): MockEscalation {
   return {
     id: "esc-1",
-    tool_group: "escalation",
+    tool_domain: "escalation",
     source: "ai_tutor",
     name: null,
     status: "NEW",
@@ -209,7 +209,7 @@ export async function installAdminMocks(page: Page, escalations: MockEscalation[
     // List: strip the detail-only fields down to the summary shape.
     const items = rows.map((r) => ({
       id: r.id,
-      tool_group: r.tool_group,
+      tool_domain: r.tool_domain,
       source: r.source,
       name: r.name,
       status: r.status,

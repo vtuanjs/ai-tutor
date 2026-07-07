@@ -150,8 +150,8 @@ class UploadedFile(SQLModel, table=True):
 
 
 class ToolEscalation(SQLModel, table=True):
-    """Audit trail of escalation-tool-group invocations — a computational
-    question none of the domain tool groups could answer with their own
+    """Audit trail of escalation-tool-domain invocations — a computational
+    question none of the domain tool domains could answer with their own
     tools, and the stronger-model, thinking-mode answer generated instead
     (`ai_tutor.tools.escalation`). Pure record-keeping, no similarity search
     of its own: reuse of a semantically similar prior answer is a separate
@@ -161,7 +161,7 @@ class ToolEscalation(SQLModel, table=True):
     model's docstring for why they aren't the same table). `reply_schema`/
     `reply_payload` store the generated reply generically (the output
     model's class name + its `model_dump(mode="json")`) so this table
-    doesn't need to import `ai_tutor`'s domain types. `tool_group` scopes
+    doesn't need to import `ai_tutor`'s domain types. `tool_domain` scopes
     listing (today always `"escalation"`, but any caller-chosen namespace
     works). Reviewed later to decide whether a recurring gap deserves a real
     tool — `promoted_at` marks that decision, so `WHERE promoted_at IS NULL`
@@ -180,7 +180,7 @@ class ToolEscalation(SQLModel, table=True):
     __tablename__ = "tool_escalations"
 
     id: str = Field(default_factory=uuid7, primary_key=True)
-    tool_group: str = Field(index=True)
+    tool_domain: str = Field(index=True)
     source: str = Field(
         default=DEFAULT_ESCALATION_SOURCE,
         sa_column=Column(
@@ -242,12 +242,13 @@ class SemanticCacheEntry(SQLModel, table=True):
 class AiTool(SQLModel, table=True):
     """Layer-2 tool catalog for the 2-layer routing architecture: the
     discovery metadata of every model-invokable raw tool, one row per tool,
-    so tool *selection* can be a `group_id`-filtered, embedding-ranked SQL
+    so tool *selection* can be a `domain_id`-filtered, embedding-ranked SQL
     query instead of binding every tool's schema into the prompt. Only
     *routing* metadata lives here — `schema_json` (the function-calling arg
     schema, for reference/debugging), `description` (what the tool is for),
-    `embedding` (of the discovery text), `group_id` (the `ToolGroup` slug the
-    Layer-1 router classifies into). Execution never touches this table: a
+    `domain_id` (the `ToolDomain` slug the Layer-1 router classifies into).
+    Ranking is done over `AiToolExemplar`, not a parent-row embedding, so this
+    table carries no embedding column. Execution never touches this table: a
     retrieved `name` is resolved back to the actual in-code `@tool` callable
     via `ai_tutor.tools.TOOL_REGISTRY`, since a Python callable can't be
     persisted — the catalog is a discovery index over the code, kept in sync
@@ -256,33 +257,21 @@ class AiTool(SQLModel, table=True):
     `tool_metadata` (JSONB on Postgres) is reserved for the deferred
     multi-tenant ACL layer — tenant/grade/role properties the retriever will
     filter on at the SQL `WHERE` before ranking (spec §4); empty `{}` today,
-    so no filtering happens yet. `embedding` is nullable because a row can be
-    upserted before its (best-effort, network-dependent) embedding is
-    computed; the retriever skips null-embedding rows, same as
-    `PostgresSemanticCacheStore`. `group_id`/`name` are plain string columns
+    so no filtering happens yet. `domain_id`/`name` are plain string columns
     (not native enums) for the same SQLite-friendliness reason as
     `User.type`; `name` is unique — it *is* the registry key."""
 
     __tablename__ = "ai_tools"
-    # pgvector HNSW over `embedding` (cosine) for Layer-2 retrieval, GIN over
-    # `tool_metadata` (JSONB) for the deferred ACL filter. Declared here so
-    # SQLModel.metadata is the source of truth Alembic autogenerate diffs
-    # against — otherwise it reflects them from the DB, finds no match, and
-    # proposes dropping them on every run. `postgresql_*` kwargs are dropped
-    # on the SQLite test dialect, degrading to plain (harmless) indexes.
-    __table_args__ = (
-        Index(
-            "ix_ai_tools_embedding",
-            "embedding",
-            postgresql_using="hnsw",
-            postgresql_ops={"embedding": "vector_cosine_ops"},
-        ),
-        Index("ix_ai_tools_metadata", "tool_metadata", postgresql_using="gin"),
-    )
+    # GIN over `tool_metadata` (JSONB) for the deferred ACL filter. Declared
+    # here so SQLModel.metadata is the source of truth Alembic autogenerate
+    # diffs against — otherwise it reflects it from the DB, finds no match, and
+    # proposes dropping it on every run. `postgresql_*` kwargs are dropped on
+    # the SQLite test dialect, degrading to a plain (harmless) index.
+    __table_args__ = (Index("ix_ai_tools_metadata", "tool_metadata", postgresql_using="gin"),)
 
     id: int | None = Field(default=None, primary_key=True)
     name: str = Field(unique=True, index=True)
-    group_id: str = Field(index=True)
+    domain_id: str = Field(index=True)
     description: str
     # DB column is `schema_json`; the Python attribute is `tool_schema` to
     # avoid shadowing SQLModel/pydantic's own deprecated `schema_json` method.
@@ -290,56 +279,42 @@ class AiTool(SQLModel, table=True):
     tool_metadata: dict = Field(
         default_factory=dict, sa_column=Column("tool_metadata", MetadataType, nullable=False)
     )
-    embedding: list[float] | None = Field(
-        default=None, sa_column=Column(EmbeddingType, nullable=True)
-    )
     # Content hash of everything last synced+embedded for this tool (see
     # `ai_tutor.tools.catalog.tool_content_hash`). `sync_tool_catalog` skips
     # re-embedding this tool when it equals the current in-code hash, so an
     # unchanged deploy does no embedding work — independently of its sibling
-    # tools and its group. Default "" so a brand-new row never matches a real
+    # tools and its domain. Default "" so a brand-new row never matches a real
     # hash and gets its first sync.
     content_hash: str = Field(default="")
     created_at: datetime = Field(default_factory=naive_utcnow)
     updated_at: datetime = Field(default_factory=naive_utcnow)
 
 
-class AiToolGroup(SQLModel, table=True):
-    """Layer-1 group catalog for the 2-layer routing architecture: one row
-    per `ToolGroup` (the routing taxonomy — "math", "physics", ...), each
+class AiToolDomain(SQLModel, table=True):
+    """Layer-1 domain catalog for the 2-layer routing architecture: one row
+    per `ToolDomain` (the routing taxonomy — "math", "physics", ...), each
     with a `description` (the same text `ai_tutor.tools.
-    TOOL_GROUP_DESCRIPTIONS` uses) and its embedding, so classifying a query
-    into a domain can start as a `group_id IN (...)`-filtered,
-    embedding-ranked SQL query — narrowing to a handful of candidates —
-    before `ai_tutor.modules.router.RouterModule` (an LLM call) confirms one
-    of them. Unlike `AiTool`, there's no `schema_json`/`tool_metadata`: a
-    group isn't a callable tool, just a taxonomy entry to embed-search over.
-    Kept in sync by `ai_tutor.tools.catalog.sync_tool_catalog` (`just
+    TOOL_DOMAIN_DESCRIPTIONS` uses), so classifying a query into a domain can
+    start as an `id IN (...)`-filtered, embedding-ranked SQL query over
+    `AiToolDomainExemplar` — narrowing to a handful of candidates — before
+    `ai_tutor.modules.router.RouterModule` (an LLM call) confirms one of them.
+    Unlike `AiTool`, there's no `schema_json`/`tool_metadata`: a domain isn't a
+    callable tool, just a taxonomy entry whose exemplars are embed-searched
+    over. Kept in sync by `ai_tutor.tools.catalog.sync_tool_catalog` (`just
     sync-tools`), same as `AiTool`."""
 
-    __tablename__ = "ai_tool_groups"
-    # pgvector HNSW over `embedding` (cosine) for Layer-1a group retrieval —
-    # see AiTool.__table_args__ for why it's declared on the model.
-    __table_args__ = (
-        Index(
-            "ix_ai_tool_groups_embedding",
-            "embedding",
-            postgresql_using="hnsw",
-            postgresql_ops={"embedding": "vector_cosine_ops"},
-        ),
-    )
+    __tablename__ = "ai_tool_domains"
 
-    id: int | None = Field(default=None, primary_key=True)
-    group_id: str = Field(unique=True, index=True)
+    # The `ToolDomain` slug ("math", "physics", ...) is the natural primary key —
+    # no surrogate id, so the `domain_id` on `AiTool`/`AiToolExemplar`/
+    # `AiToolDomainExemplar` references this `id` directly.
+    id: str = Field(primary_key=True)
     description: str
-    embedding: list[float] | None = Field(
-        default=None, sa_column=Column(EmbeddingType, nullable=True)
-    )
-    # Content hash of this group's group-level content last synced+embedded —
-    # its description + group exemplars only, NOT its tools (each `AiTool`
+    # Content hash of this domain's domain-level content last synced+embedded —
+    # its description + domain exemplars only, NOT its tools (each `AiTool`
     # carries its own `content_hash` and is skipped independently). See
-    # `ai_tutor.tools.catalog.group_content_hash`. `sync_tool_catalog` skips
-    # re-embedding this group's exemplars when it equals the current in-code
+    # `ai_tutor.tools.catalog.domain_content_hash`. `sync_tool_catalog` skips
+    # re-embedding this domain's exemplars when it equals the current in-code
     # hash, so an unchanged deploy does no embedding work. Default "" so a
     # brand-new row never matches a real hash and gets its first sync.
     catalog_hash: str = Field(default="")
@@ -347,27 +322,28 @@ class AiToolGroup(SQLModel, table=True):
     updated_at: datetime = Field(default_factory=naive_utcnow)
 
 
-class AiToolGroupExemplar(SQLModel, table=True):
-    """Layer-1a retrieval index: concrete example queries for a `ToolGroup`,
-    many rows per group, each embedded on its own. Exists because a short/
+class AiToolDomainExemplar(SQLModel, table=True):
+    """Layer-1a retrieval index: concrete example queries for a `ToolDomain`,
+    many rows per domain, each embedded on its own. Exists because a short/
     low-signal query (e.g. "2313 x 3333 = ?") matches a *description* vector
     ("math: solve equations, ...") only at noise level — query↔query
-    similarity is far stronger than query↔abstract-description — so a group
-    is ranked by the MAX similarity across its exemplars, not by its one
-    `AiToolGroup.embedding`. Kept separate from `AiTool*Exemplar` (rather
-    than deriving group rank from tool exemplars) so a group's identity is
-    embedded once, as a small curated set representing the domain's breadth,
-    independent of how many tools it holds — the set doesn't grow with tool
-    count. Populated by `ai_tutor.tools.catalog.sync_tool_catalog`
-    (`just sync-tools`); `embedding` nullable and skipped-if-null on retrieve,
-    same best-effort rule as `AiTool.embedding`."""
+    similarity is far stronger than query↔abstract-description — so a domain
+    is ranked by the MAX similarity across its exemplars — the domain has no
+    single description-level embedding of its own. Kept separate from
+    `AiTool*Exemplar` (rather than deriving domain rank from tool exemplars) so
+    a domain's identity is embedded once, as a small curated set representing
+    the domain's breadth, independent of how many tools it holds — the set
+    doesn't grow with tool count. Populated by
+    `ai_tutor.tools.catalog.sync_tool_catalog` (`just sync-tools`); `embedding`
+    nullable and skipped-if-null on retrieve, same best-effort rule as
+    `PostgresSemanticCacheStore`."""
 
-    __tablename__ = "ai_tool_group_exemplars"
+    __tablename__ = "ai_tool_domain_exemplars"
     # pgvector HNSW over `embedding` (cosine) for Layer-1a exemplar retrieval —
     # see AiTool.__table_args__ for why it's declared on the model.
     __table_args__ = (
         Index(
-            "ix_ai_tool_group_exemplars_embedding",
+            "ix_ai_tool_domain_exemplars_embedding",
             "embedding",
             postgresql_using="hnsw",
             postgresql_ops={"embedding": "vector_cosine_ops"},
@@ -375,7 +351,7 @@ class AiToolGroupExemplar(SQLModel, table=True):
     )
 
     id: str = Field(default_factory=uuid7, primary_key=True)
-    group_id: str = Field(index=True)
+    domain_id: str = Field(index=True)
     exemplar_text: str
     embedding: list[float] | None = Field(
         default=None, sa_column=Column(EmbeddingType, nullable=True)
@@ -387,13 +363,15 @@ class AiToolGroupExemplar(SQLModel, table=True):
 class AiToolExemplar(SQLModel, table=True):
     """Layer-2 retrieval index: concrete example queries for a single raw
     tool, many rows per tool, each embedded on its own — the tool-level
-    counterpart of `AiToolGroupExemplar`, for the same query↔exemplar-beats-
-    query↔description reason. A tool is ranked within its confirmed group by
-    the MAX similarity across its exemplars, not by its one `AiTool.embedding`.
-    `group_id` is denormalized from the tool's `AiTool.group_id` so Layer 2
-    can filter to one group without joining `ai_tools`. Populated by
+    counterpart of `AiToolDomainExemplar`, for the same query↔exemplar-beats-
+    query↔description reason. A tool is ranked within its confirmed domain by
+    the MAX similarity across its exemplars — the tool has no single
+    description-level embedding of its own. `domain_id` is denormalized from
+    the tool's `AiTool.domain_id` so Layer 2 can filter to one domain without
+    joining `ai_tools`. Populated by
     `ai_tutor.tools.catalog.sync_tool_catalog`; `embedding` nullable and
-    skipped-if-null on retrieve, same best-effort rule as `AiTool.embedding`."""
+    skipped-if-null on retrieve, same best-effort rule as
+    `PostgresSemanticCacheStore`."""
 
     __tablename__ = "ai_tool_exemplars"
     # pgvector HNSW over `embedding` (cosine) for Layer-2 exemplar retrieval —
@@ -409,7 +387,7 @@ class AiToolExemplar(SQLModel, table=True):
 
     id: str = Field(default_factory=uuid7, primary_key=True)
     tool_name: str = Field(index=True)
-    group_id: str = Field(index=True)
+    domain_id: str = Field(index=True)
     exemplar_text: str
     embedding: list[float] | None = Field(
         default=None, sa_column=Column(EmbeddingType, nullable=True)

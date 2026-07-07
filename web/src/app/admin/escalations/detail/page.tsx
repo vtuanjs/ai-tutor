@@ -81,7 +81,7 @@ export default function EscalationDetailPage() {
         </Descriptions.Item>
         <Descriptions.Item label="Name">{detail.name || "—"}</Descriptions.Item>
         <Descriptions.Item label="Source">{detail.source}</Descriptions.Item>
-        <Descriptions.Item label="Tool group">{detail.tool_group}</Descriptions.Item>
+        <Descriptions.Item label="Tool domain">{detail.tool_domain}</Descriptions.Item>
         <Descriptions.Item label="Created">
           {new Date(detail.created_at).toLocaleString()}
         </Descriptions.Item>

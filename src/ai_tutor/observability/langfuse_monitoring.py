@@ -46,7 +46,7 @@ TOOL_COMPLIANCE_SCORE = "tool_compliance"
 # Cause labels, in `RouterDegradedCause` declaration order (the guard test pins
 # this to the enum). Their numeric category values are the index — arbitrary,
 # since the emitted categorical score carries the label as its value.
-ROUTER_DEGRADED_CAUSES = ("group_catalog_error", "confirm_unavailable", "tool_catalog_error")
+ROUTER_DEGRADED_CAUSES = ("domain_catalog_error", "confirm_unavailable", "tool_catalog_error")
 
 _STATE_ENV = "LANGFUSE_MONITORING_STATE"
 _DEFAULT_STATE_PATH = ".langfuse-monitoring-state.json"
@@ -133,7 +133,7 @@ SCORE_CONFIGS: tuple[ScoreConfigSpec, ...] = (
         description=(
             "Fires only on INFRASTRUCTURE-caused tool-routing degradation to "
             "escalation-only (NOT a correct 'no domain fits' verdict). The "
-            "category value is the failing layer: group_catalog_error (Layer 1a "
+            "category value is the failing layer: domain_catalog_error (Layer 1a "
             "embedding/DB), confirm_unavailable (Layer 1b confirm model chain "
             "exhausted), tool_catalog_error (Layer 2 embedding/DB). Any nonzero "
             "count is a canary for silent routing collapse."

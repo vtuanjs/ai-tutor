@@ -45,13 +45,13 @@ def _to_detail(row: ToolEscalation) -> EscalationDetail:
 async def list_escalations(
     status_filter: EscalationStatus | None = Query(None, alias="status"),
     source: str | None = Query(None),
-    tool_group: str | None = Query(None),
+    tool_domain: str | None = Query(None),
     limit: int = Query(DEFAULT_ESCALATION_LIST_LIMIT, ge=1, le=100),
     offset: int = Query(0, ge=0),
     store: EscalationStore = Depends(get_escalation_store_dep),
 ) -> EscalationPage:
     rows, has_more = await store.list_all(
-        status=status_filter, source=source, tool_group=tool_group, limit=limit, offset=offset
+        status=status_filter, source=source, tool_domain=tool_domain, limit=limit, offset=offset
     )
     items = [EscalationSummary.model_validate(row, from_attributes=True) for row in rows]
     return EscalationPage(items=items, has_more=has_more)

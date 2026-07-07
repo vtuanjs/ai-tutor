@@ -45,7 +45,7 @@ class TutorSettings(BaseSettings):
             # Summarizing already-generated conversation is a compression
             # task, not a generation one: LIGHT is plenty.
             TaskType.MEMORY: ModelTier.LIGHT,
-            # A computational question none of the domain tool groups could
+            # A computational question none of the domain tool domains could
             # answer needs the strongest model available, same tier as
             # worked solutions. To get genuine extended-thinking mode (see
             # ai_gateway.thinking.thinking_kwargs) rather than just a
@@ -56,7 +56,7 @@ class TutorSettings(BaseSettings):
             # prefix, not the underlying model brand.
             TaskType.ESCALATION: ModelTier.HEAVY,
             # Layer-1 intent routing is a fast, high-throughput
-            # classification task (pick one group id), not a generation one —
+            # classification task (pick one domain id), not a generation one —
             # LIGHT is plenty, matching the spec's "fast, cost-efficient"
             # router model.
             TaskType.ROUTER: ModelTier.LIGHT,
@@ -83,7 +83,7 @@ class TutorSettings(BaseSettings):
 
     # An explicit *raw* tool-name override, per task — a narrow escape hatch
     # from routing, not a domain allowlist. `ai_tutor.tools.router.ToolRouter`
-    # always runs full 2-layer routing across every synced `ToolGroup`
+    # always runs full 2-layer routing across every synced `ToolDomain`
     # (Layer 1a/1b pick the domain, Layer 2 narrows within it) unless a task
     # lists explicit raw tool names here, in which case routing is bypassed
     # entirely and exactly those names are bound instead — used by the
@@ -118,37 +118,37 @@ class TutorSettings(BaseSettings):
 
     # Minimum cosine similarity (ai_tutor.tools.escalation.agent, via
     # pkg.utils.cosine_similarity) between a new question's embedding and a
-    # previously-escalated one, for the escalation tool group to reuse that
+    # previously-escalated one, for the escalation tool domain to reuse that
     # prior answer instead of paying for another stronger-model call.
     # Configurable via env: ESCALATION_SIMILARITY_THRESHOLD.
     escalation_similarity_threshold: float = 0.92
 
     # 2-layer tool routing (ai_tutor.tools.router.ToolRouter) always runs
-    # when a task is granted *group* tool names — there's no disable switch.
-    # Layer 1a embeds the query and narrows the allowed groups to the top
-    # `group_retrieval_limit` candidates by MAX similarity across each group's
-    # example queries (`ai_tool_group_exemplars`); Layer 1b (`RouterModule`)
-    # then confirms one of those candidates. Once a group is confirmed, Layer 2
-    # embeds the query again and ranks the confirmed group's tools by MAX
+    # when a task is granted *domain* tool names — there's no disable switch.
+    # Layer 1a embeds the query and narrows the allowed domains to the top
+    # `domain_retrieval_limit` candidates by MAX similarity across each domain's
+    # example queries (`ai_tool_domain_exemplars`); Layer 1b (`RouterModule`)
+    # then confirms one of those candidates. Once a domain is confirmed, Layer 2
+    # embeds the query again and ranks the confirmed domain's tools by MAX
     # similarity across each tool's exemplars (`ai_tool_exemplars`), narrowing
     # to the top `tool_retrieval_limit` raw tools bound directly to the model.
     # Both catalogs are populated by `just sync-tools`. On any uncertainty —
     # Layer 1a finds no candidates, Layer 1b confirms nothing, or Layer 2 finds
-    # nothing within a confirmed group — the router binds only
+    # nothing within a confirmed domain — the router binds only
     # `escalation_tools_agent` (see `ToolRouter`'s module docstring for the two
     # degraded cases) rather than rebinding every domain's raw tools.
-    # `group_retrieval_limit` is the size of the candidate set Layer 1b's LLM
-    # reads, so it can't scale with the total group count — exemplar ranking
-    # (not the limit) is what keeps the correct group in this fixed-size slice
-    # as the taxonomy grows to dozens of groups. Configurable via env:
-    # GROUP_RETRIEVAL_LIMIT / TOOL_RETRIEVAL_LIMIT.
-    group_retrieval_limit: int = 8
+    # `domain_retrieval_limit` is the size of the candidate set Layer 1b's LLM
+    # reads, so it can't scale with the total domain count — exemplar ranking
+    # (not the limit) is what keeps the correct domain in this fixed-size slice
+    # as the taxonomy grows to dozens of domains. Configurable via env:
+    # DOMAIN_RETRIEVAL_LIMIT / TOOL_RETRIEVAL_LIMIT.
+    domain_retrieval_limit: int = 8
     tool_retrieval_limit: int = 5
 
     # Minimum Layer-1b router self-confidence (RouterOutput.confidence, 0-1)
-    # for a vector-narrowed candidate group to be confirmed. Below it (or on
-    # a null/hallucinated group id, or a gateway error), the router treats
-    # the request as having no supported tool group — it binds only
+    # for a vector-narrowed candidate domain to be confirmed. Below it (or on
+    # a null/hallucinated domain id, or a gateway error), the router treats
+    # the request as having no supported tool domain — it binds only
     # `escalation_tools_agent` and injects `ai_tutor.tools.router.
     # CATEGORY_NOT_SUPPORTED_NOTICE` into the model's context, rather than
     # forcing a routine tool onto a hard/unusual/multi-domain question.

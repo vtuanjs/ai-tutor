@@ -28,8 +28,8 @@ from ai_tutor.langfuse_utils import langfuse_callbacks
 from ai_tutor.modules.base import ModuleConfig
 from ai_tutor.modules.judge import DEFAULT_JUDGE_PROMPT, JudgeInput, JudgeModule
 from ai_tutor.settings import get_settings
-from ai_tutor.tool_names import ToolGroup
-from ai_tutor.tools import TOOL_GROUP_OF
+from ai_tutor.tool_names import ToolDomain
+from ai_tutor.tools import TOOL_DOMAIN_OF
 from ai_tutor.task_type import TaskType
 
 
@@ -47,13 +47,13 @@ class EvalCase(BaseModel):
     expected_answer: str | None = None
     # 'expected_tool_called' needs exactly one of these two: `expected_tool`
     # for an exact TOOL_REGISTRY name match (a raw tool, or
-    # "escalation_tools_agent"), `expected_tool_group` for "any raw tool
-    # from this domain" (2-layer routing binds a group's raw tools directly
+    # "escalation_tools_agent"), `expected_tool_domain` for "any raw tool
+    # from this domain" (2-layer routing binds a domain's raw tools directly
     # — see ai_tutor.tools.router — so a case can't predict which specific
     # raw tool gets called, only which domain). Distinct from
     # 'tool_was_called', which only checks *some* tool ran.
     expected_tool: str | None = None
-    expected_tool_group: ToolGroup | None = None
+    expected_tool_domain: ToolDomain | None = None
     criteria: list[str] = Field(min_length=1)
 
 
@@ -109,16 +109,16 @@ def _tool_was_called(case: EvalCase, run: _RunOutput) -> tuple[bool, str | None]
 
 
 def _expected_tool_called(case: EvalCase, run: _RunOutput) -> tuple[bool, str | None]:
-    if not case.expected_tool and not case.expected_tool_group:
-        return False, "criterion requires expected_tool or expected_tool_group on the case"
+    if not case.expected_tool and not case.expected_tool_domain:
+        return False, "criterion requires expected_tool or expected_tool_domain on the case"
     if case.expected_tool and case.expected_tool in run.tools_called:
         return True, None
-    if case.expected_tool_group is not None and any(
-        TOOL_GROUP_OF.get(name) == case.expected_tool_group for name in run.tools_called
+    if case.expected_tool_domain is not None and any(
+        TOOL_DOMAIN_OF.get(name) == case.expected_tool_domain for name in run.tools_called
     ):
         return True, None
     called = ", ".join(run.tools_called) or "none"
-    expected = case.expected_tool or case.expected_tool_group
+    expected = case.expected_tool or case.expected_tool_domain
     return False, f"expected tool {expected!r} not called (called: {called})"
 
 

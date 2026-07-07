@@ -2,33 +2,33 @@
 set of tools to bind for that call.
 
 There is no per-domain sub-agent to fall back to (`ai_tutor.tools.
-group_agent`'s `ToolGroupAgent` was removed; see that module's docstring),
+domain_agent`'s `ToolDomainAgent` was removed; see that module's docstring),
 and there is no per-task domain allowlist either — every call searches the
-*entire* `ToolGroup` taxonomy. `select_tools` always returns a
+*entire* `ToolDomain` taxonomy. `select_tools` always returns a
 `ToolSelection` (tools to bind, plus an optional notice for the model),
 chosen by:
 
-  Layer 1a (`storages.postgres.AiToolGroup`, via `ToolGroupCatalogStore`) —
+  Layer 1a (`storages.postgres.AiToolDomain`, via `ToolDomainCatalogStore`) —
       embeds the query and runs an embedding-ranked SQL query over every
-      `ToolGroup`, narrowing to `group_retrieval_limit` candidates.
+      `ToolDomain`, narrowing to `domain_retrieval_limit` candidates.
   Layer 1b (`RouterModule`) — an LLM call that confirms (or rejects) one
       candidate from that narrowed list, with a self-rated confidence.
-  Layer 2 (`ToolCatalogStore`) — once a group is confirmed, a
-      `group_id`-filtered, embedding-ranked SQL query over `ai_tools`
-      returns that group's top-`tool_retrieval_limit` raw tools, resolved
+  Layer 2 (`ToolCatalogStore`) — once a domain is confirmed, a
+      `domain_id`-filtered, embedding-ranked SQL query over `ai_tools`
+      returns that domain's top-`tool_retrieval_limit` raw tools, resolved
       back to live tools via `TOOL_REGISTRY` and bound *directly* to the
       master LLM.
 
 Two degraded outcomes, both still returning a *usable* `ToolSelection` —
 never nothing, never a broad rebind of every domain's tools:
 
-  - No group found (Layer 1a returns no candidates — unsynced/empty group
+  - No domain found (Layer 1a returns no candidates — unsynced/empty domain
     catalog, embedding/DB error, or genuinely nothing close — or Layer 1b
     rejects every candidate: null id, hallucinated id, confidence below
     `router_confidence_threshold`, or a gateway error) — bind only
     `escalation_tools_agent`, with `CATEGORY_NOT_SUPPORTED_NOTICE` injected
     into the model's context so it knows why no domain tool is available.
-  - Group found but Layer 2 finds nothing (empty/unsynced tool catalog,
+  - Domain found but Layer 2 finds nothing (empty/unsynced tool catalog,
     embedding/DB error) — bind only `escalation_tools_agent`, no notice
     needed (its presence is the signal: use it if exact computation is
     still required, otherwise answer directly).
@@ -61,30 +61,30 @@ from ai_tutor.langfuse_utils import score_current_trace
 from ai_tutor.modules.router import (
     RouterInput,
     RouterModule,
-    ToolGroupChoice,
+    ToolDomainChoice,
     default_router_config,
 )
 from ai_tutor.settings import get_settings as get_tutor_settings
 from ai_tutor.status import StatusStage, emit_status
 from ai_tutor.task_type import TaskType
-from ai_tutor.tool_names import GroupToolName, ToolGroup
-from ai_tutor.tools import TOOL_GROUP_DESCRIPTIONS, TOOL_REGISTRY, resolve_tools
-from storages.providers import get_tool_catalog_store, get_tool_group_catalog_store
+from ai_tutor.tool_names import DomainToolName, ToolDomain
+from ai_tutor.tools import TOOL_DOMAIN_DESCRIPTIONS, TOOL_REGISTRY, resolve_tools
+from storages.providers import get_tool_catalog_store, get_tool_domain_catalog_store
 
 logger = logging.getLogger(__name__)
 
 CATEGORY_NOT_SUPPORTED_NOTICE = (
-    "Group/category not supported for this request — no specialized tool "
+    "Domain/category not supported for this request — no specialized tool "
     "domain matches it. If exact computation is still needed, use "
     "escalation_tools_agent; otherwise answer directly."
 )
 
-_ALL_GROUP_IDS = [g.value for g in ToolGroup]
+_ALL_DOMAIN_IDS = [g.value for g in ToolDomain]
 
 # Deterministic canary for *silent* routing degradation. The router degrades to
 # escalation-only for two very different reasons: a correct verdict (a
 # conceptual message, or a hard problem it deliberately hands to escalation —
-# null/low-confidence/hallucinated group id, or no vector candidates) versus an
+# null/low-confidence/hallucinated domain id, or no vector candidates) versus an
 # infrastructure failure (embedding/DB error, or the Layer-1b confirmation model
 # being unavailable / returning unparseable structured output through the whole
 # chain). Only the latter is a problem, and today it's invisible — it shows up
@@ -106,7 +106,7 @@ _ROUTER_DEGRADED_SCORE = "router_degraded"
 class RouterDegradedCause(StrEnum):
     """Which layer's infrastructure failed, carried as the score's value."""
 
-    GROUP_CATALOG_ERROR = "group_catalog_error"  # Layer 1a embedding/DB error
+    DOMAIN_CATALOG_ERROR = "domain_catalog_error"  # Layer 1a embedding/DB error
     CONFIRM_UNAVAILABLE = "confirm_unavailable"  # Layer 1b model chain exhausted
     TOOL_CATALOG_ERROR = "tool_catalog_error"  # Layer 2 embedding/DB error
 
@@ -118,7 +118,7 @@ def _emit_router_degraded(cause: RouterDegradedCause) -> None:
 @dataclass
 class ToolSelection:
     """What `ToolRouter.select_tools` binds for one query: the tool list,
-    plus an optional notice for the model when no domain tool group covers
+    plus an optional notice for the model when no domain tool domain covers
     the request (see the module docstring).
 
     `domain_matched` is True only when Layers 1+2 positively resolved a
@@ -145,7 +145,7 @@ class ToolRouter:
     async def select_tools(
         self, *, query: str, raw_tool_names: list[str] | None = None
     ) -> ToolSelection:
-        escalation = TOOL_REGISTRY[GroupToolName.ESCALATION]
+        escalation = TOOL_REGISTRY[DomainToolName.ESCALATION]
 
         if raw_tool_names:
             # Explicit override — bypass routing entirely and bind exactly
@@ -156,21 +156,21 @@ class ToolRouter:
         # so surface it as its own step rather than hiding under the caller's
         # "orchestrating".
         emit_status(StatusStage.ROUTING)
-        group = await self._classify(query)
-        if group is None:
+        domain = await self._classify(query)
+        if domain is None:
             return ToolSelection(tools=[escalation], notice=CATEGORY_NOT_SUPPORTED_NOTICE)
 
-        names = await self._retrieve(query, group)
+        names = await self._retrieve(query, domain)
         tools = resolve_tools(names)
         if not tools:
-            # Layer 2 couldn't narrow within the matched group — rely on
-            # escalation rather than binding the whole group unfiltered.
+            # Layer 2 couldn't narrow within the matched domain — rely on
+            # escalation rather than binding the whole domain unfiltered.
             return ToolSelection(tools=[escalation])
 
         return ToolSelection(tools=[*tools, escalation], domain_matched=True)
 
-    async def _classify(self, query: str) -> ToolGroup | None:
-        candidates = await self._retrieve_group_candidates(query)
+    async def _classify(self, query: str) -> ToolDomain | None:
+        candidates = await self._retrieve_domain_candidates(query)
         if not candidates:
             return None
 
@@ -181,54 +181,54 @@ class ToolRouter:
             output = await module.run(
                 RouterInput(
                     query=query,
-                    groups=[
-                        ToolGroupChoice(group_id=g.value, description=TOOL_GROUP_DESCRIPTIONS[g])
+                    domains=[
+                        ToolDomainChoice(domain_id=g.value, description=TOOL_DOMAIN_DESCRIPTIONS[g])
                         for g in candidates
                     ],
                 )
             )
         except GatewayError as exc:
-            logger.warning("tool router: confirmation unavailable, group not found: %s", exc)
+            logger.warning("tool router: confirmation unavailable, domain not found: %s", exc)
             _emit_router_degraded(RouterDegradedCause.CONFIRM_UNAVAILABLE)
             return None
-        if not output.group_id:
+        if not output.domain_id:
             return None
         if output.confidence < settings.router_confidence_threshold:
             logger.debug(
-                "tool router: low confidence %.2f < %.2f for group %r; group not found",
+                "tool router: low confidence %.2f < %.2f for domain %r; domain not found",
                 output.confidence,
                 settings.router_confidence_threshold,
-                output.group_id,
+                output.domain_id,
             )
             return None
         # Validate the returned id against the candidates actually offered —
         # a model may hallucinate an id outside that set.
-        return {g.value: g for g in candidates}.get(output.group_id)
+        return {g.value: g for g in candidates}.get(output.domain_id)
 
-    async def _retrieve_group_candidates(self, query: str) -> list[ToolGroup]:
+    async def _retrieve_domain_candidates(self, query: str) -> list[ToolDomain]:
         settings = get_tutor_settings()
         try:
             embedding = await embed_text(query)
-            async with get_tool_group_catalog_store() as store:
+            async with get_tool_domain_catalog_store() as store:
                 names = await store.retrieve(
-                    allowed_group_ids=_ALL_GROUP_IDS,
+                    allowed_domain_ids=_ALL_DOMAIN_IDS,
                     embedding=embedding,
-                    limit=settings.group_retrieval_limit,
+                    limit=settings.domain_retrieval_limit,
                 )
         except Exception as exc:  # noqa: BLE001 — best-effort; degrade to "not found"
-            logger.warning("tool router: group catalog retrieval failed: %s", exc)
-            _emit_router_degraded(RouterDegradedCause.GROUP_CATALOG_ERROR)
+            logger.warning("tool router: domain catalog retrieval failed: %s", exc)
+            _emit_router_degraded(RouterDegradedCause.DOMAIN_CATALOG_ERROR)
             return []
-        by_value = {g.value: g for g in ToolGroup}
+        by_value = {g.value: g for g in ToolDomain}
         return [by_value[name] for name in names if name in by_value]
 
-    async def _retrieve(self, query: str, group: ToolGroup) -> list[str]:
+    async def _retrieve(self, query: str, domain: ToolDomain) -> list[str]:
         settings = get_tutor_settings()
         try:
             embedding = await embed_text(query)
             async with get_tool_catalog_store() as store:
                 return await store.retrieve(
-                    group_id=group.value,
+                    domain_id=domain.value,
                     embedding=embedding,
                     limit=settings.tool_retrieval_limit,
                 )

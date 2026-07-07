@@ -21,7 +21,7 @@ from storages.interface import (
     ObjectStore,
     RefreshTokenStore,
     ToolCatalogStore,
-    ToolGroupCatalogStore,
+    ToolDomainCatalogStore,
     UploadedFileStore,
     UserStore,
 )
@@ -31,7 +31,7 @@ from storages.postgres import (
     PostgresEscalationStore,
     PostgresRefreshTokenStore,
     PostgresToolCatalogStore,
-    PostgresToolGroupCatalogStore,
+    PostgresToolDomainCatalogStore,
     PostgresUploadedFileStore,
     PostgresUserStore,
     get_session,
@@ -134,12 +134,12 @@ async def get_tool_catalog_store() -> AsyncIterator[ToolCatalogStore]:
 
 
 @asynccontextmanager
-async def get_tool_group_catalog_store() -> AsyncIterator[ToolGroupCatalogStore]:
-    """`ToolGroupCatalogStore` for the 2-layer tool router's Layer 1 and the
+async def get_tool_domain_catalog_store() -> AsyncIterator[ToolDomainCatalogStore]:
+    """`ToolDomainCatalogStore` for the 2-layer tool router's Layer 1 and the
     `just sync-tools` catalog sync — same shape and reasoning as
     `get_tool_catalog_store`."""
     async with new_session_factory()() as session:
-        yield PostgresToolGroupCatalogStore(session)
+        yield PostgresToolDomainCatalogStore(session)
 
 
 def get_embedding_cache_store() -> EmbeddingCacheStore:

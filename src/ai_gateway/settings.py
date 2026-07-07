@@ -247,7 +247,7 @@ class Settings(BaseSettings):
     )
 
     # The Layer-1 tool router fires on every chat turn (high-frequency,
-    # latency-sensitive) to do one trivial thing — pick a tool group and rate
+    # latency-sensitive) to do one trivial thing — pick a tool domain and rate
     # confidence — so it leads with the cheapest fast capable classifier
     # (Gemini Flash Lite) instead of the LIGHT tier's gpt-4o-mini lead, drops
     # the vision/free tail (the router only ever sees the query text, never an

@@ -7,7 +7,7 @@ from ai_tutor.agents.ai_tutor.context import TutorContext
 from ai_tutor.agents.ai_tutor.flows.tutor_flow import TutorFlow
 from ai_tutor.agents.ai_tutor.state import RoutingCommand, TutorState
 from ai_tutor.settings import TutorSettings
-from ai_tutor.tool_names import GroupToolName
+from ai_tutor.tool_names import DomainToolName
 from ai_tutor.tools.escalation.agent import STABILITY_NOTE
 
 MAX_TOOL_ROUNDS = TutorSettings(_env_file=None).max_tool_rounds
@@ -63,7 +63,7 @@ def _force_selection(flow, *, domain_matched, tool_names=("calculate",)):
     from ai_tutor.tools import TOOL_REGISTRY, resolve_tools
     from ai_tutor.tools.router import ToolSelection
 
-    escalation = TOOL_REGISTRY[GroupToolName.ESCALATION]
+    escalation = TOOL_REGISTRY[DomainToolName.ESCALATION]
     selection = ToolSelection(
         tools=[*resolve_tools(list(tool_names)), escalation],
         domain_matched=domain_matched,
@@ -112,15 +112,15 @@ async def test_forces_escalation_in_code_when_model_skips_tools_despite_domain_m
     # escalation ITSELF and relays its verbatim result — the model's own
     # (unreliable) answer is discarded, with no extra composing model call.
     from ai_tutor.tools import resolve_tools
-    from ai_tutor.tools.group_agent import make_group_tool
+    from ai_tutor.tools.domain_agent import make_domain_tool
     from ai_tutor.tools.router import ToolSelection
 
     class _FakeEscalationAgent:
         async def run(self, query):
             return f"ESCALATED[{query}]\n\n{STABILITY_NOTE}"
 
-    fake_escalation = make_group_tool(
-        GroupToolName.ESCALATION.value, "escalation", _FakeEscalationAgent()
+    fake_escalation = make_domain_tool(
+        DomainToolName.ESCALATION.value, "escalation", _FakeEscalationAgent()
     )
     gateway = ScriptedGateway([AIMessage(content="m = 2, I worked it out myself")])
     flow = make_flow(gateway)
@@ -138,7 +138,7 @@ async def test_forces_escalation_in_code_when_model_skips_tools_despite_domain_m
     # Trajectory: synthetic escalation tool-call request, its observation,
     # final reply carrying the verbatim escalation text.
     assert isinstance(replies[0], AIMessage) and replies[0].tool_calls
-    assert replies[0].tool_calls[0]["name"] == GroupToolName.ESCALATION.value
+    assert replies[0].tool_calls[0]["name"] == DomainToolName.ESCALATION.value
     assert isinstance(replies[1], ToolMessage)
     assert "ESCALATED[" in replies[1].content
     assert "ESCALATED[" in replies[-1].content
@@ -153,15 +153,15 @@ async def test_forced_escalation_threads_prior_context_for_follow_up_questions()
     # query it sends must carry the prior turns so the escalation model can
     # resolve the reference — not just the bare latest message.
     from ai_tutor.tools import resolve_tools
-    from ai_tutor.tools.group_agent import make_group_tool
+    from ai_tutor.tools.domain_agent import make_domain_tool
     from ai_tutor.tools.router import ToolSelection
 
     class _EchoEscalationAgent:
         async def run(self, query):
             return f"ESCALATED[{query}]\n\n{STABILITY_NOTE}"
 
-    fake_escalation = make_group_tool(
-        GroupToolName.ESCALATION.value, "escalation", _EchoEscalationAgent()
+    fake_escalation = make_domain_tool(
+        DomainToolName.ESCALATION.value, "escalation", _EchoEscalationAgent()
     )
     gateway = ScriptedGateway([AIMessage(content="m = 2 (guessed, no tool)")])
     state = TutorState(
@@ -213,7 +213,7 @@ async def test_emits_tool_compliance_score_1_when_model_calls_a_tool(monkeypatch
 
 async def test_emits_tool_compliance_score_0_when_escalation_is_forced(monkeypatch):
     from ai_tutor.tools import resolve_tools
-    from ai_tutor.tools.group_agent import make_group_tool
+    from ai_tutor.tools.domain_agent import make_domain_tool
     from ai_tutor.tools.router import ToolSelection
 
     class _FakeEscalationAgent:
@@ -221,8 +221,8 @@ async def test_emits_tool_compliance_score_0_when_escalation_is_forced(monkeypat
             return f"ESCALATED[{query}]\n\n{STABILITY_NOTE}"
 
     scores = _capture_scores(monkeypatch)
-    fake_escalation = make_group_tool(
-        GroupToolName.ESCALATION.value, "escalation", _FakeEscalationAgent()
+    fake_escalation = make_domain_tool(
+        DomainToolName.ESCALATION.value, "escalation", _FakeEscalationAgent()
     )
     gateway = ScriptedGateway([AIMessage(content="m = 2, guessed")])
     flow = make_flow(gateway)
@@ -258,7 +258,7 @@ async def test_no_domain_tools_granted_still_binds_escalation_only():
     gateway = ScriptedGateway([AIMessage(content="plain reply")])
     replies = await make_flow(gateway, tool_names=()).chat_reply()
     assert [r.content for r in replies] == ["plain reply"]
-    assert [t.name for t in gateway.calls[0]["tools"]] == [GroupToolName.ESCALATION.value]
+    assert [t.name for t in gateway.calls[0]["tools"]] == [DomainToolName.ESCALATION.value]
 
 
 async def test_chat_max_tokens_from_context_reaches_gateway_call():
@@ -373,7 +373,7 @@ async def test_no_chat_image_block_leaves_message_content_as_plain_text():
 
 def _escalation_tool_message(content):
     return ToolMessage(
-        content=content, tool_call_id="call_esc", name=GroupToolName.ESCALATION.value
+        content=content, tool_call_id="call_esc", name=DomainToolName.ESCALATION.value
     )
 
 
@@ -444,7 +444,7 @@ async def test_generate_solution_still_runs_escalation_only_round_when_no_domain
     state = TutorState(routing_command=RoutingCommand.SOLUTION, question="2+2")
     await TutorFlow(state, TutorContext(), gateway=gateway).generate_solution()
     assert len(gateway.calls) == 2
-    assert [t.name for t in gateway.calls[0]["tools"]] == [GroupToolName.ESCALATION.value]
+    assert [t.name for t in gateway.calls[0]["tools"]] == [DomainToolName.ESCALATION.value]
 
 
 async def test_generate_hints_uses_tool_result_when_tools_granted():

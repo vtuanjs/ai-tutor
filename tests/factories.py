@@ -8,7 +8,7 @@ def make_tool_escalation(**overrides) -> ToolEscalation:
     """A `ToolEscalation` with sensible defaults; pass keyword overrides for
     the fields a given test cares about (e.g. `status=`, `question=`)."""
     fields = {
-        "tool_group": "escalation",
+        "tool_domain": "escalation",
         "question": "q",
         "model_chain": [],
         "thinking_budget_tokens": 0,

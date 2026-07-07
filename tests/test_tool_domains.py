@@ -4,7 +4,7 @@ ai_tutor.tools.router's module docstring."""
 
 from ai_tutor.settings import TutorSettings
 from ai_tutor.task_type import TaskType
-from ai_tutor.tools import GROUP_TOOLS, RAW_TOOLS_BY_GROUP, TOOL_REGISTRY, resolve_tools
+from ai_tutor.tools import DOMAIN_TOOLS, RAW_TOOLS_BY_DOMAIN, TOOL_REGISTRY, resolve_tools
 
 _EXPECTED_TAXONOMY_NAMES = {
     "math_tools_agent",
@@ -17,24 +17,24 @@ _EXPECTED_TAXONOMY_NAMES = {
 }
 
 
-class TestGroupTools:
-    def test_only_escalation_is_a_real_group_tool(self):
-        # Every other domain's "group tool name" was a taxonomy label only,
-        # and is gone entirely now (see ai_tutor.tool_names.GroupToolName).
-        assert {t.name for t in GROUP_TOOLS} == {"escalation_tools_agent"}
+class TestDomainTools:
+    def test_only_escalation_is_a_real_domain_tool(self):
+        # Every other domain's "domain tool name" was a taxonomy label only,
+        # and is gone entirely now (see ai_tutor.tool_names.DomainToolName).
+        assert {t.name for t in DOMAIN_TOOLS} == {"escalation_tools_agent"}
 
-    def test_group_tools_take_a_single_query_argument(self):
-        for group_tool in GROUP_TOOLS:
-            assert set(group_tool.args) == {"query"}
+    def test_domain_tools_take_a_single_query_argument(self):
+        for domain_tool in DOMAIN_TOOLS:
+            assert set(domain_tool.args) == {"query"}
 
-    def test_every_group_tool_has_a_selection_docstring(self):
-        for group_tool in GROUP_TOOLS:
-            assert group_tool.description
-            assert "Example:" in group_tool.description
+    def test_every_domain_tool_has_a_selection_docstring(self):
+        for domain_tool in DOMAIN_TOOLS:
+            assert domain_tool.description
+            assert "Example:" in domain_tool.description
 
 
-class TestRegistryContainsRawAndGroupTools:
-    def test_escalation_group_tool_registered(self):
+class TestRegistryContainsRawAndDomainTools:
+    def test_escalation_domain_tool_registered(self):
         assert "escalation_tools_agent" in TOOL_REGISTRY
 
     def test_taxonomy_only_names_are_not_registered(self):
@@ -47,7 +47,7 @@ class TestRegistryContainsRawAndGroupTools:
             TOOL_REGISTRY
         )
 
-    def test_no_name_collisions_between_raw_and_group_tools(self):
+    def test_no_name_collisions_between_raw_and_domain_tools(self):
         assert len(TOOL_REGISTRY) == len({t.name for t in TOOL_REGISTRY.values()})
 
     def test_resolve_ignores_unknown_names(self):
@@ -59,16 +59,16 @@ class TestRegistryContainsRawAndGroupTools:
         assert resolve_tools([]) == []
 
 
-class TestGroupCoverage:
+class TestDomainCoverage:
     def test_raw_tool_names_do_not_overlap_across_domains(self):
         seen: set[str] = set()
-        for group, tools in RAW_TOOLS_BY_GROUP.items():
+        for domain, tools in RAW_TOOLS_BY_DOMAIN.items():
             names = {tool.name for tool in tools}
-            assert not (names & seen), f"{group} overlaps with another group"
+            assert not (names & seen), f"{domain} overlaps with another domain"
             seen |= names
 
     def test_every_raw_tool_is_in_the_registry(self):
-        for tools in RAW_TOOLS_BY_GROUP.values():
+        for tools in RAW_TOOLS_BY_DOMAIN.values():
             assert {tool.name for tool in tools} <= set(TOOL_REGISTRY)
 
 

@@ -20,12 +20,12 @@ class TaskType(str, Enum):
     # Not a user-facing capability: rolling chat-history summarization
     # (ai_tutor.modules.summary), called from TutorFlow.chat_reply.
     MEMORY = "memory"
-    # Not a user-facing capability of its own: the escalation tool group's
-    # stronger-model, thinking-mode fallback when no domain tool group
+    # Not a user-facing capability of its own: the escalation tool domain's
+    # stronger-model, thinking-mode fallback when no domain tool domain
     # covers a computational question (ai_tutor.tools.escalation).
     ESCALATION = "escalation"
     # Not a user-facing capability of its own: the Layer-1 intent classifier
     # of the 2-layer tool router (ai_tutor.modules.router / ai_tutor.tools.
-    # router) that picks which tool group a request belongs to. A fast, cheap
+    # router) that picks which tool domain a request belongs to. A fast, cheap
     # classification task — routed through the LIGHT tier by default.
     ROUTER = "router"

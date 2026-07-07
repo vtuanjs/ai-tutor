@@ -60,7 +60,7 @@ export type EscalationStatus = "NEW" | "IN_PROGRESS" | "QA" | "DONE" | "SKIPPED"
 
 export interface EscalationSummary {
   id: string;
-  tool_group: string;
+  tool_domain: string;
   source: string;
   name: string | null;
   status: EscalationStatus;

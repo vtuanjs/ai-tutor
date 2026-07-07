@@ -94,10 +94,10 @@ def _no_real_tool_routing_by_default(monkeypatch):
     flow calls it with no raw-tool-name override — which, unstubbed, would
     hit the real `embed_text` (loads the actual sentence-transformers model)
     and real Postgres catalog stores for every test that doesn't otherwise
-    exercise tool routing. Both `ToolGroupCatalogStore.retrieve` and
+    exercise tool routing. Both `ToolDomainCatalogStore.retrieve` and
     `ToolCatalogStore.retrieve` early-return `[]` when `embedding is None`,
     before ever touching a session/query — so stubbing just `embed_text` to
-    return `None` makes routing deterministically degrade to "no group
+    return `None` makes routing deterministically degrade to "no domain
     found" (escalation-only) everywhere, no real I/O, no need to also stub
     the catalog-store providers. `tests/test_tool_router.py` monkeypatches
     `embed_text` again with a real-vector stub to exercise actual routing,

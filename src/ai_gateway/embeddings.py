@@ -1,7 +1,7 @@
 """Text embeddings — a narrower capability than `AIGateway.chat`, kept as
 its own small module rather than a method on `AIGateway`: embedding calls
 are a different shape (`aembed_query`, not `ainvoke`) and, for the one
-caller today (the escalation tool group's semantic-reuse check, a
+caller today (the escalation tool domain's semantic-reuse check, a
 best-effort dedup side-channel), don't warrant the full
 circuit-breaker/retry/tracing machinery `AIGateway.chat` provides. `Provider
 SDKs imported ONLY inside ai_gateway` still applies — `embed_text` is the
