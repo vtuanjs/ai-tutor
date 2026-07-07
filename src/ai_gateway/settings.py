@@ -291,27 +291,16 @@ class Settings(BaseSettings):
     )
 
     # Model chain for ai_gateway.embeddings.embed_text — a single
-    # Provider.OLLAMA_EMBED entry by default (still a list for consistency
-    # with every other chain, and so a fallback could be added later without
-    # a code change). Configurable via env, e.g.
-    # EMBEDDING_MODEL_CHAIN='["ollama_embed:nomic-embed-text"]'.
+    # Provider.HUGGINGFACE_EMBED entry by default (still a list for consistency
+    # with every other chain, and so a fallback could be added later without a
+    # code change). Runs in-process via sentence-transformers, so there's no
+    # connection config to tune — just install the `huggingface` extra.
+    # Configurable via env, e.g.
+    # EMBEDDING_MODEL_CHAIN='["huggingface_embed:sentence-transformers/all-MiniLM-L6-v2"]'.
+    # Set to an empty list to disable embeddings outright.
     embedding_model_chain: list[str] = Field(
-        default_factory=lambda: [Provider.OLLAMA_EMBED.model_id(Model.NOMIC_EMBED_TEXT)]
+        default_factory=lambda: [Provider.HUGGINGFACE_EMBED.model_id(Model.MINILM_L6_V2)]
     )
-
-    # Provider.OLLAMA_EMBED's connection — deliberately separate from
-    # ollama_base_url/ollama_api_key (Provider.OLLAMA, used for chat), since
-    # an Ollama Cloud API key can be authorized for /api/chat but not
-    # /api/embed (observed: 401 on embeddings, 200 on chat, same key).
-    # Defaults to a local native Ollama server (`just ollama-up`, no auth
-    # needed) rather than Ollama Cloud, so the escalation dedup's embedding
-    # step doesn't depend on cloud embeddings access at all; override to
-    # point at Ollama Cloud (with OLLAMA_EMBED_API_KEY) if that access is
-    # ever confirmed working for a given account.
-    ollama_embed_base_url: str = Field(
-        default="http://localhost:11434", validation_alias="OLLAMA_EMBED_API_URL"
-    )
-    ollama_embed_api_key: str = Field(default="", validation_alias="OLLAMA_EMBED_API_KEY")
 
     # Circuit breaker tuning (per provider).
     circuit_failure_threshold: int = 5

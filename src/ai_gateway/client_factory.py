@@ -81,11 +81,10 @@ def ollama_connection_kwargs_for(base_url: str, api_key: str) -> dict[str, Any]:
 
 def ollama_connection_kwargs(settings: Settings) -> dict[str, Any]:
     """`Provider.OLLAMA` (chat)'s connection — see
-    `ollama_connection_kwargs_for`. `ai_gateway.embeddings.build_embeddings_model`
-    uses its own `Provider.OLLAMA_EMBED` settings
-    (`ollama_embed_base_url`/`ollama_embed_api_key`) instead, since the
-    embedding model is deliberately routed independently of chat (e.g. a
-    local Ollama server for embeddings while chat stays cloud-first)."""
+    `ollama_connection_kwargs_for`. Embeddings are unrelated: they run
+    in-process via `Provider.HUGGINGFACE_EMBED`
+    (`ai_gateway.embeddings.build_embeddings_model`), with no Ollama server
+    involved at all."""
     return ollama_connection_kwargs_for(settings.ollama_base_url, settings.ollama_api_key)
 
 

@@ -63,7 +63,7 @@ just ollama-up           # start the local model server + pull the default model
 just ollama-down         # stop the local model server
 ```
 
-- **ollama** (`:11434`) — optional local model server, registered as the `ollama` provider. No default chain uses it (the free last-resort fallback is Ollama Cloud's `gpt-oss:*-cloud`, needing `OLLAMA_API_KEY`); point `OLLAMA_API_URL` back here to run fully offline, or use it for local embeddings (`ollama pull nomic-embed-text`).
+- **ollama** (`:11434`) — optional local model server, registered as the `ollama` provider. No default chain uses it (the free last-resort fallback is Ollama Cloud's `gpt-oss:*-cloud`, needing `OLLAMA_API_KEY`); point `OLLAMA_API_URL` back here to run fully offline. Embeddings no longer use Ollama — they run in-process via sentence-transformers (`uv sync --extra huggingface`).
 
 ### Infrastructure (docker compose)
 

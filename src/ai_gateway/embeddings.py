@@ -15,9 +15,8 @@ the optional reuse check," not a hard failure.
 import logging
 
 from langchain_core.embeddings import Embeddings
-from langchain_ollama import OllamaEmbeddings
 
-from ai_gateway.client_factory import ollama_connection_kwargs_for, parse_provider
+from ai_gateway.client_factory import parse_provider
 from ai_gateway.providers import Provider
 from ai_gateway.settings import Settings, get_settings
 from pkg.utils import parse_model_id
@@ -27,20 +26,28 @@ logger = logging.getLogger(__name__)
 
 def build_embeddings_model(settings: Settings, model_id: str) -> Embeddings:
     """Build an `Embeddings` client for a `"<provider>:<model>"` id. Only
-    `Provider.OLLAMA_EMBED` is supported today (the only provider configured
-    in `Settings.embedding_model_chain`'s default) — raises `ValueError` for
-    anything else, same fail-fast spirit as `pkg.utils.parse_model_id` on a
-    malformed id, since silently misrouting an embedding call is worse than
-    erroring loudly to the (internal, best-effort) caller.
+    `Provider.HUGGINGFACE_EMBED` is supported today (the only provider
+    configured in `Settings.embedding_model_chain`'s default) — raises
+    `ValueError` for anything else, same fail-fast spirit as
+    `pkg.utils.parse_model_id` on a malformed id, since silently misrouting an
+    embedding call is worse than erroring loudly to the (internal,
+    best-effort) caller.
+
+    `langchain_huggingface`/`sentence-transformers` are an optional extra
+    (`uv sync --extra huggingface`), so the import is deferred to here rather
+    than at module top: an install without the extra keeps `ai_gateway`
+    importable, and the resulting `ImportError` is caught by `embed_text` like
+    any other failure — degrading to "no embedding available" rather than
+    breaking. Constructing the client loads (and, on first use, downloads) the
+    model weights, so it runs in-process with no external server or API key.
     """
     provider, model = parse_model_id(model_id)
     provider_enum = parse_provider(provider)
-    if provider_enum != Provider.OLLAMA_EMBED:
+    if provider_enum != Provider.HUGGINGFACE_EMBED:
         raise ValueError(f"Unsupported embedding provider {provider!r} in {model_id!r}")
-    kwargs = ollama_connection_kwargs_for(
-        settings.ollama_embed_base_url, settings.ollama_embed_api_key
-    )
-    return OllamaEmbeddings(model=model, **kwargs)
+    from langchain_huggingface import HuggingFaceEmbeddings
+
+    return HuggingFaceEmbeddings(model_name=model)
 
 
 async def embed_text(text: str, model_chain: list[str] | None = None) -> list[float] | None:

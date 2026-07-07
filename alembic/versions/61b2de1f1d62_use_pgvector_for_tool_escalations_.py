@@ -16,8 +16,8 @@ down_revision: Union[str, Sequence[str], None] = "32befdcf9966"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
-# nomic-embed-text's output dimension — must match storages.postgres.models.EMBEDDING_DIM.
-EMBEDDING_DIM = 768
+# all-MiniLM-L6-v2's output dimension — must match storages.postgres.models.EMBEDDING_DIM.
+EMBEDDING_DIM = 384
 
 
 def upgrade() -> None:

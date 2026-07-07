@@ -52,10 +52,10 @@ class EscalationStatus(StrEnum):
     SKIPPED = "SKIPPED"
 
 
-# nomic-embed-text's output dimension (ai_gateway.embeddings' default
+# all-MiniLM-L6-v2's output dimension (ai_gateway.embeddings' default
 # embedding model) — pgvector's `vector` column type is fixed-dimension, so
 # this must match whatever model Settings.embedding_model_chain resolves to.
-EMBEDDING_DIM = 768
+EMBEDDING_DIM = 384
 
 # `SemanticCacheEntry.embedding`'s column type: a pgvector `vector(EMBEDDING_DIM)`
 # on Postgres — enabling `PostgresSemanticCacheStore.find_similar` to run its
