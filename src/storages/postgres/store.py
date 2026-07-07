@@ -20,6 +20,7 @@ from pkg.utils import cosine_similarity, naive_utcnow
 from storages.postgres.models import (
     DEFAULT_PENDING_ESCALATION_LIMIT,
     AiTool,
+    AiToolGroup,
     ChatThreadOwner,
     EscalationStatus,
     RefreshToken,
@@ -543,6 +544,93 @@ class PostgresToolCatalogStore:
         deleted = 0
         for row in result.all():
             if row.name not in keep:
+                await self._session.delete(row)
+                deleted += 1
+        if deleted:
+            await self._session.commit()
+        return deleted
+
+
+class PostgresToolGroupCatalogStore:
+    """`storages.interface.ToolGroupCatalogStore` over the `ai_tool_groups`
+    table. Takes an injected session like the other `Postgres*Store` classes
+    here; the self-session-opening wrapper the tool-router/sync path talks
+    to is `storages.providers.get_tool_group_catalog_store` (an async
+    context manager, same reasoning as `get_tool_catalog_store`)."""
+
+    def __init__(self, session: AsyncSession) -> None:
+        self._session = session
+
+    async def retrieve(
+        self, *, allowed_group_ids: list[str], embedding: list[float] | None, limit: int
+    ) -> list[str]:
+        # No query embedding (embedding model unavailable) → the router
+        # can't rank, so it degrades to "no candidates" and the caller
+        # treats the group as not found, rather than returning an
+        # arbitrary unranked slice.
+        if embedding is None or not allowed_group_ids:
+            return []
+        dialect = self._session.bind.dialect.name if self._session.bind is not None else ""
+        if dialect == "postgresql":
+            return await self._retrieve_pgvector(
+                allowed_group_ids=allowed_group_ids, embedding=embedding, limit=limit
+            )
+        return await self._retrieve_in_python(
+            allowed_group_ids=allowed_group_ids, embedding=embedding, limit=limit
+        )
+
+    async def _retrieve_pgvector(
+        self, *, allowed_group_ids: list[str], embedding: list[float], limit: int
+    ) -> list[str]:
+        distance = AiToolGroup.embedding.cosine_distance(embedding)
+        result = await self._session.exec(
+            select(AiToolGroup)
+            .where(
+                AiToolGroup.group_id.in_(allowed_group_ids),
+                AiToolGroup.embedding.is_not(None),
+            )
+            .order_by(distance)
+            .limit(limit)
+        )
+        return [row.group_id for row in result.all()]
+
+    async def _retrieve_in_python(
+        self, *, allowed_group_ids: list[str], embedding: list[float], limit: int
+    ) -> list[str]:
+        allowed = set(allowed_group_ids)
+        result = await self._session.exec(select(AiToolGroup))
+        scored: list[tuple[float, str]] = []
+        for row in result.all():
+            if row.embedding is None or row.group_id not in allowed:
+                continue
+            scored.append((cosine_similarity(embedding, row.embedding), row.group_id))
+        scored.sort(key=lambda pair: pair[0], reverse=True)
+        return [group_id for _, group_id in scored[:limit]]
+
+    async def upsert(
+        self, *, group_id: str, description: str, embedding: list[float] | None
+    ) -> None:
+        result = await self._session.exec(
+            select(AiToolGroup).where(AiToolGroup.group_id == group_id)
+        )
+        row = result.first()
+        if row is None:
+            self._session.add(
+                AiToolGroup(group_id=group_id, description=description, embedding=embedding)
+            )
+        else:
+            row.description = description
+            row.embedding = embedding
+            row.updated_at = naive_utcnow()
+            self._session.add(row)
+        await self._session.commit()
+
+    async def prune(self, keep_group_ids: Sequence[str]) -> int:
+        keep = set(keep_group_ids)
+        result = await self._session.exec(select(AiToolGroup))
+        deleted = 0
+        for row in result.all():
+            if row.group_id not in keep:
                 await self._session.delete(row)
                 deleted += 1
         if deleted:

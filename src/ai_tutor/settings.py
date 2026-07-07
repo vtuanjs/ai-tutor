@@ -86,15 +86,15 @@ class TutorSettings(BaseSettings):
     # task may call; tasks not listed get none. Configurable via env, e.g.
     # TASK_TOOLS='{"chat": ["calculate"]}'.
     #
-    # Every listed task is granted the *group* tools (one per domain package
-    # under ai_tutor.tools, e.g. ai_tutor.tools.math), not the ~60 raw
-    # per-capability tools they wrap — each group tool delegates to its own
-    # sub-agent with an isolated tool loop (ai_tutor.tools.group_agent), so
-    # the call's prompt carries one small schema per domain instead of every
-    # underlying tool's schema and tool-call transcript. Hint and solution
-    # get the same domain groups as chat (minus escalation, which exists to
-    # rescue an ongoing conversational exchange — a hint/solution miss just
-    # falls back to the model's own reasoning for that one field instead).
+    # Every listed task is granted the *group* tool names (one per domain
+    # package under ai_tutor.tools, e.g. ai_tutor.tools.math) as a routing
+    # taxonomy label, not a bindable tool — ai_tutor.tools.router.ToolRouter
+    # resolves a granted group name to that domain's raw tools (narrowed by
+    # the 2-layer router) and binds them directly, so the call's prompt only
+    # ever carries the relevant domain's tool schemas, never every domain's.
+    # `escalation_tools_agent` is bound unconditionally by `ToolRouter` on
+    # every call regardless of this config — listing (or omitting)
+    # `GroupToolName.ESCALATION` here has no effect anymore.
     task_tools: dict[TaskType, list[str]] = Field(
         default_factory=lambda: {
             TaskType.CHAT: [
@@ -105,7 +105,6 @@ class TutorSettings(BaseSettings):
                 GroupToolName.DATETIME,
                 GroupToolName.PHYSICS,
                 GroupToolName.CHEMISTRY,
-                GroupToolName.ESCALATION,
             ],
             TaskType.HINT: [
                 GroupToolName.MATH,
@@ -151,12 +150,6 @@ class TutorSettings(BaseSettings):
     # tool loops. Configurable via env: MAX_TOOL_ROUNDS.
     max_tool_rounds: int = 3
 
-    # Same budget, but for a tool group's own isolated sub-agent loop
-    # (ai_tutor.tools.group_agent.ToolGroupAgent) — independent of, and
-    # typically smaller than or equal to, max_tool_rounds above. Configurable
-    # via env: MAX_GROUP_TOOL_ROUNDS.
-    max_group_tool_rounds: int = 3
-
     # Minimum cosine similarity (ai_tutor.tools.escalation.agent, via
     # pkg.utils.cosine_similarity) between a new question's embedding and a
     # previously-escalated one, for the escalation tool group to reuse that
@@ -164,27 +157,32 @@ class TutorSettings(BaseSettings):
     # Configurable via env: ESCALATION_SIMILARITY_THRESHOLD.
     escalation_similarity_threshold: float = 0.92
 
-    # 2-layer tool routing (ai_tutor.tools.router.ToolRouter): when a task is
-    # granted *group* tools, a fast Layer-1 router picks one group and a
-    # Layer-2 embedding-ranked SQL query over the `ai_tools` catalog
-    # (populated by `just sync-tools`) narrows it to the top
-    # `tool_retrieval_limit` raw tools bound directly to the model — instead
-    # of binding every group's sub-agent tool. On any uncertainty (routing
-    # disabled, no group chosen, empty/unsynced catalog, DB error) it degrades
-    # to binding the task's configured tools as-is, so an un-synced deployment
-    # keeps working (it just pays one router call and falls back). Disable to
-    # restore the pre-routing group-tool behavior unconditionally.
-    # Configurable via env: TOOL_ROUTING_ENABLED / TOOL_RETRIEVAL_LIMIT.
-    tool_routing_enabled: bool = True
+    # 2-layer tool routing (ai_tutor.tools.router.ToolRouter) always runs
+    # when a task is granted *group* tool names — there's no disable switch.
+    # Layer 1a embeds the query and narrows the allowed groups to the top
+    # `group_retrieval_limit` candidates via an embedding-ranked SQL query
+    # over the `ai_tool_groups` catalog; Layer 1b (`RouterModule`) confirms
+    # one of those candidates. Once a group is confirmed, Layer 2 embeds the
+    # query again and runs a `group_id`-filtered, embedding-ranked SQL query
+    # over the `ai_tools` catalog, narrowing to the top `tool_retrieval_limit`
+    # raw tools bound directly to the model. Both catalogs are populated by
+    # `just sync-tools`. On any uncertainty — Layer 1a finds no candidates,
+    # Layer 1b confirms nothing, or Layer 2 finds nothing within a confirmed
+    # group — the router binds only `escalation_tools_agent` (see
+    # `ToolRouter`'s module docstring for the two degraded cases) rather than
+    # rebinding every domain's raw tools. Configurable via env:
+    # GROUP_RETRIEVAL_LIMIT / TOOL_RETRIEVAL_LIMIT.
+    group_retrieval_limit: int = 3
     tool_retrieval_limit: int = 5
 
-    # Minimum Layer-1 router self-confidence (RouterOutput.confidence, 0-1)
-    # for the routed group's narrowed tools to be used. Below it, the router
-    # treats the classification as low-confidence and falls back to binding
-    # the task's full configured group-tool set (which includes the
-    # escalation catch-all) — so a hard/unusual/multi-domain question the
-    # router only superficially fit into one domain isn't forced onto that
-    # domain's routine tools. Configurable via env: ROUTER_CONFIDENCE_THRESHOLD.
+    # Minimum Layer-1b router self-confidence (RouterOutput.confidence, 0-1)
+    # for a vector-narrowed candidate group to be confirmed. Below it (or on
+    # a null/hallucinated group id, or a gateway error), the router treats
+    # the request as having no supported tool group — it binds only
+    # `escalation_tools_agent` and injects `ai_tutor.tools.router.
+    # CATEGORY_NOT_SUPPORTED_NOTICE` into the model's context, rather than
+    # forcing a routine tool onto a hard/unusual/multi-domain question.
+    # Configurable via env: ROUTER_CONFIDENCE_THRESHOLD.
     router_confidence_threshold: float = 0.6
 
     # Once a chat thread's message count passes this, older messages are

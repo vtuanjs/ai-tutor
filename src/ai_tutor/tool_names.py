@@ -1,9 +1,9 @@
 """`GroupToolName` on its own module directly under `ai_tutor/`, not
 inside `ai_tutor/tools/`: any import of a `tools` submodule runs
-`tools/__init__.py`, which imports every domain's `agent.py`, which
-imports `ai_tutor.settings` (via `group_agent.py`) — importing the enum
-from inside the package would circle back into `settings.py`'s
-`task_tools` default, which also needs this enum.
+`tools/__init__.py`, which imports `escalation`'s `agent.py`, which imports
+`ai_tutor.settings` — importing the enum from inside the package would
+circle back into `settings.py`'s `task_tools` default, which also needs
+this enum.
 """
 
 from enum import StrEnum

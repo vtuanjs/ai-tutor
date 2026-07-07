@@ -215,37 +215,10 @@ class Settings(BaseSettings):
         }
     )
 
-    # Model chain for tool-group sub-agents (ai_tutor.tools.group_agent) —
-    # their own tool-selection Reason->Act->Observe loop, isolated from the
-    # orchestrator's chat model. Lives here rather than TutorSettings because
-    # it's a flat fallback chain like default_model_chain/tier_model_chains
-    # above, not a TaskType-keyed capability mapping. Tool selection over a
-    # handful of mechanical tools needs far less strength than orchestration,
-    # so this defaults to a cheaper OpenRouter model ahead of the
-    # orchestrator's gpt-4o-mini as a fallback, then Groq/AnyAPI so a single
-    # OpenRouter outage/circuit-trip doesn't take down every tool group —
-    # same reasoning as tier_model_chains above. Ollama Cloud closes the
-    # chain (tool-calling supported per MODEL_CAPABILITIES' defaults) so
-    # group agents still work when only OLLAMA_API_KEY is configured — e.g.
-    # CI's eval job (.github/workflows/ci.yml), which sets no other provider
-    # key; without this every group agent 500s with "no tool-capable model
-    # available" there. Configurable via env, e.g.
-    # GROUP_TOOL_MODEL_CHAIN='["openrouter:google/gemini-2.5-flash-lite"]'.
-    group_tool_model_chain: list[str] = Field(
-        default_factory=lambda: [
-            Provider.OPENROUTER.model_id(Model.GEMINI_2_5_FLASH_LITE),
-            Provider.OPENROUTER.model_id(Model.GPT_4O_MINI),
-            Provider.GROQ.model_id(Model.GROQ_LLAMA_3_1_8B),
-            Provider.ANYAPI.model_id(Model.ANYAPI_GEMINI_2_5_FLASH),
-            Provider.ANYAPI.model_id(Model.ANYAPI_GEMMA_4_26B_FREE),
-            Provider.OLLAMA.model_id(Model.OLLAMA_GPT_OSS_20B_CLOUD),
-        ]
-    )
-
     # Bespoke flat fallback chains for the two tutor tasks that need something
     # other than a shared tier chain — kept here beside default_model_chain /
-    # tier_model_chains / group_tool_model_chain (all flat lists that name
-    # concrete "<provider>:<model>" ids) rather than in TutorSettings, so no
+    # tier_model_chains (all flat lists that name concrete "<provider>:<model>"
+    # ids) rather than in TutorSettings, so no
     # feature-layer file references a Model/Provider name (see the architecture
     # rule "feature libraries must not know model names at all"). TutorSettings
     # maps the owning TaskType onto each of these; a TASK_MODEL_CHAINS env

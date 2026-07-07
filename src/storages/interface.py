@@ -196,6 +196,33 @@ class ToolCatalogStore(Protocol):
         ...
 
 
+class ToolGroupCatalogStore(Protocol):
+    """Contract for the Layer-1 group catalog (`storages.postgres.
+    AiToolGroup`) the 2-layer tool router's Layer 1 narrows against before
+    `ai_tutor.modules.router.RouterModule` confirms one candidate:
+    `retrieve` runs a `group_id IN (allowed_group_ids)`-filtered,
+    embedding-ranked lookup returning the top-`limit` candidate group ids for
+    a query — unlike `ToolCatalogStore.retrieve`, which filters to one
+    group, this searches across every group a task is allowed to use at
+    once, since Layer 1 doesn't know the domain yet. `upsert`/`prune` keep
+    the catalog in sync with the in-code `ToolGroup` taxonomy (called by
+    `ai_tutor.tools.catalog.sync_tool_catalog`). Backed by Postgres+pgvector
+    — see `storages.postgres.PostgresToolGroupCatalogStore`."""
+
+    async def retrieve(
+        self, *, allowed_group_ids: list[str], embedding: list[float] | None, limit: int
+    ) -> list[str]: ...
+
+    async def upsert(
+        self, *, group_id: str, description: str, embedding: list[float] | None
+    ) -> None: ...
+
+    async def prune(self, keep_group_ids: Sequence[str]) -> int:
+        """Delete catalog rows whose `group_id` is not in `keep_group_ids`
+        (domains removed from the code). Returns the number deleted."""
+        ...
+
+
 class EscalationStore(Protocol):
     """Contract for the `tool_escalations` audit trail — a computational
     question none of the domain tool groups could answer with their own

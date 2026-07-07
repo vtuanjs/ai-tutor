@@ -1,7 +1,7 @@
-"""Quant domain: descriptive statistics and finance tools, plus the
-`quant_tools_agent` sub-agent that wraps them (see `agent.py`)."""
+"""Quant domain: descriptive statistics and finance tools — selected/bound
+directly by the 2-layer tool router (`ai_tutor.tools.router`), no sub-agent
+wrapper."""
 
-from ai_tutor.tools.quant.agent import quant_tools_agent as GROUP_TOOL
 from ai_tutor.tools.quant.tools import RAW_TOOLS
 
-__all__ = ["GROUP_TOOL", "RAW_TOOLS"]
+__all__ = ["RAW_TOOLS"]

@@ -4,24 +4,26 @@ Each domain lives in its own package below (`math/`, `text/`,
 `measurement/`, `quant/`, `datetime/`, `physics/`, `chemistry/`), each with:
 - `tools.py` — the raw `@tool`s, typed schema + selection-prompt docstring,
   and the domain's `RAW_TOOLS` list (the single source of that ordering)
-- `agent.py` — a `ToolGroupAgent` (see `group_agent.py`) that wraps those
-  raw tools behind one `<domain>_tools_agent` tool
-- `__init__.py` — exposes `GROUP_TOOL` (that group tool) and `RAW_TOOLS`, the
-  two things this module assembles the registry from
+- `__init__.py` — exposes `RAW_TOOLS`, the thing this module assembles the
+  registry and the Layer-2 catalog from
 
-`escalation/` is a deliberate exception to this shape: it has no `tools.py`
-and an empty `RAW_TOOLS` — its `agent.py` wraps a stronger-model,
-thinking-mode fallback (not a `ToolGroupAgent` over real domain tools)
-behind `escalation_tools_agent`, the catch-all the orchestrator delegates
-to when no domain group covers a computational question.
+`escalation/` is the one domain that still has a "group tool" in the old
+sense: it has no `tools.py`/raw tools of its own — its `agent.py` wraps a
+stronger-model, thinking-mode fallback behind `escalation_tools_agent`
+(built with `group_agent.make_group_tool`), the catch-all the orchestrator
+delegates to when no domain's tools cover a computational question. Every
+other domain's tools are selected and bound directly by the 2-layer router
+(`ai_tutor.tools.router.ToolRouter`) — there is no per-domain sub-agent
+anymore (see `group_agent.py`'s docstring for why that was removed).
 
-`TOOL_REGISTRY` holds every raw tool and every group tool by name; which
-tools a task gets is config (`ai_tutor.settings.TutorSettings.task_tools`),
-not code — so a capability can be given or denied a tool without touching
-the flow. Tasks are normally granted only the eight group tools, so a chat
-call's prompt carries one small schema per domain instead of every tool in
-every domain; the raw tools stay registered so each group's own internal
-tool loop can still resolve them by name.
+`TOOL_REGISTRY` holds every raw tool plus `escalation_tools_agent` by name;
+which tools a task may reach is config (`ai_tutor.settings.
+TutorSettings.task_tools`), not code — a capability can be given or denied
+a domain without touching the flow. `task_tools` grants *group tool names*
+(`GroupToolName`, e.g. `math_tools_agent`) purely as a routing taxonomy
+label (see `GROUP_TOOL_NAME_TO_GROUP`) and, for escalation, an actual
+bindable tool — the router resolves a granted group name to that domain's
+raw tools, never binds the taxonomy label itself.
 
 The model only *requests* a call; execution happens in TutorFlow's bounded
 tool loop, and this registry is the whitelist — a hallucinated tool name
@@ -30,7 +32,7 @@ resolves to nothing.
 
 from langchain_core.tools import BaseTool
 
-from ai_tutor.tool_names import ToolGroup
+from ai_tutor.tool_names import GroupToolName, ToolGroup
 from ai_tutor.tools import chemistry as chemistry_domain
 from ai_tutor.tools import datetime as datetime_domain
 from ai_tutor.tools import escalation as escalation_domain
@@ -55,12 +57,10 @@ _CATALOG_DOMAINS: dict[ToolGroup, object] = {
     ToolGroup.CHEMISTRY: chemistry_domain,
 }
 
-# Every domain exposing a group tool — the catalog domains plus `escalation`,
-# which owns no raw tools (so it's not a `ToolGroup`) but still exposes the
-# catch-all `escalation_tools_agent` the orchestrator falls back to.
-_GROUP_TOOL_DOMAINS = (*_CATALOG_DOMAINS.values(), escalation_domain)
-
-GROUP_TOOLS: list[BaseTool] = [domain.GROUP_TOOL for domain in _GROUP_TOOL_DOMAINS]
+# `escalation_tools_agent` is the only remaining real "group tool" — a
+# bindable `BaseTool`, unlike the other domains' group names (taxonomy
+# labels only, see `GROUP_TOOL_NAME_TO_GROUP`).
+GROUP_TOOLS: list[BaseTool] = [escalation_domain.GROUP_TOOL]
 
 # Raw tools grouped by their catalog group id, and the reverse lookup — both
 # consumed by `ai_tutor.tools.catalog` (to tag each catalog row with its
@@ -76,11 +76,15 @@ TOOL_GROUP_OF: dict[str, ToolGroup] = {
 
 # Maps a domain's *group tool* name (`GroupToolName`, e.g. "math_tools_agent",
 # what `TutorSettings.task_tools` grants) to its catalog `ToolGroup` — how the
-# Layer-1 router turns the task's configured group tools into the taxonomy it
-# classifies into. Escalation has no `ToolGroup`, so it's absent here (it's the
-# router's fallback, not a routable group).
+# Layer-1 router turns the task's configured group tool names into the
+# taxonomy it classifies into. `GroupToolName` and `ToolGroup` share member
+# names (both have `MATH`, `TEXT`, ...) by design, so the pairing is a plain
+# name lookup. A `GroupToolName` member here is a config-time taxonomy label
+# only (not a bindable tool, unlike escalation) — the router resolves it to
+# that domain's `RAW_TOOLS_BY_GROUP` entry. Escalation has no `ToolGroup`, so
+# it's absent here (it's the router's catch-all, not a routable group).
 GROUP_TOOL_NAME_TO_GROUP: dict[str, ToolGroup] = {
-    domain.GROUP_TOOL.name: group for group, domain in _CATALOG_DOMAINS.items()
+    GroupToolName[group.name]: group for group in _CATALOG_DOMAINS
 }
 
 # One-line, router-facing summary of each group's domain — the Layer-1

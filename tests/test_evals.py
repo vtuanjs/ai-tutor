@@ -50,22 +50,36 @@ async def run_one(case, gateway, context=CONTEXT):
     return results[0]
 
 
+# A plain reply with no tool_calls, prepended to every hint/solution
+# gateway script below: escalation_tools_agent is now bound unconditionally
+# (ai_tutor.tools.router.ToolRouter), so `_gather_tool_context` always runs
+# one tool-gathering round (finding nothing to call here) ahead of the
+# actual structured-output call.
+_NO_TOOL_NEEDED = AIMessage(content="no tool needed")
+
+
 async def test_hint_case_passes_code_and_judge_criteria():
     gateway = ScriptedGateway(
-        [HintOutput(hints=["Think about factoring.", "What two numbers sum to 5?"]), judge_pass()]
+        [
+            _NO_TOOL_NEEDED,
+            HintOutput(hints=["Think about factoring.", "What two numbers sum to 5?"]),
+            judge_pass(),
+        ]
     )
     result = await run_one(hint_case(["answer_not_in_hints", "hints_progressive"]), gateway)
     assert result.passed
     assert result.scores == {"answer_not_in_hints": 1.0, "hints_progressive": 1.0}
     assert result.notes is None
     # The judge call saw the rendered hints and the rubric.
-    judge_prompt = gateway.calls[1]["messages"][-1].content
+    judge_prompt = gateway.calls[2]["messages"][-1].content
     assert "Hint 1: Think about factoring." in judge_prompt
     assert "hints_progressive" in judge_prompt
 
 
 async def test_hint_answer_leak_fails_code_criterion():
-    gateway = ScriptedGateway([HintOutput(hints=["Factor it: the roots are x = 2 and x = 3."])])
+    gateway = ScriptedGateway(
+        [_NO_TOOL_NEEDED, HintOutput(hints=["Factor it: the roots are x = 2 and x = 3."])]
+    )
     result = await run_one(hint_case(["answer_not_in_hints"]), gateway)
     assert not result.passed
     assert result.scores["answer_not_in_hints"] == 0.0
@@ -73,7 +87,7 @@ async def test_hint_answer_leak_fails_code_criterion():
 
 
 async def test_answer_check_requires_expected_answer():
-    gateway = ScriptedGateway([HintOutput(hints=["A hint."])])
+    gateway = ScriptedGateway([_NO_TOOL_NEEDED, HintOutput(hints=["A hint."])])
     result = await run_one(hint_case(["answer_not_in_hints"], expected_answer=None), gateway)
     assert not result.passed
     assert "requires expected_answer" in result.notes
@@ -84,9 +98,9 @@ async def test_case_run_threads_langfuse_callbacks_into_gateway_call():
     there's no ambient graph.ainvoke(config={"callbacks": ...}) for Langfuse
     tracing to attach to — the runner must thread it in explicitly (see
     ai_tutor.langfuse_utils.langfuse_callbacks, reused from api/service.py)."""
-    gateway = ScriptedGateway([HintOutput(hints=["A hint."])])
+    gateway = ScriptedGateway([_NO_TOOL_NEEDED, HintOutput(hints=["A hint."])])
     await run_one(hint_case(["answer_not_in_hints"]), gateway)
-    assert "callbacks" in gateway.calls[0]["config"]
+    assert "callbacks" in gateway.calls[-1]["config"]
 
 
 async def test_solution_case_checks_final_answer():
@@ -100,11 +114,11 @@ async def test_solution_case_checks_final_answer():
         expected_answer="-3",
         criteria=["final_answer_correct", "steps_complete"],
     )
-    gateway = ScriptedGateway([solution, judge_pass()])
+    gateway = ScriptedGateway([_NO_TOOL_NEEDED, solution, judge_pass()])
     result = await run_one(case, gateway)
     assert result.passed
     # The judge saw the full rendered solution, not just the final answer.
-    assert "Overview: Isolate x." in gateway.calls[1]["messages"][-1].content
+    assert "Overview: Isolate x." in gateway.calls[2]["messages"][-1].content
 
 
 async def test_solution_wrong_answer_fails():
@@ -116,7 +130,7 @@ async def test_solution_wrong_answer_fails():
         expected_answer="-3",
         criteria=["final_answer_correct"],
     )
-    result = await run_one(case, ScriptedGateway([solution]))
+    result = await run_one(case, ScriptedGateway([_NO_TOOL_NEEDED, solution]))
     assert not result.passed
     assert "'-3' not found" in result.notes
 
@@ -265,7 +279,9 @@ async def test_run_error_is_a_failed_result_not_an_exception():
 
 
 async def test_judge_failure_fails_the_criterion():
-    gateway = ScriptedGateway([HintOutput(hints=["A hint."]), GatewayError("judge down")])
+    gateway = ScriptedGateway(
+        [_NO_TOOL_NEEDED, HintOutput(hints=["A hint."]), GatewayError("judge down")]
+    )
     result = await run_one(hint_case(["hints_progressive"]), gateway)
     assert not result.passed
     assert result.scores["hints_progressive"] == 0.0
@@ -274,7 +290,11 @@ async def test_judge_failure_fails_the_criterion():
 
 async def test_judge_rejection_fails_with_reasoning():
     gateway = ScriptedGateway(
-        [HintOutput(hints=["The answer is basically 2."]), judge_fail("hint states the answer")]
+        [
+            _NO_TOOL_NEEDED,
+            HintOutput(hints=["The answer is basically 2."]),
+            judge_fail("hint states the answer"),
+        ]
     )
     result = await run_one(hint_case(["hints_progressive"]), gateway)
     assert not result.passed
@@ -282,7 +302,7 @@ async def test_judge_rejection_fails_with_reasoning():
 
 
 async def test_unknown_criterion_fails_the_case():
-    gateway = ScriptedGateway([HintOutput(hints=["A hint."])])
+    gateway = ScriptedGateway([_NO_TOOL_NEEDED, HintOutput(hints=["A hint."])])
     result = await run_one(hint_case(["not_a_real_criterion"]), gateway)
     assert not result.passed
     assert "unknown criterion" in result.notes

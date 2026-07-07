@@ -280,3 +280,28 @@ class AiTool(SQLModel, table=True):
     )
     created_at: datetime = Field(default_factory=naive_utcnow)
     updated_at: datetime = Field(default_factory=naive_utcnow)
+
+
+class AiToolGroup(SQLModel, table=True):
+    """Layer-1 group catalog for the 2-layer routing architecture: one row
+    per `ToolGroup` (the routing taxonomy — "math", "physics", ...), each
+    with a `description` (the same text `ai_tutor.tools.
+    TOOL_GROUP_DESCRIPTIONS` uses) and its embedding, so classifying a query
+    into a domain can start as a `group_id IN (...)`-filtered,
+    embedding-ranked SQL query — narrowing to a handful of candidates —
+    before `ai_tutor.modules.router.RouterModule` (an LLM call) confirms one
+    of them. Unlike `AiTool`, there's no `schema_json`/`tool_metadata`: a
+    group isn't a callable tool, just a taxonomy entry to embed-search over.
+    Kept in sync by `ai_tutor.tools.catalog.sync_tool_catalog` (`just
+    sync-tools`), same as `AiTool`."""
+
+    __tablename__ = "ai_tool_groups"
+
+    id: int | None = Field(default=None, primary_key=True)
+    group_id: str = Field(unique=True, index=True)
+    description: str
+    embedding: list[float] | None = Field(
+        default=None, sa_column=Column(EmbeddingType, nullable=True)
+    )
+    created_at: datetime = Field(default_factory=naive_utcnow)
+    updated_at: datetime = Field(default_factory=naive_utcnow)

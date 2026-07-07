@@ -1,15 +1,15 @@
-"""Tests wiring the tool groups into the registry and default task config."""
+"""Tests wiring the tool registry, the (now taxonomy-only) group tool names,
+and the default task config."""
 
 from ai_tutor.settings import TutorSettings
 from ai_tutor.task_type import TaskType
-from ai_tutor.tools import GROUP_TOOLS, TOOL_REGISTRY, resolve_tools
-from ai_tutor.tools.chemistry.agent import _AGENT as chemistry_agent
-from ai_tutor.tools.datetime.agent import _AGENT as datetime_agent
-from ai_tutor.tools.math.agent import _AGENT as math_agent
-from ai_tutor.tools.measurement.agent import _AGENT as measurement_agent
-from ai_tutor.tools.physics.agent import _AGENT as physics_agent
-from ai_tutor.tools.quant.agent import _AGENT as quant_agent
-from ai_tutor.tools.text.agent import _AGENT as text_agent
+from ai_tutor.tools import (
+    GROUP_TOOL_NAME_TO_GROUP,
+    GROUP_TOOLS,
+    RAW_TOOLS_BY_GROUP,
+    TOOL_REGISTRY,
+    resolve_tools,
+)
 
 _EXPECTED_GROUP_NAMES = {
     "math_tools_agent",
@@ -22,10 +22,14 @@ _EXPECTED_GROUP_NAMES = {
     "escalation_tools_agent",
 }
 
+_EXPECTED_TAXONOMY_NAMES = _EXPECTED_GROUP_NAMES - {"escalation_tools_agent"}
+
 
 class TestGroupTools:
-    def test_group_tool_names(self):
-        assert {t.name for t in GROUP_TOOLS} == _EXPECTED_GROUP_NAMES
+    def test_only_escalation_is_a_real_group_tool(self):
+        # Every other domain's "group tool name" is a taxonomy label only
+        # (see GROUP_TOOL_NAME_TO_GROUP) — no bindable tool behind it anymore.
+        assert {t.name for t in GROUP_TOOLS} == {"escalation_tools_agent"}
 
     def test_group_tools_take_a_single_query_argument(self):
         for group_tool in GROUP_TOOLS:
@@ -36,12 +40,20 @@ class TestGroupTools:
             assert group_tool.description
             assert "Example:" in group_tool.description
 
+    def test_taxonomy_names_map_to_groups(self):
+        assert set(GROUP_TOOL_NAME_TO_GROUP) == _EXPECTED_TAXONOMY_NAMES
+
 
 class TestRegistryContainsRawAndGroupTools:
-    def test_group_tools_registered(self):
-        assert _EXPECTED_GROUP_NAMES <= set(TOOL_REGISTRY)
+    def test_escalation_group_tool_registered(self):
+        assert "escalation_tools_agent" in TOOL_REGISTRY
 
-    def test_raw_tools_still_registered_for_group_internal_use(self):
+    def test_taxonomy_only_names_are_not_registered(self):
+        # A taxonomy label (e.g. "math_tools_agent") no longer resolves to a
+        # bindable tool — only its domain's raw tools do.
+        assert not (_EXPECTED_TAXONOMY_NAMES & set(TOOL_REGISTRY))
+
+    def test_raw_tools_still_registered(self):
         assert {"calculate", "reverse_string", "convert_length", "descriptive_stats"} <= set(
             TOOL_REGISTRY
         )
@@ -50,8 +62,8 @@ class TestRegistryContainsRawAndGroupTools:
         assert len(TOOL_REGISTRY) == len({t.name for t in TOOL_REGISTRY.values()})
 
     def test_resolve_ignores_unknown_names(self):
-        tools = resolve_tools(["math_tools_agent", "not_a_tool"])
-        assert [t.name for t in tools] == ["math_tools_agent"]
+        tools = resolve_tools(["escalation_tools_agent", "not_a_tool"])
+        assert [t.name for t in tools] == ["escalation_tools_agent"]
 
     def test_resolve_empty(self):
         assert resolve_tools(None) == []
@@ -59,37 +71,21 @@ class TestRegistryContainsRawAndGroupTools:
 
 
 class TestGroupCoverage:
-    def test_group_tool_names_do_not_overlap(self):
-        agents = [
-            math_agent,
-            text_agent,
-            measurement_agent,
-            quant_agent,
-            datetime_agent,
-            physics_agent,
-            chemistry_agent,
-        ]
+    def test_raw_tool_names_do_not_overlap_across_domains(self):
         seen: set[str] = set()
-        for agent in agents:
-            names = set(agent._by_name)
-            assert not (names & seen), f"{agent.name} overlaps with another group"
+        for group, tools in RAW_TOOLS_BY_GROUP.items():
+            names = {tool.name for tool in tools}
+            assert not (names & seen), f"{group} overlaps with another group"
             seen |= names
 
-    def test_every_grouped_tool_is_in_the_registry(self):
-        agents = [
-            math_agent,
-            text_agent,
-            measurement_agent,
-            quant_agent,
-            datetime_agent,
-            physics_agent,
-            chemistry_agent,
-        ]
-        for agent in agents:
-            assert set(agent._by_name) <= set(TOOL_REGISTRY)
+    def test_every_raw_tool_is_in_the_registry(self):
+        for tools in RAW_TOOLS_BY_GROUP.values():
+            assert {tool.name for tool in tools} <= set(TOOL_REGISTRY)
 
 
 class TestChatDefaultToolsAreGroupTools:
-    def test_chat_gets_exactly_the_group_tools(self):
+    def test_chat_gets_exactly_the_domain_group_tool_names(self):
+        # escalation_tools_agent is bound unconditionally by ToolRouter now
+        # (see tests/test_tool_router.py) — task_tools no longer lists it.
         settings = TutorSettings(_env_file=None)
-        assert set(settings.tools_for(TaskType.CHAT)) == _EXPECTED_GROUP_NAMES
+        assert set(settings.tools_for(TaskType.CHAT)) == _EXPECTED_TAXONOMY_NAMES

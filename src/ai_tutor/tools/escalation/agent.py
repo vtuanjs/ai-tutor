@@ -1,8 +1,8 @@
 """Escalation tool group: the catch-all the orchestrator delegates to when
-none of the domain tool groups (math, physics, chemistry, ...) cover a
-computational question. Unlike every other group under `ai_tutor/tools/`,
-this one has no raw domain tools of its own and isn't a `ToolGroupAgent` —
-its whole job is one stronger-model, thinking-mode call
+none of the domain tools (math, physics, chemistry, ...) cover a
+computational question. Unlike every other domain under `ai_tutor/tools/`,
+this one has no raw tools of its own and its whole job is one
+stronger-model, thinking-mode call
 (`ai_tutor.modules.escalation.EscalationModule`), with a best-effort
 semantic-reuse check in front of it and a best-effort persistence step
 after it, so a developer can later turn a recurring gap into a real tool.
@@ -27,8 +27,8 @@ promoting that escalation (`ai_tutor.tools.escalation.admin`) can invalidate
 its cached answer via `storages.providers.invalidate_embedding_cache`.
 
 `EscalationAgent` only needs an async `.run(query) -> str` method to be
-wrapped by `ai_tutor.tools.group_agent.make_group_tool` — that function
-doesn't require its `agent` argument to be a `ToolGroupAgent` specifically.
+wrapped by `ai_tutor.tools.group_agent.make_group_tool`, which accepts any
+such object.
 """
 
 from ai_gateway import AIGateway, GatewayError, get_gateway
@@ -89,8 +89,7 @@ class EscalationAgent:
     """Runs `query` through the escalation flow: best-effort semantic reuse
     check, then (on a miss) the escalation module, then best-effort
     persistence. Never raises — a `GatewayError` or a storage failure both
-    degrade to a structured error string or a skipped side-effect, same
-    philosophy as `ToolGroupAgent`."""
+    degrade to a structured error string or a skipped side-effect."""
 
     def __init__(self, gateway: AIGateway | None = None):
         self.gateway = gateway or get_gateway()

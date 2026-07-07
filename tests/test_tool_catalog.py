@@ -11,13 +11,18 @@ import pytest
 from sqlmodel import select
 
 from ai_tutor.tool_names import ToolGroup
-from ai_tutor.tools import RAW_TOOLS_BY_GROUP, TOOL_GROUP_OF
+from ai_tutor.tools import RAW_TOOLS_BY_GROUP, TOOL_GROUP_DESCRIPTIONS, TOOL_GROUP_OF
 from ai_tutor.tools.catalog import (
     sync_tool_catalog,
     tool_discovery_text,
     tool_schema_json,
 )
-from storages.postgres import AiTool, PostgresToolCatalogStore
+from storages.postgres import (
+    AiTool,
+    AiToolGroup,
+    PostgresToolCatalogStore,
+    PostgresToolGroupCatalogStore,
+)
 
 
 @pytest.fixture
@@ -121,14 +126,24 @@ class TestSchemaHelpers:
         assert schema["function"]["name"] == tool.name
 
 
+def _patch_catalog_providers(monkeypatch, sqlite_session_factory):
+    @asynccontextmanager
+    async def fake_tool_provider():
+        async with sqlite_session_factory() as session:
+            yield PostgresToolCatalogStore(session)
+
+    @asynccontextmanager
+    async def fake_group_provider():
+        async with sqlite_session_factory() as session:
+            yield PostgresToolGroupCatalogStore(session)
+
+    monkeypatch.setattr("ai_tutor.tools.catalog.get_tool_catalog_store", fake_tool_provider)
+    monkeypatch.setattr("ai_tutor.tools.catalog.get_tool_group_catalog_store", fake_group_provider)
+
+
 class TestSyncToolCatalog:
     async def test_populates_catalog_from_registry(self, sqlite_session_factory, monkeypatch):
-        @asynccontextmanager
-        async def fake_provider():
-            async with sqlite_session_factory() as session:
-                yield PostgresToolCatalogStore(session)
-
-        monkeypatch.setattr("ai_tutor.tools.catalog.get_tool_catalog_store", fake_provider)
+        _patch_catalog_providers(monkeypatch, sqlite_session_factory)
 
         async def fake_embed(text: str):
             return [float(len(text)), 1.0, 0.0]
@@ -136,35 +151,39 @@ class TestSyncToolCatalog:
         result = await sync_tool_catalog(embed=fake_embed)
 
         total_tools = sum(len(tools) for tools in RAW_TOOLS_BY_GROUP.values())
-        assert result.upserted == total_tools
-        assert result.embedded == total_tools
-        assert result.pruned == 0
+        assert result.tools_upserted == total_tools
+        assert result.tools_embedded == total_tools
+        assert result.tools_pruned == 0
+        assert result.groups_upserted == len(TOOL_GROUP_DESCRIPTIONS)
+        assert result.groups_embedded == len(TOOL_GROUP_DESCRIPTIONS)
+        assert result.groups_pruned == 0
 
         async with sqlite_session_factory() as session:
             rows = (await session.exec(select(AiTool))).all()
+            group_rows = (await session.exec(select(AiToolGroup))).all()
         assert len(rows) == total_tools
         # Every row is tagged with the group its tool belongs to.
         for row in rows:
             assert row.group_id == TOOL_GROUP_OF[row.name].value
+        assert {row.group_id for row in group_rows} == {g.value for g in ToolGroup}
 
     async def test_prunes_stale_rows(self, sqlite_session_factory, monkeypatch):
-        @asynccontextmanager
-        async def fake_provider():
-            async with sqlite_session_factory() as session:
-                yield PostgresToolCatalogStore(session)
+        _patch_catalog_providers(monkeypatch, sqlite_session_factory)
 
-        monkeypatch.setattr("ai_tutor.tools.catalog.get_tool_catalog_store", fake_provider)
-
-        # A stale row for a tool no longer in the registry.
+        # A stale row for a tool no longer in the registry, and a stale
+        # group no longer in the taxonomy.
         async with sqlite_session_factory() as session:
             store = PostgresToolCatalogStore(session)
             await store.upsert(
                 name="_gone", group_id="math", description="x", schema_json={}, embedding=[1.0]
             )
+        async with sqlite_session_factory() as session:
+            group_store = PostgresToolGroupCatalogStore(session)
+            await group_store.upsert(group_id="_gone", description="x", embedding=[1.0])
 
         async def none_embed(_text: str):
             return None
 
         result = await sync_tool_catalog(embed=none_embed)
-        assert result.pruned == 1
-        assert result.embedded == 0
+        assert result.tools_pruned == 1
+        assert result.groups_pruned == 1

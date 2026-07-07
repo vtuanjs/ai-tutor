@@ -1,78 +1,107 @@
 # 2-layer Tool Routing — giải thích bằng ví dụ
 
+> Cập nhật: Layer 1 giờ có 2 bước con — **1a** vector search trên bảng
+> `ai_tool_groups` (mới) để thu hẹp domain xuống vài ứng viên, rồi **1b**
+> `RouterModule` (LLM, structured output) xác nhận 1 ứng viên trong số đó.
+> Không còn công tắc tắt routing (`tool_routing_enabled` đã bị xoá) — routing
+> luôn chạy. `escalation_tools_agent` giờ được bind **vô điều kiện** ở mọi
+> lời gọi, bất kể `task_tools` cấu hình gì. Khi không tìm được group nào phù
+> hợp, hệ thống không còn bind rộng ra mọi domain nữa — chỉ bind escalation
+> và tiêm thêm 1 "notice" vào ngữ cảnh của model.
+
 ## 0. Vấn đề cần giải quyết
 
-Task `chat` được cấp ~8 "group tool" (`math_tools_agent`, `text_tools_agent`, `measurement_tools_agent`, ...),
-mỗi group lại bọc ~7-10 raw tool bên trong. Nếu đưa thẳng cả ~60 raw tool cho LLM chính chọn thì:
-
-- prompt quá dài (schema của 60 tool),
-- LLM dễ chọn nhầm domain.
-
-Cách cũ: đưa 8 **group tool** cho LLM. Khi LLM gọi `math_tools_agent`, group tool đó tự chạy **một vòng
-LLM con** (`ToolGroupAgent`) để tự chọn raw tool bên trong nó → tốn thêm 1 lượt gọi model cho mỗi domain.
-
-Cách mới (2-layer routing): đoán trước domain nào cần, rồi đưa thẳng **raw tool của đúng domain đó** cho
-LLM chính — không cần vòng LLM con nữa.
+Task `chat` được cấp ~7 "group tool name" (`math_tools_agent`,
+`text_tools_agent`, ...) làm nhãn taxonomy — không phải tool thực thi được
+(trừ `escalation_tools_agent`). Mỗi domain có ~7-10 raw tool bên trong.
+Router cần đoán đúng domain trước khi bind raw tool cho LLM chính, để prompt
+không phải mang theo schema của tất cả ~60 tool.
 
 ```
-Cũ:   LLM chính --chọn--> [math_tools_agent] --tự chạy LLM con--> chọn raw tool --> thực thi
-Mới:  Router (rẻ) --đoán domain--> lấy raw tool đúng domain --> LLM chính gọi thẳng --> thực thi
+Router (Layer 1a: vector) --> ứng viên domain --> (Layer 1b: LLM xác nhận) --> domain đã chốt
+                                                                                    │
+                                                                                    ▼
+                                                          Layer 2 (vector trong domain đó) --> raw tools
+                                                                                    │
+                                                                                    ▼
+                                                          LLM chính bind thẳng raw tools + escalation
 ```
 
 ## 1. Sơ đồ tổng quan
 
 ```mermaid
 flowchart TD
-    Q["User query: 'căn bậc hai của 144 là bao nhiêu?'"] --> A{tool_routing_enabled?}
-    A -- "false" --> FB[Fallback: dùng nguyên group tools đã cấu hình]
-    A -- "true" --> B{Task có group tool nào\ntrong allowed_tool_names?}
-    B -- "không (chỉ có raw names, hoặc rỗng)" --> FB
-    B -- "có" --> C["LAYER 1: RouterModule\n(LLM rẻ, TaskType.ROUTER, tier LIGHT)"]
+    Q["User query: 'căn bậc hai của 144 là bao nhiêu?'"] --> B{allowed_tool_names có\ngroup tool name nào không?}
+    B -- "không (raw tool name, hoặc rỗng)" --> R0["resolve_tools(allowed_tool_names) + escalation\n— dùng nguyên tên đã cấp, không route"]
+    B -- "có, vd math_tools_agent" --> C["LAYER 1a: embed(query) rồi\nquery SQL bảng ai_tool_groups\nWHERE group_id IN (allowed groups)\nORDER BY cosine similarity\nLIMIT group_retrieval_limit"]
 
-    C --> D{"group_id trả về?\n+ confidence >= threshold?"}
-    D -- "null hoặc confidence thấp" --> FB
-    D -- "OK, vd group = MATH" --> E["LAYER 2: embed(query) rồi\nquery SQL bảng ai_tools\nWHERE group_id='math' \nORDER BY cosine similarity\nLIMIT tool_retrieval_limit"]
+    C --> D{Có ứng viên nào không?}
+    D -- "không (catalog rỗng/lỗi DB/embedding)" --> NOTFOUND["'Group not found':\nbind CHỈ escalation_tools_agent\n+ tiêm CATEGORY_NOT_SUPPORTED_NOTICE\nvào context của model"]
+    D -- "có, vd ['math', 'physics']" --> E["LAYER 1b: RouterModule (LLM, structured output)\nchỉ chọn trong số ỨNG VIÊN đã thu hẹp\n(không phải toàn bộ allowed_groups)"]
 
-    E --> F{Trả về tên tool nào không?}
-    F -- "không (lỗi DB/embedding, catalog rỗng)" --> FB
-    F -- "có, vd ['calculate', 'solve_equation']" --> G[resolve_tools: map tên -> callable thật qua TOOL_REGISTRY]
-    G --> H{Task có escalation_tools_agent không?}
-    H -- "có" --> I["Bind cho LLM chính:\n[calculate, solve_equation, escalation_tools_agent]"]
-    H -- "không" --> J["Bind cho LLM chính:\n[calculate, solve_equation]"]
+    E --> F{"group_id hợp lệ?\n+ confidence >= threshold?"}
+    F -- "null / hallucinate / confidence thấp / lỗi gateway" --> NOTFOUND
+    F -- "OK, vd group = MATH" --> G["LAYER 2: embed(query) lại, rồi\nquery SQL bảng ai_tools\nWHERE group_id='math'\nORDER BY cosine similarity\nLIMIT tool_retrieval_limit"]
 
-    FB --> K["Bind cho LLM chính:\ntoàn bộ group tools đã cấu hình\n(vd 8 group tool, mỗi cái tự có sub-agent loop riêng)"]
+    G --> H{Trả về tên tool nào không?}
+    H -- "không (lỗi DB/embedding, catalog rỗng)" --> ESCONLY["'Layer 2 miss':\nbind CHỈ escalation_tools_agent\n(không notice — escalation tự là tín hiệu)"]
+    H -- "có, vd ['calculate', 'solve_equation']" --> I[resolve_tools + escalation]
 
-    I --> Z[LLM chính gọi tool trực tiếp, không qua sub-agent loop]
-    J --> Z
-    K --> Z2[LLM chính gọi group tool -> group tool tự chạy 1 vòng LLM con để chọn raw tool]
+    NOTFOUND --> Z["LLM chính bind trực tiếp, gọi tool ngay\n— KHÔNG có sub-agent nào ở bất kỳ nhánh nào"]
+    ESCONLY --> Z
+    I --> Z
+    R0 --> Z
 
-    style FB fill:#553,stroke:#a80
     style C fill:#245,stroke:#08f
     style E fill:#245,stroke:#08f
+    style G fill:#245,stroke:#08f
     style Z fill:#353,stroke:#0a0
-    style Z2 fill:#533,stroke:#a00
+    style NOTFOUND fill:#543,stroke:#a80
+    style ESCONLY fill:#543,stroke:#a80
 ```
+
+Chỉ còn **2 kết cục suy giảm** (so với 3 trước đây), và cả hai đều chỉ bind
+`escalation_tools_agent` — không còn nhánh nào bind rộng ra "mọi raw tool
+của mọi domain được cấp" hay "toàn bộ raw tool của 1 domain không lọc" nữa.
 
 ## 2. Đi từng bước với ví dụ cụ thể
 
 Câu hỏi: **"1 người đi 60km trong 2 giờ, vận tốc trung bình là bao nhiêu?"**
-Task: `chat`, được cấu hình `chat_tool_names = ["math_tools_agent", "measurement_tools_agent", "escalation_tools_agent"]`.
+Task: `chat`, cấu hình `chat_tool_names = ["math_tools_agent", "measurement_tools_agent"]`
+(escalation không cần liệt kê — nó luôn được bind).
 
-### Bước 1 — Có route được không? (`tools/router.py:66-76`)
+### Bước 1 — Có group nào để route không? (`tools/router.py`)
 
 ```python
-if not settings.tool_routing_enabled:      # giả sử True, tiếp tục
-    return None
 allowed_groups = [GROUP_TOOL_NAME_TO_GROUP[name] for name in allowed_tool_names
                   if name in GROUP_TOOL_NAME_TO_GROUP]
 # allowed_groups = [ToolGroup.MATH, ToolGroup.MEASUREMENT]
-# (escalation_tools_agent không map vào group nào -> bị lọc ra ở bước này,
-#  nó luôn được cộng thêm ở cuối thay vì được route tới)
 ```
 
-### Bước 2 — Layer 1: `RouterModule` phân loại (`modules/router.py`)
+Nếu `allowed_groups` rỗng (task được cấp raw tool name trực tiếp) →
+`ToolSelection(tools=[*resolve_tools(allowed_tool_names), escalation])`,
+không route gì cả.
 
-Input gửi cho model (rẻ, tier LIGHT):
+### Bước 2 — Layer 1a: vector search trên `ai_tool_groups`
+
+```python
+embedding = await embed_text("1 người đi 60km trong 2 giờ...")
+# SELECT group_id FROM ai_tool_groups
+# WHERE group_id IN ('math', 'measurement')
+# ORDER BY embedding <=> :query_embedding
+# LIMIT group_retrieval_limit   -- mặc định 3
+```
+
+Kết quả: `["math", "measurement"]` (ví dụ) — đây là **ứng viên**, chưa phải
+quyết định cuối. Nếu catalog rỗng/chưa sync/lỗi DB/embedding → trả về `[]`
+→ nhảy thẳng tới nhánh "group not found" (bước 6), **không** gọi
+`RouterModule` (tiết kiệm 1 lượt LLM khi biết chắc sẽ không có gì để chọn).
+
+### Bước 3 — Layer 1b: `RouterModule` xác nhận (structured output)
+
+Taxonomy gửi cho model **chỉ gồm các ứng viên đã thu hẹp** ở bước 2 (không
+phải toàn bộ `allowed_groups`):
+
 ```
 Tool groups:
 - math: giải phương trình, tính toán số học, số nguyên tố...
@@ -82,92 +111,87 @@ Student message:
 1 người đi 60km trong 2 giờ, vận tốc trung bình là bao nhiêu?
 ```
 
-Output kỳ vọng:
+`RouterModule` là `BaseModule` với `output_schema = RouterOutput` — output
+**luôn** là JSON đúng schema (`reasoning`, `group_id`, `confidence`), được
+gateway ép kiểu qua `function_calling`/`json_schema`, không phải text tự do.
+
 ```json
-{
-  "reasoning": "Đây là bài toán tính vận tốc = quãng đường / thời gian, thuộc physics/math cơ bản...",
-  "group_id": "math",
-  "confidence": 0.9
-}
+{"reasoning": "Đây là bài toán vận tốc = quãng đường / thời gian...", "group_id": "math", "confidence": 0.9}
 ```
 
-Kiểm tra (`_classify`, dòng 107-126):
-- `confidence 0.9 >= router_confidence_threshold` (mặc định vd 0.6) → **pass**.
-- `group_id = "math"` có nằm trong `allowed_groups` không → có → trả `ToolGroup.MATH`.
+Kiểm tra: `confidence >= router_confidence_threshold` (mặc định 0.6) và
+`group_id` phải nằm trong **danh sách ứng viên đã gửi** (chống hallucination)
+→ nếu cả hai đều đạt, group được xác nhận. Nếu không (null / id lạ /
+confidence thấp / lỗi gateway) → nhánh "group not found".
 
-*(Nếu câu hỏi là "chứng minh định lý Pytago bằng hình học giải tích" → model sẽ tự hạ `confidence` xuống thấp
-vì đây là bài khó/đa bước → route thất bại → fallback về full group tools, có cả escalation.)*
-
-### Bước 3 — Layer 2: tra catalog (`_retrieve`, dòng 128-140)
+### Bước 4a — "Group not found" → escalation + notice
 
 ```python
-embedding = await embed_text("1 người đi 60km trong 2 giờ, vận tốc trung bình là bao nhiêu?")
-# SQL tương đương:
-# SELECT name FROM ai_tools
-# WHERE group_id = 'math'
-# ORDER BY embedding <=> :query_embedding    -- cosine distance, pgvector
-# LIMIT 5   -- settings.tool_retrieval_limit
+return ToolSelection(
+    tools=[escalation_tools_agent],
+    notice=CATEGORY_NOT_SUPPORTED_NOTICE,
+)
 ```
 
-Catalog `ai_tools` đã được `just sync-tools` embed sẵn mọi raw tool trong `math` (tên + description).
-Kết quả trả về tên các tool gần nghĩa nhất, ví dụ:
-```python
-["calculate", "solve_equation"]
-```
+`notice` được `tutor_flow.py` tiêm vào làm 1 `SystemMessage` ngay sau system
+prompt chính (cho chat) hoặc ngay trong message list nhỏ của
+`_gather_tool_context` (cho hint/solution) — model **thấy** thông báo này
+như một phần ngữ cảnh, và tự quyết định: dùng escalation nếu cần tính toán
+chính xác, hoặc trả lời trực tiếp nếu không.
 
-### Bước 4 — Resolve + ghép escalation (`select_tools`, dòng 78-91)
+### Bước 4b — Group xác nhận → Layer 2 (không đổi so với trước)
 
 ```python
-tools = resolve_tools(["calculate", "solve_equation"])   # -> callable thật từ TOOL_REGISTRY
-# escalation_tools_agent có trong allowed_tool_names -> cộng thêm
-tools = [calculate, solve_equation, escalation_tools_agent]
+embedding = await embed_text(query)  # embed lại (không tái dùng embedding của bước 2)
+# SELECT name FROM ai_tools WHERE group_id = 'math'
+# ORDER BY embedding <=> :query_embedding LIMIT tool_retrieval_limit
 ```
 
-→ Đây là danh sách tool cuối cùng bind cho LLM chính. LLM gọi thẳng `calculate(...)`, không phải đi qua
-`math_tools_agent` rồi chờ nó tự chọn.
+Kết quả: `["calculate", "solve_equation"]`.
 
-### Bước 5 — Fallback trong thực tế (`tutor_flow.py:275-286`)
+- Có tool → `ToolSelection(tools=[calculate, solve_equation, escalation])`,
+  không notice.
+- Không có tool (catalog rỗng/lỗi) → `ToolSelection(tools=[escalation])`,
+  không notice — sự có mặt của escalation tự nó đã là tín hiệu.
 
-```python
-selected = await self.tool_router.select_tools(query=query, allowed_tool_names=self.context.chat_tool_names)
-if selected is not None:
-    return selected
-return resolve_tools(self.context.chat_tool_names)   # trả nguyên group tools: math_tools_agent, measurement_tools_agent, escalation_tools_agent
-```
-
-`select_tools` trả `None` ở **bất kỳ** bước nào bị "không chắc" (routing tắt, không có group nào được cấp,
-router không chọn được / confidence thấp, catalog rỗng, lỗi DB/embedding) → code không bao giờ throw lỗi,
-chỉ lặng lẽ rớt về hành vi "kiểu cũ": bind nguyên group tool đã cấu hình.
-
-## 3. Vì sao cần đồng bộ catalog (`just sync-tools`)
+## 3. Vì sao cần đồng bộ 2 catalog (`just sync-tools`)
 
 ```mermaid
 flowchart LR
-    Code["Code: RAW_TOOLS_BY_GROUP\n(nguồn sự thật — các @tool trong tools.py)"] -- "just sync-tools" --> Sync["sync_tool_catalog()\nembed(name+description)\nupsert vào bảng ai_tools"]
-    Sync --> DB[("Postgres: ai_tools\n(name, group_id, embedding, schema_json)")]
-    DB -- "Layer 2 SELECT ... ORDER BY embedding" --> Router["ToolRouter._retrieve()"]
-    Router -- "tên tool" --> Registry["TOOL_REGISTRY\n(map tên -> callable Python)"]
+    CodeG["Code: TOOL_GROUP_DESCRIPTIONS\n(taxonomy — mô tả từng ToolGroup)"] -- "just sync-tools" --> SyncG["embed(description)\nupsert vào ai_tool_groups"]
+    CodeT["Code: RAW_TOOLS_BY_GROUP\n(các @tool trong tools.py)"] -- "just sync-tools" --> SyncT["embed(name+description)\nupsert vào ai_tools"]
+    SyncG --> DBG[("Postgres: ai_tool_groups\n(group_id, description, embedding)")]
+    SyncT --> DBT[("Postgres: ai_tools\n(name, group_id, description, embedding)")]
+    DBG -- "Layer 1a" --> RouterA["ToolRouter._retrieve_group_candidates()"]
+    DBT -- "Layer 2" --> RouterB["ToolRouter._retrieve()"]
+    RouterA --> RouterModule["RouterModule xác nhận (Layer 1b)"]
+    RouterModule --> RouterB
+    RouterB -- "tên tool" --> Registry["TOOL_REGISTRY\n(map tên -> callable Python)"]
     Registry --> LLM["LLM chính gọi tool thật"]
 ```
 
-Tool là hàm Python — **không thể lưu trong DB**. DB chỉ lưu index để tìm kiếm (embedding + tên + mô tả).
-Việc thực thi luôn quay lại `TOOL_REGISTRY` trong code. Nếu quên chạy `just sync-tools` sau khi thêm tool
-mới: catalog không có nó → Layer 2 không tìm ra nó → không lỗi gì cả, chỉ đơn giản là câu hỏi đó sẽ rơi về
-fallback (group tool) thay vì được route hẹp.
+Cả 2 catalog đều chỉ là **index tìm kiếm**, không phải nguồn thực thi — tool
+callable và mô tả taxonomy đều sống trong code. `just sync-tools` giờ đồng
+bộ **cả hai** trong 1 lần chạy (`sync_tool_catalog` gọi cả `_sync_tools` và
+`_sync_groups`). Quên sync sau khi thêm domain mới → Layer 1a không bao giờ
+route tới domain đó được (rơi vào "group not found" ngay từ đầu, không phải
+lỗi, chỉ là domain đó vô hình với router).
 
-## 4. Bảng tóm tắt "điều kiện fallback"
+## 4. Bảng tóm tắt kết quả ở mọi nhánh
 
-| Điều kiện | Nơi kiểm tra | Kết quả |
+| Điều kiện | Kết quả bind cho LLM chính | Notice? |
 |---|---|---|
-| `tool_routing_enabled = False` | `select_tools` đầu hàm | fallback ngay, không gọi model nào |
-| Task chỉ cấp raw tool name (không phải group tool) | `select_tools`, `allowed_groups` rỗng | fallback, không route |
-| Router trả `group_id = null` | `_classify` | fallback |
-| Router trả `group_id` lạ (hallucination, không có trong taxonomy đã gửi) | `_classify`, tra dict `allowed_groups` | fallback |
-| `confidence < router_confidence_threshold` | `_classify` | fallback (dành cho câu hỏi khó/đa domain) |
-| Lỗi gateway khi gọi RouterModule | `_classify`, bắt `GatewayError` | fallback |
-| Lỗi embedding hoặc DB khi query catalog | `_retrieve`, bắt `Exception` | fallback |
-| Catalog rỗng / chưa sync cho group đó | `_retrieve` trả `[]` | fallback |
-| `resolve_tools(names)` không map ra tool nào | `select_tools` | fallback |
+| Task chỉ cấp raw tool name (không phải group tool name) | Đúng raw tool được cấp + escalation | Không |
+| Layer 1a: catalog rỗng/chưa sync/lỗi DB/embedding | Chỉ `escalation_tools_agent` | **Có** — "category not supported" |
+| Layer 1b: `group_id = null` / id lạ / confidence thấp / lỗi gateway | Chỉ `escalation_tools_agent` | **Có** |
+| Layer 1b xác nhận 1 group, Layer 2 trả về tên tool | Raw tools đã thu hẹp + escalation | Không |
+| Layer 1b xác nhận 1 group, nhưng Layer 2 rỗng/lỗi | Chỉ `escalation_tools_agent` | Không |
 
-Ở mọi hàng trên, "fallback" nghĩa là: dùng lại `resolve_tools(allowed_tool_names)` — tức **toàn bộ group
-tool đã cấu hình cho task đó**, y hệt hành vi trước khi có 2-layer routing.
+`escalation_tools_agent` **luôn có mặt** trong mọi hàng trên, bất kể
+`TutorSettings.task_tools` có liệt kê nó hay không — nó không còn là một
+phần của taxonomy có thể route tới (vì domain `escalation` không có raw
+tool), mà là tool cố định `ToolRouter.select_tools` tự thêm vào cuối.
+
+`math_tools_agent`, `text_tools_agent`, ... **không bao giờ** được bind trực
+tiếp cho model nữa — chúng chỉ là nhãn cấu hình (`GroupToolName`) để
+`GROUP_TOOL_NAME_TO_GROUP` biết task này được phép dùng domain nào.

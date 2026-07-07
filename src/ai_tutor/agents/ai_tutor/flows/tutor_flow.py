@@ -26,7 +26,7 @@ from ai_tutor.settings import get_settings as get_tutor_settings
 from ai_tutor.tool_names import GroupToolName
 from ai_tutor.tools import GROUP_TOOLS, resolve_tools
 from ai_tutor.tools.escalation.agent import STABILITY_NOTE
-from ai_tutor.tools.router import ToolRouter
+from ai_tutor.tools.router import ToolRouter, ToolSelection
 
 logger = logging.getLogger(__name__)
 
@@ -164,9 +164,12 @@ class TutorFlow:
         )
         self.state.chat_summary = summary
 
-        tools = await self._resolve_chat_tools(history)
+        selection = await self._resolve_chat_tools(history)
+        tools = selection.tools
         tools_by_name = {tool.name: tool for tool in tools}
         messages: list = [SystemMessage(content=self.context.chat_system_prompt)]
+        if selection.notice:
+            messages.append(SystemMessage(content=selection.notice))
         if summary:
             messages.append(SystemMessage(content=f"Conversation so far (summary):\n{summary}"))
         messages.extend(recent)
@@ -272,18 +275,15 @@ class TutorFlow:
             return reply
         return AIMessage(content=str(escalation_result))
 
-    async def _resolve_chat_tools(self, history: list) -> list[BaseTool]:
+    async def _resolve_chat_tools(self, history: list) -> ToolSelection:
         """Pick this turn's tools via 2-layer routing over the latest user
-        message, falling back to the task's configured tools when routing
-        doesn't apply or can't narrow (see `ToolRouter.select_tools`)."""
+        message (see `ToolRouter.select_tools`)."""
         query = self._latest_user_text(history)
-        if query:
-            selected = await self.tool_router.select_tools(
-                query=query, allowed_tool_names=self.context.chat_tool_names
-            )
-            if selected is not None:
-                return selected
-        return resolve_tools(self.context.chat_tool_names)
+        if not query:
+            return ToolSelection(tools=resolve_tools(self.context.chat_tool_names))
+        return await self.tool_router.select_tools(
+            query=query, allowed_tool_names=self.context.chat_tool_names
+        )
 
     @staticmethod
     def _latest_user_text(messages: list) -> str:
@@ -405,13 +405,11 @@ class TutorFlow:
         over) but still allows up to `max_tool_rounds` rounds, since a
         question can need more than one tool call (e.g. compute, then
         convert units). Returns the concatenated tool results as plain text,
-        or None if no tools were granted or none were called."""
-        selected = await self.tool_router.select_tools(
+        or None if none were called."""
+        selection = await self.tool_router.select_tools(
             query=question, allowed_tool_names=tool_names
         )
-        tools = selected if selected is not None else resolve_tools(tool_names)
-        if not tools:
-            return None
+        tools = selection.tools
         tools_by_name = {tool.name: tool for tool in tools}
         parts = [f"Question:\n{question}"]
         if extra_context:
@@ -432,8 +430,10 @@ class TutorFlow:
                     "tool calls."
                 )
             ),
-            HumanMessage(content=content),
         ]
+        if selection.notice:
+            messages.append(SystemMessage(content=selection.notice))
+        messages.append(HumanMessage(content=content))
         results: list[str] = []
         max_tool_rounds = get_tutor_settings().max_tool_rounds
         for _ in range(max_tool_rounds):

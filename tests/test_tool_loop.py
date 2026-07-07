@@ -57,11 +57,13 @@ async def test_tool_call_is_executed_and_fed_back():
     assert any(isinstance(m, ToolMessage) for m in gateway.calls[1]["messages"])
 
 
-async def test_no_tools_granted_answers_directly():
+async def test_no_domain_tools_granted_still_binds_escalation_only():
+    # escalation_tools_agent is bound unconditionally regardless of granted
+    # tool names — "no tools granted" now means "escalation only".
     gateway = ScriptedGateway([AIMessage(content="plain reply")])
     replies = await make_flow(gateway, tool_names=()).chat_reply()
     assert [r.content for r in replies] == ["plain reply"]
-    assert "tools" not in gateway.calls[0]
+    assert [t.name for t in gateway.calls[0]["tools"]] == [GroupToolName.ESCALATION.value]
 
 
 async def test_chat_max_tokens_from_context_reaches_gateway_call():
@@ -78,20 +80,33 @@ async def test_chat_max_tokens_from_context_reaches_gateway_call():
 async def test_generate_solution_enables_thinking_by_default():
     from ai_tutor.modules.solution import SolutionOutput
 
-    gateway = ScriptedGateway([SolutionOutput(overview="o", steps=["s1"], final_answer="42")])
+    # escalation is always bound now, so the tool-gathering round still
+    # runs one call (no tool_calls requested) ahead of the structured-output
+    # call.
+    gateway = ScriptedGateway(
+        [
+            AIMessage(content="no tool needed"),
+            SolutionOutput(overview="o", steps=["s1"], final_answer="42"),
+        ]
+    )
     state = TutorState(routing_command=RoutingCommand.SOLUTION, question="2+2")
     await TutorFlow(state, TutorContext(), gateway=gateway).generate_solution()
-    assert gateway.calls[0]["thinking"] is True
+    assert gateway.calls[-1]["thinking"] is True
 
 
 async def test_generate_solution_thinking_can_be_disabled_via_context():
     from ai_tutor.modules.solution import SolutionOutput
 
-    gateway = ScriptedGateway([SolutionOutput(overview="o", steps=["s1"], final_answer="42")])
+    gateway = ScriptedGateway(
+        [
+            AIMessage(content="no tool needed"),
+            SolutionOutput(overview="o", steps=["s1"], final_answer="42"),
+        ]
+    )
     state = TutorState(routing_command=RoutingCommand.SOLUTION, question="2+2")
     context = TutorContext(solution_thinking=False)
     await TutorFlow(state, context, gateway=gateway).generate_solution()
-    assert gateway.calls[0]["thinking"] is False
+    assert gateway.calls[-1]["thinking"] is False
 
 
 async def test_unknown_tool_returns_error_observation():
@@ -219,13 +234,22 @@ async def test_generate_solution_uses_tool_result_when_tools_granted():
     assert "42" in final_call_content or "calculate" in final_call_content
 
 
-async def test_generate_solution_skips_tool_round_when_no_tools_granted():
+async def test_generate_solution_still_runs_escalation_only_round_when_no_domain_tools_granted():
     from ai_tutor.modules.solution import SolutionOutput
 
-    gateway = ScriptedGateway([SolutionOutput(overview="o", steps=["s1"], final_answer="42")])
+    # No domain tools granted, but escalation is always bound — the
+    # tool-gathering round still runs (and finds nothing to call), then the
+    # structured-output call follows.
+    gateway = ScriptedGateway(
+        [
+            AIMessage(content="no tool needed"),
+            SolutionOutput(overview="o", steps=["s1"], final_answer="42"),
+        ]
+    )
     state = TutorState(routing_command=RoutingCommand.SOLUTION, question="2+2")
     await TutorFlow(state, TutorContext(), gateway=gateway).generate_solution()
-    assert len(gateway.calls) == 1
+    assert len(gateway.calls) == 2
+    assert [t.name for t in gateway.calls[0]["tools"]] == [GroupToolName.ESCALATION.value]
 
 
 async def test_generate_hints_uses_tool_result_when_tools_granted():
