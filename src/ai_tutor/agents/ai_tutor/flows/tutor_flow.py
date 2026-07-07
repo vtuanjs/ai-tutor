@@ -15,6 +15,7 @@ from langfuse import observe
 
 from ai_tutor.agents.ai_tutor.context import TutorContext
 from ai_tutor.agents.ai_tutor.memory import condense_history
+from ai_tutor.langfuse_utils import score_current_trace
 from ai_tutor.agents.ai_tutor.state import TutorState
 from ai_tutor.status import StatusStage, emit_status
 from ai_gateway import AIGateway, GatewayError, get_gateway
@@ -42,6 +43,15 @@ GUARDRAIL_REFUSAL = "I can't help with that request. Let's get back to the mater
 # is mandatory" system prompt and compute the answer from their own
 # unreliable arithmetic. LangChain normalizes "required" per provider.
 _FORCE_TOOL_CHOICE = "required"
+
+# Langfuse score emitted on every confident compute-domain match: 1.0 when
+# the model called a tool on its own, 0.0 when we had to force escalation.
+# Averaged across traces this is the tool-compliance rate — the exact metric
+# the deterministic escalation fallback exists to defend, tracked for free
+# (deterministic, no judge model). Comment is capped so a long question
+# doesn't bloat the score payload.
+_TOOL_COMPLIANCE_SCORE = "tool_compliance"
+_SCORE_COMMENT_MAX_CHARS = 200
 
 # Group tools (e.g. "math_tools_agent") delegate to a sub-agent; every other
 # granted tool executes directly. Distinguishes "delegating" from
@@ -229,6 +239,19 @@ class TutorFlow:
                 logger.warning("No tool-capable model in chain; answering without tools")
                 break
             requested_calls = getattr(reply, "tool_calls", None)
+            if round_num == 0 and selection.domain_matched:
+                # Deterministic, judge-free quality signal for Langfuse: on a
+                # confident compute-domain match, did the model call a tool
+                # itself (1.0) or did we have to force escalation (0.0)? The
+                # average across traces is the tool-compliance rate this
+                # fallback exists to protect — measured for free, no model
+                # cost, so it works even against a self-hosted Langfuse.
+                score_current_trace(
+                    name=_TOOL_COMPLIANCE_SCORE,
+                    value=1.0 if requested_calls else 0.0,
+                    data_type="NUMERIC",
+                    comment=query[:_SCORE_COMMENT_MAX_CHARS],
+                )
             if not requested_calls:
                 logger.debug("tool-loop round %d: final answer, no tool calls requested", round_num)
                 # Deterministic escalation fallback: the router confidently

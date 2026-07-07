@@ -79,6 +79,19 @@ just seed        # apply seed data (db/seed/*.sql) via goose, e.g. a local demo 
 - **rustfs** (`:9000` S3 API, `:9001` console) — self-hosted S3-compatible object store backing `POST /tutor/files` (uploaded images for chat/hints/solution). Bucket is created automatically on startup, same "no manual setup" pattern as the checkpointer tables.
 - Seed data lives in `db/seed/*.sql` and is applied with [goose](https://github.com/pressly/goose) (`mise`-managed), tracked in its own `goose_seed_revisions` table — separate from Alembic's schema migrations. `just db-makeseed name` scaffolds a new sequential seed file; `just seed-down` rolls back the most recent one.
 
+### Tracing (Langfuse, optional)
+
+Tracing is a no-op unless `LANGFUSE_PUBLIC_KEY` is set. Two ways to enable it:
+
+```bash
+just langfuse-up   # self-hosted Langfuse v3 for local testing — web UI on :3001
+just langfuse-down # stop it (add `docker compose ... down -v` to wipe traces)
+```
+
+- **Local self-host** (`just langfuse-up`) — the `langfuse` profile in `local/docker-compose.yml`, which **reuses** the existing infra rather than duplicating it: the same postgres (a separate `langfuse` DB), the same redis, and rustfs as its S3 blob store. Only clickhouse and the two Langfuse app containers are new, so first boot takes ~30–60s for migrations. **Give Docker Desktop ≥ 4 GB memory** (Settings → Resources) — the default ~2 GB OOM-kills (exit 137) the Langfuse web container mid-boot. It headless-provisions a project with fixed **test** keys; uncomment the local block in `.env.example` (`LANGFUSE_BASE_URL=http://localhost:3001`, `LANGFUSE_PUBLIC_KEY=pk-lf-local-ai-tutor`, `LANGFUSE_SECRET_KEY=sk-lf-local-ai-tutor`) to point the app at it. UI login: `admin@ai-tutor.local` / `ai-tutor-langfuse`. Every secret in that profile is an insecure checked-in test default — local use only.
+- **Cloud** (production) — set the same `LANGFUSE_BASE_URL`/`PUBLIC_KEY`/`SECRET_KEY` to your Langfuse Cloud project values instead. Purely env; no code change.
+- Beyond the `@observe` spans and auto-traced graph nodes, `TutorFlow.chat_reply` emits a deterministic `tool_compliance` score (1.0 = model called a tool on a compute-domain match, 0.0 = escalation had to be forced) — a free, judge-less metric visible in the Langfuse UI.
+
 ## Run
 
 ```bash

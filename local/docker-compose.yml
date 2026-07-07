@@ -18,7 +18,9 @@ services:
         docker-entrypoint.sh postgres -c shared_preload_libraries=pg_partman_bgw -c pg_partman_bgw.dbname=ai_tutor &
         PG_PID=$$!
         until pg_isready -U ai_tutor; do sleep 1; done
-        for db in ai_tutor; do
+        # `langfuse` backs the self-hosted Langfuse profile (reuses this same
+        # postgres instead of a second one); harmless empty DB otherwise.
+        for db in ai_tutor langfuse; do
           psql -U ai_tutor -c "CREATE DATABASE \"$$db\"" 2>/dev/null || true
         done
         wait $$PG_PID
@@ -61,6 +63,11 @@ services:
       - "6380:6379"
     volumes:
       - redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      timeout: 5s
+      retries: 10
 
   # Backend — the FastAPI app (production Dockerfile at repo root). Opt-in
   # via the "app" profile: `just up` (no profile) starts infra only, for
@@ -120,8 +127,134 @@ services:
     ports:
       - "8000:80"
 
+  # ---- Self-hosted Langfuse v3 (observability), opt-in via the "langfuse"
+  # profile: `just langfuse-up` (web UI on :3001). Deliberately REUSES the
+  # infra above instead of running its own — postgres (the `langfuse` DB),
+  # redis (shared; bullmq queue + the app's gateway cache coexist on db 0,
+  # fine for local), and rustfs as the S3 blob store (replacing Langfuse's
+  # usual bundled minio). Only clickhouse + the two Langfuse app containers
+  # are genuinely new. Every secret here is an insecure checked-in TEST
+  # default — local only; for production point the app at Langfuse Cloud
+  # purely via env (LANGFUSE_BASE_URL/PUBLIC_KEY/SECRET_KEY), no code change.
+  # Env is hardcoded (not ${VAR:-default}) so the repo's own .env/shell
+  # (e.g. the app's postgresql+asyncpg DATABASE_URL) can't leak in and break
+  # Langfuse's Prisma migrations.
+
+  # One-shot: ensure the `langfuse` bucket exists in the reused rustfs, then
+  # exit. rustfs has no healthcheck, so mc retries until it's reachable.
+  langfuse-s3-init:
+    image: minio/mc
+    profiles: ["langfuse"]
+    depends_on:
+      rustfs:
+        condition: service_started
+    entrypoint: sh
+    command:
+      - -c
+      - |
+        until mc alias set rfs http://rustfs:9000 rustfsadmin rustfsadmin; do
+          echo 'waiting for rustfs...'; sleep 2;
+        done
+        mc mb --ignore-existing rfs/langfuse
+        echo 'langfuse bucket ready'
+    restart: "no"
+
+  clickhouse:
+    image: docker.io/clickhouse/clickhouse-server
+    profiles: ["langfuse"]
+    restart: unless-stopped
+    user: "101:101"
+    environment:
+      CLICKHOUSE_DB: default
+      CLICKHOUSE_USER: clickhouse
+      CLICKHOUSE_PASSWORD: clickhouse # TEST-ONLY
+    volumes:
+      - langfuse_clickhouse_data:/var/lib/clickhouse
+      - langfuse_clickhouse_logs:/var/log/clickhouse-server
+    ports:
+      # Only the HTTP port, for debugging — rustfs owns host :9000, so the
+      # native port is not published (in-cluster uses clickhouse:9000).
+      - "127.0.0.1:8123:8123"
+    healthcheck:
+      test: wget --no-verbose --tries=1 --spider http://localhost:8123/ping || exit 1
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 1s
+
+  langfuse-worker:
+    image: docker.io/langfuse/langfuse-worker:3
+    profiles: ["langfuse"]
+    restart: unless-stopped
+    depends_on: &langfuse-depends-on
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      clickhouse:
+        condition: service_healthy
+      langfuse-s3-init:
+        condition: service_completed_successfully
+    ports:
+      - "127.0.0.1:3030:3030"
+    environment: &langfuse-worker-env
+      NEXTAUTH_URL: http://localhost:3001
+      DATABASE_URL: postgresql://ai_tutor:ai_tutor@postgres:5432/langfuse # reused postgres
+      SALT: mysalt # TEST-ONLY
+      ENCRYPTION_KEY: "0000000000000000000000000000000000000000000000000000000000000000" # TEST-ONLY: `openssl rand -hex 32` for real use
+      TELEMETRY_ENABLED: "true"
+      CLICKHOUSE_MIGRATION_URL: clickhouse://clickhouse:9000
+      CLICKHOUSE_URL: http://clickhouse:8123
+      CLICKHOUSE_USER: clickhouse
+      CLICKHOUSE_PASSWORD: clickhouse # TEST-ONLY
+      CLICKHOUSE_CLUSTER_ENABLED: "false"
+      LANGFUSE_USE_AZURE_BLOB: "false"
+      # Blob storage = the reused rustfs (S3-compatible), not a bundled minio.
+      LANGFUSE_S3_EVENT_UPLOAD_BUCKET: langfuse
+      LANGFUSE_S3_EVENT_UPLOAD_REGION: us-east-1
+      LANGFUSE_S3_EVENT_UPLOAD_ACCESS_KEY_ID: rustfsadmin
+      LANGFUSE_S3_EVENT_UPLOAD_SECRET_ACCESS_KEY: rustfsadmin # TEST-ONLY
+      LANGFUSE_S3_EVENT_UPLOAD_ENDPOINT: http://rustfs:9000
+      LANGFUSE_S3_EVENT_UPLOAD_FORCE_PATH_STYLE: "true"
+      LANGFUSE_S3_EVENT_UPLOAD_PREFIX: events/
+      LANGFUSE_S3_MEDIA_UPLOAD_BUCKET: langfuse
+      LANGFUSE_S3_MEDIA_UPLOAD_REGION: us-east-1
+      LANGFUSE_S3_MEDIA_UPLOAD_ACCESS_KEY_ID: rustfsadmin
+      LANGFUSE_S3_MEDIA_UPLOAD_SECRET_ACCESS_KEY: rustfsadmin # TEST-ONLY
+      LANGFUSE_S3_MEDIA_UPLOAD_ENDPOINT: http://rustfs:9000
+      LANGFUSE_S3_MEDIA_UPLOAD_FORCE_PATH_STYLE: "true"
+      LANGFUSE_S3_MEDIA_UPLOAD_PREFIX: media/
+      LANGFUSE_S3_BATCH_EXPORT_ENABLED: "false"
+      REDIS_HOST: redis # reused redis (no password)
+      REDIS_PORT: "6379"
+      REDIS_TLS_ENABLED: "false"
+
+  langfuse-web:
+    image: docker.io/langfuse/langfuse:3
+    profiles: ["langfuse"]
+    restart: unless-stopped
+    depends_on: *langfuse-depends-on
+    ports:
+      - "3001:3000"
+    environment:
+      <<: *langfuse-worker-env
+      NEXTAUTH_SECRET: mysecret # TEST-ONLY
+      # Headless bootstrap: create org + project with these fixed keys so the
+      # app can trace immediately (see .env.example). TEST-ONLY keys.
+      LANGFUSE_INIT_ORG_ID: ai-tutor
+      LANGFUSE_INIT_ORG_NAME: ai-tutor
+      LANGFUSE_INIT_PROJECT_ID: ai-tutor
+      LANGFUSE_INIT_PROJECT_NAME: ai-tutor
+      LANGFUSE_INIT_PROJECT_PUBLIC_KEY: pk-lf-local-ai-tutor
+      LANGFUSE_INIT_PROJECT_SECRET_KEY: sk-lf-local-ai-tutor
+      LANGFUSE_INIT_USER_EMAIL: admin@ai-tutor.local
+      LANGFUSE_INIT_USER_NAME: ai-tutor admin
+      LANGFUSE_INIT_USER_PASSWORD: ai-tutor-langfuse # TEST-ONLY (>=8 chars)
+
 volumes:
   pgdata:
   rustfsdata:
   rustfslogs:
   redisdata:
+  langfuse_clickhouse_data:
+  langfuse_clickhouse_logs:

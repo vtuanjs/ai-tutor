@@ -75,6 +75,38 @@ ollama-up models="qwen3:4b":
 ollama-down:
     pkill -f "ollama serve" || true
 
+# Start self-hosted Langfuse v3 for local testing (web UI on :3001) — the
+# "langfuse" profile in local/docker-compose.yml, REUSING the postgres/redis/
+# rustfs from `just up` (only clickhouse + the Langfuse app containers are
+# new). Pulls infra along as dependencies. First boot runs DB/clickhouse
+# migrations, so give it ~30-60s. Then set LANGFUSE_BASE_URL/PUBLIC_KEY/
+# SECRET_KEY in .env (see .env.example).
+langfuse-up:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    # Preflight: Langfuse's web container OOM-kills (exit 137) below ~4 GiB
+    # (Colima/Docker Desktop default is 2 GiB). Fail fast with the fix rather
+    # than letting it crash-loop. ~3.5 GiB threshold so a `--memory 4` VM
+    # (which reports a bit under 4 after kernel reserve) still passes.
+    min_bytes=3758096384
+    mem=$(docker info --format '{{{{.MemTotal}}' 2>/dev/null || echo 0)
+    if [ "${mem:-0}" -lt "$min_bytes" ]; then
+        gib=$(awk "BEGIN{printf \"%.1f\", ${mem:-0}/1073741824}")
+        echo "✗ Docker VM has only ${gib} GiB — Langfuse's web container will OOM-kill (exit 137)."
+        echo "  Give the VM >=4 GiB (6 comfortable), then retry 'just langfuse-up':"
+        echo "    Colima:         colima stop && colima start --cpu 4 --memory 6"
+        echo "    Docker Desktop: Settings -> Resources -> Memory -> 6 GiB"
+        exit 1
+    fi
+    docker compose -f local/docker-compose.yml --profile langfuse up -d
+
+# Stop ONLY the Langfuse containers (web/worker/clickhouse/s3-init), by name —
+# `docker compose down` ignores profiles and would also stop the shared
+# postgres/redis/rustfs, which we want left running. `rm -sf` stops + removes
+# just these; volumes (the `langfuse` DB, clickhouse data, traces) persist.
+langfuse-down:
+    docker compose -f local/docker-compose.yml rm -sf clickhouse langfuse-web langfuse-worker langfuse-s3-init
+
 # Run the FastAPI app on :3000 (--reload)
 dev:
     uv run uvicorn ai_tutor.api.app:app --reload --port 3000

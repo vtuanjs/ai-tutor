@@ -190,6 +190,68 @@ async def test_forced_escalation_threads_prior_context_for_follow_up_questions()
     assert "Student:" in escalated and "Tutor:" in escalated
 
 
+def _capture_scores(monkeypatch):
+    scores = []
+    monkeypatch.setattr(
+        "ai_tutor.agents.ai_tutor.flows.tutor_flow.score_current_trace",
+        lambda **kwargs: scores.append(kwargs),
+    )
+    return scores
+
+
+async def test_emits_tool_compliance_score_1_when_model_calls_a_tool(monkeypatch):
+    scores = _capture_scores(monkeypatch)
+    gateway = ScriptedGateway([tool_call_message(), AIMessage(content="The answer is 20.")])
+    flow = make_flow(gateway)
+    _force_selection(flow, domain_matched=True)
+
+    await flow.chat_reply()
+
+    compliance = [s for s in scores if s["name"] == "tool_compliance"]
+    assert len(compliance) == 1 and compliance[0]["value"] == 1.0
+
+
+async def test_emits_tool_compliance_score_0_when_escalation_is_forced(monkeypatch):
+    from ai_tutor.tools import resolve_tools
+    from ai_tutor.tools.group_agent import make_group_tool
+    from ai_tutor.tools.router import ToolSelection
+
+    class _FakeEscalationAgent:
+        async def run(self, query):
+            return f"ESCALATED[{query}]\n\n{STABILITY_NOTE}"
+
+    scores = _capture_scores(monkeypatch)
+    fake_escalation = make_group_tool(
+        GroupToolName.ESCALATION.value, "escalation", _FakeEscalationAgent()
+    )
+    gateway = ScriptedGateway([AIMessage(content="m = 2, guessed")])
+    flow = make_flow(gateway)
+    selection = ToolSelection(
+        tools=[*resolve_tools(["calculate"]), fake_escalation], domain_matched=True
+    )
+
+    async def _select(**_kwargs):
+        return selection
+
+    flow.tool_router.select_tools = _select
+
+    await flow.chat_reply()
+
+    compliance = [s for s in scores if s["name"] == "tool_compliance"]
+    assert len(compliance) == 1 and compliance[0]["value"] == 0.0
+
+
+async def test_no_compliance_score_when_router_did_not_match_a_domain(monkeypatch):
+    scores = _capture_scores(monkeypatch)
+    gateway = ScriptedGateway([AIMessage(content="a conceptual answer")])
+    flow = make_flow(gateway)
+    _force_selection(flow, domain_matched=False)
+
+    await flow.chat_reply()
+
+    assert [s for s in scores if s["name"] == "tool_compliance"] == []
+
+
 async def test_no_domain_tools_granted_still_binds_escalation_only():
     # escalation_tools_agent is bound unconditionally regardless of granted
     # tool names — "no tools granted" now means "escalation only".
