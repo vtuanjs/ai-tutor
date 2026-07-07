@@ -19,6 +19,7 @@ from ai_tutor.agents.ai_tutor.state import TutorState
 from ai_tutor.status import StatusStage, emit_status
 from ai_gateway import AIGateway, GatewayError, get_gateway
 from ai_gateway.guardrails import resolve_guardrails
+from pkg.utils import uuid7
 from ai_tutor.modules.base import ModuleConfig
 from ai_tutor.modules.hint import HintInput, HintModule, HintOutput
 from ai_tutor.modules.solution import SolutionInput, SolutionModule, SolutionOutput
@@ -33,6 +34,14 @@ logger = logging.getLogger(__name__)
 # Fixed refusal for guardrail-blocked input — a constant so evals and tests
 # can detect the block deterministically instead of pattern-matching prose.
 GUARDRAIL_REFUSAL = "I can't help with that request. Let's get back to the material."
+
+# When the router confidently matched a compute domain, force the round-0
+# model call to actually call a tool instead of answering directly. This
+# defends against weak fallback models (e.g. the free last-resort chain link
+# reached once every paid provider is over budget) that ignore the "tool use
+# is mandatory" system prompt and compute the answer from their own
+# unreliable arithmetic. LangChain normalizes "required" per provider.
+_FORCE_TOOL_CHOICE = "required"
 
 # Group tools (e.g. "math_tools_agent") delegate to a sub-agent; every other
 # granted tool executes directly. Distinguishes "delegating" from
@@ -165,6 +174,7 @@ class TutorFlow:
         )
         self.state.chat_summary = summary
 
+        query = self._latest_user_text(history)
         selection = await self._resolve_chat_tools(history)
         tools = selection.tools
         tools_by_name = {tool.name: tool for tool in tools}
@@ -199,12 +209,17 @@ class TutorFlow:
             # delegating/calling_tool just below.
             if round_num > 0:
                 emit_status(StatusStage.ANSWERING)
+            # Only force on round 0: after a tool has run, the model must be
+            # free to compose its reply from the result — forcing again would
+            # loop it into calling tools until the round budget runs out.
+            force_tool = selection.domain_matched and round_num == 0
             try:
                 reply = await self.gateway.chat(
                     messages,
                     model_chain=self.context.chat_model_chain,
                     temperature=self.context.chat_temperature,
                     tools=tools,
+                    tool_choice=_FORCE_TOOL_CHOICE if force_tool else None,
                     max_tokens=self.context.chat_max_tokens,
                     config=config,
                 )
@@ -216,6 +231,21 @@ class TutorFlow:
             requested_calls = getattr(reply, "tool_calls", None)
             if not requested_calls:
                 logger.debug("tool-loop round %d: final answer, no tool calls requested", round_num)
+                # Deterministic escalation fallback: the router confidently
+                # placed this query in a compute domain, yet the model
+                # answered without calling any tool — i.e. it computed from
+                # its own (unreliable) knowledge. `tool_choice` can't prevent
+                # this on providers that ignore it (Ollama does), so enforce
+                # it in code: on round 0 only, call escalation ourselves and
+                # relay its verbatim derivation instead of trusting the
+                # model's direct answer. Model-independent, unlike the prompt
+                # and `tool_choice` nudges.
+                if round_num == 0 and selection.domain_matched:
+                    escalation_query = self._escalation_query(query, summary, recent)
+                    forced = await self._force_escalation(escalation_query, tools_by_name)
+                    if forced is not None:
+                        request, observation = forced
+                        return [request, observation, AIMessage(content=str(observation.content))]
                 return [*produced, self._repair_if_escalation_dropped(produced, reply)]
 
             logger.info(
@@ -255,6 +285,23 @@ class TutorFlow:
             logger.warning("Final post-tool-loop gateway call failed; no model available")
             raise
         return [*produced, self._repair_if_escalation_dropped(produced, reply)]
+
+    async def _force_escalation(
+        self, query: str, tools_by_name: dict[str, BaseTool]
+    ) -> tuple[AIMessage, ToolMessage] | None:
+        """Invoke `escalation_tools_agent` ourselves — without asking the
+        model — and return the synthetic tool-call request plus its
+        observation, so the turn's persisted trajectory still reads as a
+        normal tool round. Returns None if escalation isn't bound (it always
+        is in practice) or the query is empty (nothing to escalate)."""
+        escalation = tools_by_name.get(GroupToolName.ESCALATION)
+        if escalation is None or not query:
+            return None
+        call = {"name": GroupToolName.ESCALATION.value, "args": {"query": query}, "id": uuid7()}
+        logger.info("tool-loop: model skipped tools on a matched domain; forcing escalation")
+        observation = await self._run_tool_call(call, tools_by_name)
+        request = AIMessage(content="", tool_calls=[call])
+        return request, observation
 
     def _repair_if_escalation_dropped(
         self, produced: list[BaseMessage], reply: AIMessage
@@ -296,22 +343,55 @@ class TutorFlow:
         )
 
     @staticmethod
-    def _latest_user_text(messages: list) -> str:
-        """The newest human turn's text — the routing query. Handles the
-        multimodal content-list shape (text + image blocks) by keeping only
-        the text parts."""
+    def _content_text(content: object) -> str:
+        """Plain text of a message's content, dropping non-text parts of the
+        multimodal content-list shape (text + image blocks)."""
+        if isinstance(content, str):
+            return content
+        if isinstance(content, list):
+            return " ".join(
+                part.get("text", "")
+                for part in content
+                if isinstance(part, dict) and part.get("type") == "text"
+            )
+        return ""
+
+    @classmethod
+    def _latest_user_text(cls, messages: list) -> str:
+        """The newest human turn's text — the routing query."""
         for message in reversed(messages):
             if isinstance(message, HumanMessage):
-                content = message.content
-                if isinstance(content, str):
-                    return content
-                if isinstance(content, list):
-                    return " ".join(
-                        part.get("text", "")
-                        for part in content
-                        if isinstance(part, dict) and part.get("type") == "text"
-                    )
+                return cls._content_text(message.content)
         return ""
+
+    def _escalation_query(
+        self, question: str, summary: str | None, recent: list[BaseMessage]
+    ) -> str:
+        """Escalation answers a single self-contained question, but a
+        follow-up turn ("now solve it for m=2") only resolves against the
+        earlier turns. When prior context exists (a rolling summary or
+        earlier turns), prepend a compact transcript so the escalation model
+        can resolve references; otherwise return the question unchanged — the
+        common first-turn case stays byte-identical, which also keeps
+        escalation's semantic-cache key (the query itself) clean."""
+        context: list[str] = []
+        if summary:
+            context.append(f"Summary of earlier conversation: {summary}")
+        for message in recent:
+            text = self._content_text(message.content)
+            if not text or text == question:
+                continue
+            if isinstance(message, HumanMessage):
+                context.append(f"Student: {text}")
+            elif isinstance(message, AIMessage):
+                context.append(f"Tutor: {text}")
+        if not context:
+            return question
+        transcript = "\n".join(context)
+        return (
+            f"{transcript}\n\nCurrent question (resolve any references using the "
+            f"context above): {question}"
+        )
 
     def _attach_image_for_this_call(self, messages: list) -> None:
         """Swap the newest human turn's content for a multimodal list

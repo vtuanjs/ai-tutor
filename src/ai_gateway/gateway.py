@@ -94,6 +94,7 @@ class AIGateway:
         temperature: float = 0.0,
         schema: type[BaseModel] | None = None,
         tools: Sequence[Any] | None = None,
+        tool_choice: str | None = None,
         thinking: bool = False,
         thinking_budget_tokens: int = DEFAULT_THINKING_BUDGET_TOKENS,
         max_tokens: int | None = None,
@@ -104,7 +105,11 @@ class AIGateway:
         With `schema`, output is parsed into that Pydantic model via the
         provider's structured-output support. With `tools`, the chain is
         first narrowed to models that support tool-calling, and each client
-        is bound to those tools before invocation. With `thinking=True`, each
+        is bound to those tools before invocation; `tool_choice` (e.g.
+        `"required"`) forces the model to call a tool rather than answering
+        directly — a no-op without `tools`, and passed straight to
+        `bind_tools` so each provider applies its own normalization. With
+        `thinking=True`, each
         model that has a known extended-thinking mode (currently Anthropic,
         Google) runs it with a budget of `thinking_budget_tokens`; models
         with no such mode ignore the flag. Not wired into any task/tier yet —
@@ -163,6 +168,7 @@ class AIGateway:
                     temperature,
                     schema,
                     tools,
+                    tool_choice,
                     invoke_kwargs,
                     thinking=thinking,
                     thinking_budget_tokens=thinking_budget_tokens,
@@ -361,6 +367,7 @@ class AIGateway:
         temperature: float,
         schema: type[BaseModel] | None,
         tools: Sequence[Any] | None,
+        tool_choice: str | None,
         invoke_kwargs: dict[str, Any],
         *,
         thinking: bool = False,
@@ -377,7 +384,9 @@ class AIGateway:
         provider, _ = parse_model_id(model_id)
         provider_enum = parse_provider(provider)
         if tools:
-            client = client.bind_tools(tools)
+            client = client.bind_tools(
+                tools, **({"tool_choice": tool_choice} if tool_choice else {})
+            )
         if schema is not None:
             method = structured_output_method(provider_enum)
             client = client.with_structured_output(schema, **({"method": method} if method else {}))

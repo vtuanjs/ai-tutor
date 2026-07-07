@@ -78,10 +78,19 @@ _ALL_GROUP_IDS = [g.value for g in ToolGroup]
 class ToolSelection:
     """What `ToolRouter.select_tools` binds for one query: the tool list,
     plus an optional notice for the model when no domain tool group covers
-    the request (see the module docstring)."""
+    the request (see the module docstring).
+
+    `domain_matched` is True only when Layers 1+2 positively resolved a
+    specific compute domain *and* bound its raw tools — i.e. the router is
+    confident this query needs computation. It stays False for both degraded
+    paths (escalation-only) and for the `raw_tool_names` bypass. A caller can
+    use it to force a tool call (`tool_choice="required"`) when a weak model
+    would otherwise ignore the mandatory-tool instruction and answer from its
+    own (unreliable) arithmetic."""
 
     tools: list[BaseTool] = field(default_factory=list)
     notice: str | None = None
+    domain_matched: bool = False
 
 
 class ToolRouter:
@@ -117,7 +126,7 @@ class ToolRouter:
             # escalation rather than binding the whole group unfiltered.
             return ToolSelection(tools=[escalation])
 
-        return ToolSelection(tools=[*tools, escalation])
+        return ToolSelection(tools=[*tools, escalation], domain_matched=True)
 
     async def _classify(self, query: str) -> ToolGroup | None:
         candidates = await self._retrieve_group_candidates(query)

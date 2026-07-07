@@ -57,6 +57,139 @@ async def test_tool_call_is_executed_and_fed_back():
     assert any(isinstance(m, ToolMessage) for m in gateway.calls[1]["messages"])
 
 
+def _force_selection(flow, *, domain_matched, tool_names=("calculate",)):
+    """Override the flow's router to return a fixed selection, so forcing
+    behavior can be tested without the (network-backed) 2-layer routing."""
+    from ai_tutor.tools import TOOL_REGISTRY, resolve_tools
+    from ai_tutor.tools.router import ToolSelection
+
+    escalation = TOOL_REGISTRY[GroupToolName.ESCALATION]
+    selection = ToolSelection(
+        tools=[*resolve_tools(list(tool_names)), escalation],
+        domain_matched=domain_matched,
+    )
+
+    async def _select(**_kwargs):
+        return selection
+
+    flow.tool_router.select_tools = _select
+    return selection
+
+
+async def test_forces_tool_call_on_round_0_when_router_matched_a_domain():
+    # Router confidently matched a compute domain -> round 0 must force a tool
+    # call so a weak model can't skip the mandatory tool and answer from its
+    # own arithmetic. After a tool runs, forcing must be off so the model is
+    # free to compose the final reply.
+    gateway = ScriptedGateway([tool_call_message(), AIMessage(content="The answer is 20.")])
+    flow = make_flow(gateway)
+    _force_selection(flow, domain_matched=True)
+
+    await flow.chat_reply()
+
+    assert gateway.calls[0]["tool_choice"] == "required"
+    assert gateway.calls[1]["tool_choice"] is None
+
+
+async def test_does_not_force_tool_call_when_no_domain_matched():
+    # Degraded/escalation-only or no positive domain match -> never force, so
+    # a purely conceptual question isn't pushed into a spurious tool call and
+    # the model's direct answer stands (no in-code escalation either).
+    gateway = ScriptedGateway([AIMessage(content="a conceptual answer, no tool needed")])
+    flow = make_flow(gateway)
+    _force_selection(flow, domain_matched=False)
+
+    replies = await flow.chat_reply()
+
+    assert gateway.calls[0]["tool_choice"] is None
+    assert replies[-1].content == "a conceptual answer, no tool needed"
+    assert len(gateway.calls) == 1
+
+
+async def test_forces_escalation_in_code_when_model_skips_tools_despite_domain_match():
+    # The real solve: even when the model ignores tool_choice (Ollama does)
+    # and answers directly, a confident domain match means the flow calls
+    # escalation ITSELF and relays its verbatim result — the model's own
+    # (unreliable) answer is discarded, with no extra composing model call.
+    from ai_tutor.tools import resolve_tools
+    from ai_tutor.tools.group_agent import make_group_tool
+    from ai_tutor.tools.router import ToolSelection
+
+    class _FakeEscalationAgent:
+        async def run(self, query):
+            return f"ESCALATED[{query}]\n\n{STABILITY_NOTE}"
+
+    fake_escalation = make_group_tool(
+        GroupToolName.ESCALATION.value, "escalation", _FakeEscalationAgent()
+    )
+    gateway = ScriptedGateway([AIMessage(content="m = 2, I worked it out myself")])
+    flow = make_flow(gateway)
+    selection = ToolSelection(
+        tools=[*resolve_tools(["calculate"]), fake_escalation], domain_matched=True
+    )
+
+    async def _select(**_kwargs):
+        return selection
+
+    flow.tool_router.select_tools = _select
+
+    replies = await flow.chat_reply()
+
+    # Trajectory: synthetic escalation tool-call request, its observation,
+    # final reply carrying the verbatim escalation text.
+    assert isinstance(replies[0], AIMessage) and replies[0].tool_calls
+    assert replies[0].tool_calls[0]["name"] == GroupToolName.ESCALATION.value
+    assert isinstance(replies[1], ToolMessage)
+    assert "ESCALATED[" in replies[1].content
+    assert "ESCALATED[" in replies[-1].content
+    assert "worked it out myself" not in replies[-1].content
+    # Model-independent: exactly one model call, no forced composing round.
+    assert len(gateway.calls) == 1
+
+
+async def test_forced_escalation_threads_prior_context_for_follow_up_questions():
+    # A referential follow-up ("find m that maximizes ...") is meaningless
+    # without the earlier equation. When the flow forces escalation, the
+    # query it sends must carry the prior turns so the escalation model can
+    # resolve the reference — not just the bare latest message.
+    from ai_tutor.tools import resolve_tools
+    from ai_tutor.tools.group_agent import make_group_tool
+    from ai_tutor.tools.router import ToolSelection
+
+    class _EchoEscalationAgent:
+        async def run(self, query):
+            return f"ESCALATED[{query}]\n\n{STABILITY_NOTE}"
+
+    fake_escalation = make_group_tool(
+        GroupToolName.ESCALATION.value, "escalation", _EchoEscalationAgent()
+    )
+    gateway = ScriptedGateway([AIMessage(content="m = 2 (guessed, no tool)")])
+    state = TutorState(
+        routing_command=RoutingCommand.CHAT,
+        messages=[
+            HumanMessage(content="Consider x^2 - 2(m+1)x + m^2 + 3m - 4 = 0."),
+            AIMessage(content="Got it, what would you like to find?"),
+            HumanMessage(content="Find m that maximizes |x1 - x2|."),
+        ],
+    )
+    flow = TutorFlow(state, TutorContext(chat_tool_names=["calculate"]), gateway=gateway)
+    selection = ToolSelection(
+        tools=[*resolve_tools(["calculate"]), fake_escalation], domain_matched=True
+    )
+
+    async def _select(**_kwargs):
+        return selection
+
+    flow.tool_router.select_tools = _select
+
+    replies = await flow.chat_reply()
+
+    escalated = replies[1].content
+    assert "Find m that maximizes" in escalated  # the follow-up question itself
+    assert "x^2 - 2(m+1)x" in escalated  # earlier turn threaded in as context
+    assert "Student:" in escalated and "Tutor:" in escalated
+
+
 async def test_no_domain_tools_granted_still_binds_escalation_only():
     # escalation_tools_agent is bound unconditionally regardless of granted
     # tool names — "no tools granted" now means "escalation only".

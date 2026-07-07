@@ -46,6 +46,7 @@ class FakeClient:
         self.last_messages = None
         self.structured_output_method: str | None = None
         self._bound_schema: type[BaseModel] | None = None
+        self.bound_tool_choice: str | None = None
 
     async def ainvoke(self, messages, **kwargs):
         self.calls += 1
@@ -72,7 +73,8 @@ class FakeClient:
         self._bound_schema = schema
         return self
 
-    def bind_tools(self, tools):
+    def bind_tools(self, tools, tool_choice=None):
+        self.bound_tool_choice = tool_choice
         return self
 
 
@@ -613,3 +615,19 @@ async def test_anthropic_stream_marks_system_prompt_cacheable():
     assert client.last_messages[0].content == [
         {"type": "text", "text": "you are a tutor", "cache_control": {"type": "ephemeral"}}
     ]
+
+
+async def test_tool_choice_is_forwarded_to_bind_tools():
+    client = FakeClient(reply="ok")
+    gateway = make_gateway({"openai:gpt-4o-mini": client})
+    await gateway.chat(
+        "hi", model_chain=["openai:gpt-4o-mini"], tools=[object()], tool_choice="required"
+    )
+    assert client.bound_tool_choice == "required"
+
+
+async def test_tool_choice_omitted_when_not_requested():
+    client = FakeClient(reply="ok")
+    gateway = make_gateway({"openai:gpt-4o-mini": client})
+    await gateway.chat("hi", model_chain=["openai:gpt-4o-mini"], tools=[object()])
+    assert client.bound_tool_choice is None
