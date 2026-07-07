@@ -303,5 +303,63 @@ class AiToolGroup(SQLModel, table=True):
     embedding: list[float] | None = Field(
         default=None, sa_column=Column(EmbeddingType, nullable=True)
     )
+    # Last-synced in-code catalog version for this domain (see
+    # `ai_tutor.tools.CATALOG_VERSIONS`). `sync_tool_catalog` skips
+    # re-embedding a domain — this group's exemplars *and* its tools' — when
+    # this equals the current in-code version, so an unchanged deploy does no
+    # embedding work. Default 0 so a brand-new row always trails the code
+    # (version ≥ 1) and gets its first sync.
+    catalog_version: int = Field(default=0)
+    created_at: datetime = Field(default_factory=naive_utcnow)
+    updated_at: datetime = Field(default_factory=naive_utcnow)
+
+
+class AiToolGroupExemplar(SQLModel, table=True):
+    """Layer-1a retrieval index: concrete example queries for a `ToolGroup`,
+    many rows per group, each embedded on its own. Exists because a short/
+    low-signal query (e.g. "2313 x 3333 = ?") matches a *description* vector
+    ("math: solve equations, ...") only at noise level — query↔query
+    similarity is far stronger than query↔abstract-description — so a group
+    is ranked by the MAX similarity across its exemplars, not by its one
+    `AiToolGroup.embedding`. Kept separate from `AiTool*Exemplar` (rather
+    than deriving group rank from tool exemplars) so a group's identity is
+    embedded once, as a small curated set representing the domain's breadth,
+    independent of how many tools it holds — the set doesn't grow with tool
+    count. Populated by `ai_tutor.tools.catalog.sync_tool_catalog`
+    (`just sync-tools`); `embedding` nullable and skipped-if-null on retrieve,
+    same best-effort rule as `AiTool.embedding`."""
+
+    __tablename__ = "ai_tool_group_exemplars"
+
+    id: str = Field(default_factory=uuid7, primary_key=True)
+    group_id: str = Field(index=True)
+    exemplar_text: str
+    embedding: list[float] | None = Field(
+        default=None, sa_column=Column(EmbeddingType, nullable=True)
+    )
+    created_at: datetime = Field(default_factory=naive_utcnow)
+    updated_at: datetime = Field(default_factory=naive_utcnow)
+
+
+class AiToolExemplar(SQLModel, table=True):
+    """Layer-2 retrieval index: concrete example queries for a single raw
+    tool, many rows per tool, each embedded on its own — the tool-level
+    counterpart of `AiToolGroupExemplar`, for the same query↔exemplar-beats-
+    query↔description reason. A tool is ranked within its confirmed group by
+    the MAX similarity across its exemplars, not by its one `AiTool.embedding`.
+    `group_id` is denormalized from the tool's `AiTool.group_id` so Layer 2
+    can filter to one group without joining `ai_tools`. Populated by
+    `ai_tutor.tools.catalog.sync_tool_catalog`; `embedding` nullable and
+    skipped-if-null on retrieve, same best-effort rule as `AiTool.embedding`."""
+
+    __tablename__ = "ai_tool_exemplars"
+
+    id: str = Field(default_factory=uuid7, primary_key=True)
+    tool_name: str = Field(index=True)
+    group_id: str = Field(index=True)
+    exemplar_text: str
+    embedding: list[float] | None = Field(
+        default=None, sa_column=Column(EmbeddingType, nullable=True)
+    )
     created_at: datetime = Field(default_factory=naive_utcnow)
     updated_at: datetime = Field(default_factory=naive_utcnow)

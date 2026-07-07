@@ -126,19 +126,23 @@ class TutorSettings(BaseSettings):
     # 2-layer tool routing (ai_tutor.tools.router.ToolRouter) always runs
     # when a task is granted *group* tool names — there's no disable switch.
     # Layer 1a embeds the query and narrows the allowed groups to the top
-    # `group_retrieval_limit` candidates via an embedding-ranked SQL query
-    # over the `ai_tool_groups` catalog; Layer 1b (`RouterModule`) confirms
-    # one of those candidates. Once a group is confirmed, Layer 2 embeds the
-    # query again and runs a `group_id`-filtered, embedding-ranked SQL query
-    # over the `ai_tools` catalog, narrowing to the top `tool_retrieval_limit`
-    # raw tools bound directly to the model. Both catalogs are populated by
-    # `just sync-tools`. On any uncertainty — Layer 1a finds no candidates,
-    # Layer 1b confirms nothing, or Layer 2 finds nothing within a confirmed
-    # group — the router binds only `escalation_tools_agent` (see
-    # `ToolRouter`'s module docstring for the two degraded cases) rather than
-    # rebinding every domain's raw tools. Configurable via env:
+    # `group_retrieval_limit` candidates by MAX similarity across each group's
+    # example queries (`ai_tool_group_exemplars`); Layer 1b (`RouterModule`)
+    # then confirms one of those candidates. Once a group is confirmed, Layer 2
+    # embeds the query again and ranks the confirmed group's tools by MAX
+    # similarity across each tool's exemplars (`ai_tool_exemplars`), narrowing
+    # to the top `tool_retrieval_limit` raw tools bound directly to the model.
+    # Both catalogs are populated by `just sync-tools`. On any uncertainty —
+    # Layer 1a finds no candidates, Layer 1b confirms nothing, or Layer 2 finds
+    # nothing within a confirmed group — the router binds only
+    # `escalation_tools_agent` (see `ToolRouter`'s module docstring for the two
+    # degraded cases) rather than rebinding every domain's raw tools.
+    # `group_retrieval_limit` is the size of the candidate set Layer 1b's LLM
+    # reads, so it can't scale with the total group count — exemplar ranking
+    # (not the limit) is what keeps the correct group in this fixed-size slice
+    # as the taxonomy grows to dozens of groups. Configurable via env:
     # GROUP_RETRIEVAL_LIMIT / TOOL_RETRIEVAL_LIMIT.
-    group_retrieval_limit: int = 3
+    group_retrieval_limit: int = 8
     tool_retrieval_limit: int = 5
 
     # Minimum Layer-1b router self-confidence (RouterOutput.confidence, 0-1)

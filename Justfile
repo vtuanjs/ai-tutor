@@ -115,12 +115,16 @@ check-tool-group domain question expect="" tries="5":
         {{ if expect != "" { "--expect=" + expect } else { "" } }} --tries "{{tries}}"
 
 # Rebuild both routing catalogs from the in-code registry/taxonomy: the
-# Layer-2 tool catalog (ai_tools, one row per raw tool) and the Layer-1
-# group catalog (ai_tool_groups, one row per ToolGroup) — embeds each
-# discovery text and upserts, pruning removed tools/domains. Needs Postgres
-# (just up + db-migrate) and the embedding model.
-sync-tools:
-    uv run python -m ai_tutor.tools.catalog
+# Rebuild the tool-router catalogs + their exemplar retrieval indexes
+# (ai_tool_exemplars / ai_tool_group_exemplars) from the in-code
+# registry/taxonomy + TOOL_EXEMPLARS/GROUP_EXEMPLARS — embeds each example
+# query and upserts, pruning removed tools/domains. Skips re-embedding any
+# domain whose ai_tutor.tools.CATALOG_VERSIONS entry is unchanged since the
+# last sync (bump it when you edit a domain); force="true" rebuilds all.
+# Needs Postgres (just up + db-migrate) and the embedding model.
+sync-tools force="false":
+    uv run python -m ai_tutor.tools.catalog \
+        {{ if force == "true" { "--force" } else { "" } }}
 
 # List escalations with no tool covering them yet (ai_tutor.tools.escalation.admin).
 list-escalations tool_group="" limit="50":

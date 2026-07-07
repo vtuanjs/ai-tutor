@@ -88,6 +88,110 @@ TOOL_GROUP_DESCRIPTIONS: dict[ToolGroup, str] = {
     ToolGroup.CHEMISTRY: "chemistry: molarity, moles, ideal gas law, pH, dilutions, percent yield",
 }
 
+# Concrete example queries per group — the Layer-1a retrieval index. A short/
+# low-signal query ("2313 x 3333 = ?") matches these example *queries* far
+# more strongly than it matches an abstract description, which is where
+# description-only embedding routing failed (chemistry outranking math on a
+# pure multiplication). `sync_tool_catalog` embeds each of these (plus the
+# group's `TOOL_GROUP_DESCRIPTIONS` text as an implicit exemplar) into
+# `ai_tool_group_exemplars`; retrieval ranks a group by the MAX similarity
+# across them. Keep them phrased the way a student actually asks, and cover
+# the domain's breadth — this set is small and does not grow with tool count.
+GROUP_EXEMPLARS: dict[ToolGroup, list[str]] = {
+    ToolGroup.MATH: [
+        "2313 x 3333 = ?",
+        "what is 2313 times 3333",
+        "compute 987654 / 321",
+        "solve x^2 - 4 = 0",
+        "is 97 a prime number",
+        "what is the gcd of 48 and 60",
+        "5 factorial",
+        "12 + 7 * 3",
+    ],
+    ToolGroup.TEXT: [
+        "reverse the string 'hello world'",
+        "encode this text in base64",
+        "how many characters are in this sentence",
+        "url-encode https://example.com/a b",
+        "convert this to uppercase",
+    ],
+    ToolGroup.MEASUREMENT: [
+        "convert 10 km to miles",
+        "how many pounds is 5 kg",
+        "what is 100 fahrenheit in celsius",
+        "area of a circle with radius 3",
+        "volume of a sphere of radius 2",
+    ],
+    ToolGroup.QUANT: [
+        "what is the average of 3, 5, 8, 12",
+        "standard deviation of these numbers",
+        "compound interest on $1000 at 5% for 3 years",
+        "compute the median of this dataset",
+    ],
+    ToolGroup.DATETIME: [
+        "how many days until christmas",
+        "what day of the week was 1 Jan 2000",
+        "what is the current time",
+        "add 90 days to 2024-03-15",
+    ],
+    ToolGroup.PHYSICS: [
+        "a car accelerates from 0 to 60 mph in 5 seconds, what is its acceleration",
+        "kinetic energy of a 2 kg object moving at 10 m/s",
+        "how much work is done lifting 5 kg by 2 meters",
+        "wavelength of a 440 Hz wave",
+    ],
+    ToolGroup.CHEMISTRY: [
+        "molarity of 2 moles in 4 liters",
+        "what is the pH of a 0.01 M HCl solution",
+        "how many moles in 18 grams of water",
+        "ideal gas law: pressure of 1 mole at 300 K in 5 L",
+    ],
+}
+
+# Per-tool example queries — the Layer-2 retrieval index, analogous to
+# `GROUP_EXEMPLARS` but scoping *which tool within a group*. A partial map:
+# a tool absent here is still retrievable via its discovery text (name +
+# description), embedded as an implicit exemplar by `sync_tool_catalog`, so
+# an unenriched or newly added tool degrades to description-only matching
+# rather than becoming invisible. Enrich a tool here (or, at scale, generate
+# these) when two tools in one group are easily confused.
+TOOL_EXEMPLARS: dict[str, list[str]] = {
+    "calculate": ["2313 x 3333 = ?", "what is 12 + 7 * 3", "compute 987654 / 321"],
+    "solve_equation": ["solve x^2 - 4 = 0", "find x where 2x + 3 = 11"],
+    "is_prime": ["is 97 a prime number", "is 89 prime"],
+    "prime_factors": ["prime factorization of 360", "factor 84 into primes"],
+    "gcd_lcm": ["gcd of 48 and 60", "least common multiple of 4 and 6"],
+    "factorial": ["5 factorial", "what is 10!"],
+    "fibonacci": ["the 10th fibonacci number", "fibonacci sequence up to 100"],
+    "is_perfect_square": ["is 144 a perfect square", "is 50 a perfect square"],
+}
+
+# Per-domain catalog version — the change signal for `just sync-tools`. Sync
+# skips re-embedding a domain (its tools + group exemplars) whose stored
+# version matches the one here, so an unchanged deploy does no embedding work.
+# BUMP a domain's number whenever you change anything that affects its
+# retrieval: add/remove/rename a tool, edit a tool description, or edit its
+# `GROUP_EXEMPLARS`/`TOOL_EXEMPLARS`. Forgetting to bump means the change
+# won't take effect until you do (or run `just sync-tools force="true"`).
+# Absent domains default to version 1.
+CATALOG_VERSIONS: dict[ToolGroup, int] = {
+    ToolGroup.MATH: 1,
+    ToolGroup.TEXT: 1,
+    ToolGroup.MEASUREMENT: 1,
+    ToolGroup.QUANT: 1,
+    ToolGroup.DATETIME: 1,
+    ToolGroup.PHYSICS: 1,
+    ToolGroup.CHEMISTRY: 1,
+}
+
+
+def catalog_version(group: ToolGroup) -> int:
+    """The in-code catalog version for a domain (default 1) — compared against
+    the stored `AiToolGroup.catalog_version` to decide whether a sync needs to
+    re-embed that domain."""
+    return CATALOG_VERSIONS.get(group, 1)
+
+
 _RAW_TOOLS: list[BaseTool] = [tool for tools in RAW_TOOLS_BY_GROUP.values() for tool in tools]
 
 TOOL_REGISTRY: dict[str, BaseTool] = {tool.name: tool for tool in (*_RAW_TOOLS, *GROUP_TOOLS)}
@@ -101,10 +205,14 @@ def resolve_tools(names: list[str] | None) -> list[BaseTool]:
 
 
 __all__ = [
+    "CATALOG_VERSIONS",
+    "GROUP_EXEMPLARS",
     "GROUP_TOOLS",
     "RAW_TOOLS_BY_GROUP",
+    "TOOL_EXEMPLARS",
     "TOOL_GROUP_DESCRIPTIONS",
     "TOOL_GROUP_OF",
     "TOOL_REGISTRY",
+    "catalog_version",
     "resolve_tools",
 ]

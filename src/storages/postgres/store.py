@@ -20,7 +20,9 @@ from pkg.utils import cosine_similarity, naive_utcnow
 from storages.postgres.models import (
     DEFAULT_PENDING_ESCALATION_LIMIT,
     AiTool,
+    AiToolExemplar,
     AiToolGroup,
+    AiToolGroupExemplar,
     ChatThreadOwner,
     EscalationStatus,
     RefreshToken,
@@ -480,29 +482,38 @@ class PostgresToolCatalogStore:
     async def _retrieve_pgvector(
         self, *, group_id: str, embedding: list[float], limit: int
     ) -> list[str]:
-        # sqlmodel's `select` (not `sa.select`) so `exec().all()` yields
-        # AiTool instances rather than Row tuples; `order_by` still accepts
-        # the pgvector cosine-distance expression.
-        distance = AiTool.embedding.cosine_distance(embedding)
+        # Rank each tool by the MIN cosine distance (= MAX similarity) across
+        # its exemplars, so a tool wins on its single closest example query
+        # rather than an averaged-out description vector. `sa.select` (not
+        # sqlmodel's) since we project columns + an aggregate, not whole rows.
+        dist = sa.func.min(AiToolExemplar.embedding.cosine_distance(embedding)).label("dist")
         result = await self._session.exec(
-            select(AiTool)
-            .where(AiTool.group_id == group_id, AiTool.embedding.is_not(None))
-            .order_by(distance)
+            sa.select(AiToolExemplar.tool_name, dist)
+            .where(
+                AiToolExemplar.group_id == group_id,
+                AiToolExemplar.embedding.is_not(None),
+            )
+            .group_by(AiToolExemplar.tool_name)
+            .order_by(dist)
             .limit(limit)
         )
-        return [row.name for row in result.all()]
+        return [row.tool_name for row in result.all()]
 
     async def _retrieve_in_python(
         self, *, group_id: str, embedding: list[float], limit: int
     ) -> list[str]:
-        result = await self._session.exec(select(AiTool).where(AiTool.group_id == group_id))
-        scored: list[tuple[float, str]] = []
+        result = await self._session.exec(
+            select(AiToolExemplar).where(AiToolExemplar.group_id == group_id)
+        )
+        best: dict[str, float] = {}
         for row in result.all():
             if row.embedding is None:
                 continue
-            scored.append((cosine_similarity(embedding, row.embedding), row.name))
-        scored.sort(key=lambda pair: pair[0], reverse=True)
-        return [name for _, name in scored[:limit]]
+            sim = cosine_similarity(embedding, row.embedding)
+            if row.tool_name not in best or sim > best[row.tool_name]:
+                best[row.tool_name] = sim
+        ranked = sorted(best.items(), key=lambda kv: kv[1], reverse=True)
+        return [name for name, _ in ranked[:limit]]
 
     async def upsert(
         self,
@@ -538,6 +549,32 @@ class PostgresToolCatalogStore:
             self._session.add(row)
         await self._session.commit()
 
+    async def replace_exemplars(
+        self, *, tool_name: str, group_id: str, exemplars: Sequence[tuple[str, list[float] | None]]
+    ) -> int:
+        """Replace all `ai_tool_exemplars` rows for one tool with the given
+        `(text, embedding)` pairs (a full rewrite per sync, so edited/removed
+        exemplars don't linger). Returns how many got a non-`None` embedding."""
+        existing = await self._session.exec(
+            select(AiToolExemplar).where(AiToolExemplar.tool_name == tool_name)
+        )
+        for row in existing.all():
+            await self._session.delete(row)
+        embedded = 0
+        for text, embedding in exemplars:
+            if embedding is not None:
+                embedded += 1
+            self._session.add(
+                AiToolExemplar(
+                    tool_name=tool_name,
+                    group_id=group_id,
+                    exemplar_text=text,
+                    embedding=embedding,
+                )
+            )
+        await self._session.commit()
+        return embedded
+
     async def prune(self, keep_names: Sequence[str]) -> int:
         keep = set(keep_names)
         result = await self._session.exec(select(AiTool))
@@ -546,7 +583,15 @@ class PostgresToolCatalogStore:
             if row.name not in keep:
                 await self._session.delete(row)
                 deleted += 1
-        if deleted:
+        # Drop exemplars orphaned by a removed tool, so retrieval never ranks
+        # a tool that no longer exists in the registry.
+        exemplars = await self._session.exec(select(AiToolExemplar))
+        orphaned = 0
+        for row in exemplars.all():
+            if row.tool_name not in keep:
+                await self._session.delete(row)
+                orphaned += 1
+        if deleted or orphaned:
             await self._session.commit()
         return deleted
 
@@ -582,14 +627,15 @@ class PostgresToolGroupCatalogStore:
     async def _retrieve_pgvector(
         self, *, allowed_group_ids: list[str], embedding: list[float], limit: int
     ) -> list[str]:
-        distance = AiToolGroup.embedding.cosine_distance(embedding)
+        dist = sa.func.min(AiToolGroupExemplar.embedding.cosine_distance(embedding)).label("dist")
         result = await self._session.exec(
-            select(AiToolGroup)
+            sa.select(AiToolGroupExemplar.group_id, dist)
             .where(
-                AiToolGroup.group_id.in_(allowed_group_ids),
-                AiToolGroup.embedding.is_not(None),
+                AiToolGroupExemplar.group_id.in_(allowed_group_ids),
+                AiToolGroupExemplar.embedding.is_not(None),
             )
-            .order_by(distance)
+            .group_by(AiToolGroupExemplar.group_id)
+            .order_by(dist)
             .limit(limit)
         )
         return [row.group_id for row in result.all()]
@@ -598,14 +644,16 @@ class PostgresToolGroupCatalogStore:
         self, *, allowed_group_ids: list[str], embedding: list[float], limit: int
     ) -> list[str]:
         allowed = set(allowed_group_ids)
-        result = await self._session.exec(select(AiToolGroup))
-        scored: list[tuple[float, str]] = []
+        result = await self._session.exec(select(AiToolGroupExemplar))
+        best: dict[str, float] = {}
         for row in result.all():
             if row.embedding is None or row.group_id not in allowed:
                 continue
-            scored.append((cosine_similarity(embedding, row.embedding), row.group_id))
-        scored.sort(key=lambda pair: pair[0], reverse=True)
-        return [group_id for _, group_id in scored[:limit]]
+            sim = cosine_similarity(embedding, row.embedding)
+            if row.group_id not in best or sim > best[row.group_id]:
+                best[row.group_id] = sim
+        ranked = sorted(best.items(), key=lambda kv: kv[1], reverse=True)
+        return [group_id for group_id, _ in ranked[:limit]]
 
     async def upsert(
         self, *, group_id: str, description: str, embedding: list[float] | None
@@ -625,6 +673,43 @@ class PostgresToolGroupCatalogStore:
             self._session.add(row)
         await self._session.commit()
 
+    async def replace_exemplars(
+        self, *, group_id: str, exemplars: Sequence[tuple[str, list[float] | None]]
+    ) -> int:
+        """Replace all `ai_tool_group_exemplars` rows for one group with the
+        given `(text, embedding)` pairs (full rewrite per sync). Returns how
+        many got a non-`None` embedding."""
+        existing = await self._session.exec(
+            select(AiToolGroupExemplar).where(AiToolGroupExemplar.group_id == group_id)
+        )
+        for row in existing.all():
+            await self._session.delete(row)
+        embedded = 0
+        for text, embedding in exemplars:
+            if embedding is not None:
+                embedded += 1
+            self._session.add(
+                AiToolGroupExemplar(group_id=group_id, exemplar_text=text, embedding=embedding)
+            )
+        await self._session.commit()
+        return embedded
+
+    async def get_catalog_versions(self) -> dict[str, int]:
+        result = await self._session.exec(select(AiToolGroup))
+        return {row.group_id: row.catalog_version for row in result.all()}
+
+    async def set_catalog_version(self, group_id: str, version: int) -> None:
+        result = await self._session.exec(
+            select(AiToolGroup).where(AiToolGroup.group_id == group_id)
+        )
+        row = result.first()
+        if row is None:
+            return
+        row.catalog_version = version
+        row.updated_at = naive_utcnow()
+        self._session.add(row)
+        await self._session.commit()
+
     async def prune(self, keep_group_ids: Sequence[str]) -> int:
         keep = set(keep_group_ids)
         result = await self._session.exec(select(AiToolGroup))
@@ -633,6 +718,12 @@ class PostgresToolGroupCatalogStore:
             if row.group_id not in keep:
                 await self._session.delete(row)
                 deleted += 1
-        if deleted:
+        exemplars = await self._session.exec(select(AiToolGroupExemplar))
+        orphaned = 0
+        for row in exemplars.all():
+            if row.group_id not in keep:
+                await self._session.delete(row)
+                orphaned += 1
+        if deleted or orphaned:
             await self._session.commit()
         return deleted

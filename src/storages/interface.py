@@ -209,9 +209,19 @@ class ToolCatalogStore(Protocol):
         tool_metadata: dict[str, Any] | None = None,
     ) -> None: ...
 
+    async def replace_exemplars(
+        self, *, tool_name: str, group_id: str, exemplars: Sequence[tuple[str, list[float] | None]]
+    ) -> int:
+        """Replace a tool's Layer-2 retrieval exemplars (`ai_tool_exemplars`)
+        with the given `(text, embedding)` pairs — a full rewrite per sync.
+        `retrieve` ranks a tool by MAX similarity across these, not its
+        `AiTool.embedding`. Returns how many got a non-`None` embedding."""
+        ...
+
     async def prune(self, keep_names: Sequence[str]) -> int:
         """Delete catalog rows whose `name` is not in `keep_names` (tools
-        removed from the code). Returns the number deleted."""
+        removed from the code), along with their orphaned exemplars. Returns
+        the number of tool rows deleted."""
         ...
 
 
@@ -236,9 +246,32 @@ class ToolGroupCatalogStore(Protocol):
         self, *, group_id: str, description: str, embedding: list[float] | None
     ) -> None: ...
 
+    async def replace_exemplars(
+        self, *, group_id: str, exemplars: Sequence[tuple[str, list[float] | None]]
+    ) -> int:
+        """Replace a group's Layer-1a retrieval exemplars
+        (`ai_tool_group_exemplars`) with the given `(text, embedding)` pairs —
+        a full rewrite per sync. `retrieve` ranks a group by MAX similarity
+        across these, not its `AiToolGroup.embedding`. Returns how many got a
+        non-`None` embedding."""
+        ...
+
+    async def get_catalog_versions(self) -> dict[str, int]:
+        """`{group_id: catalog_version}` for every catalogued group — the
+        last-synced per-domain version, which `sync_tool_catalog` compares
+        against the in-code `CATALOG_VERSIONS` to skip unchanged domains. A
+        group absent from the map has never been synced."""
+        ...
+
+    async def set_catalog_version(self, group_id: str, version: int) -> None:
+        """Record the version a domain was just synced at (no-op if the group
+        row is absent)."""
+        ...
+
     async def prune(self, keep_group_ids: Sequence[str]) -> int:
         """Delete catalog rows whose `group_id` is not in `keep_group_ids`
-        (domains removed from the code). Returns the number deleted."""
+        (domains removed from the code), along with their orphaned exemplars.
+        Returns the number of group rows deleted."""
         ...
 
 
