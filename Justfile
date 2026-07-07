@@ -114,6 +114,12 @@ check-tool-group domain question expect="" tries="5":
     uv run python -m ai_tutor.evals.tool_group_check "{{domain}}" "{{question}}" \
         {{ if expect != "" { "--expect=" + expect } else { "" } }} --tries "{{tries}}"
 
+# Rebuild the Layer-2 tool catalog (ai_tools) from the in-code tool registry:
+# embeds each tool's discovery text and upserts one row per tool, pruning
+# removed tools. Needs Postgres (just up + db-migrate) and the embedding model.
+sync-tools:
+    uv run python -m ai_tutor.tools.catalog
+
 # List escalations with no tool covering them yet (ai_tutor.tools.escalation.admin).
 list-escalations tool_group="" limit="50":
     uv run python -m ai_tutor.tools.escalation.admin list \

@@ -19,6 +19,7 @@ from storages.interface import (
     EscalationStore,
     ObjectStore,
     RefreshTokenStore,
+    ToolCatalogStore,
     UploadedFileStore,
     UserStore,
 )
@@ -27,6 +28,7 @@ from storages.postgres import (
     PostgresEmbeddingCacheStore,
     PostgresEscalationStore,
     PostgresRefreshTokenStore,
+    PostgresToolCatalogStore,
     PostgresUploadedFileStore,
     PostgresUserStore,
     get_session,
@@ -93,6 +95,20 @@ async def get_escalation_store() -> AsyncIterator[EscalationStore]:
     `async with get_escalation_store() as store: await store.save(...)`."""
     async with new_session_factory()() as session:
         yield PostgresEscalationStore(session)
+
+
+@asynccontextmanager
+async def get_tool_catalog_store() -> AsyncIterator[ToolCatalogStore]:
+    """`ToolCatalogStore` for the 2-layer tool router and the `just
+    sync-tools` catalog sync — an async context manager, same shape and
+    reasoning as `get_escalation_store`: both callers (a tool-selection path
+    deep in a flow, and a CLI sync job) run with no ambient request-scoped
+    session to hang a `Depends(get_session)` off of, so this opens its own
+    session for the caller's `async with` block. Callers treat a failure
+    (DB unconfigured/unreachable) as "no catalog available" and fall back,
+    same best-effort spirit as the embedding cache."""
+    async with new_session_factory()() as session:
+        yield PostgresToolCatalogStore(session)
 
 
 def get_embedding_cache_store() -> EmbeddingCacheStore:

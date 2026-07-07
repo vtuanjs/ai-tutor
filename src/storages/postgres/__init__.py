@@ -6,6 +6,7 @@ here so it can be swapped for a different backend without touching
 """
 
 from storages.postgres.models import (
+    AiTool,
     ChatThreadOwner,
     EscalationStatus,
     RefreshToken,
@@ -23,11 +24,13 @@ from storages.postgres.store import (
     PostgresEscalationStore,
     PostgresRefreshTokenStore,
     PostgresSemanticCacheStore,
+    PostgresToolCatalogStore,
     PostgresUploadedFileStore,
     PostgresUserStore,
 )
 
 __all__ = [
+    "AiTool",
     "ChatThreadOwner",
     "EscalationStatus",
     "PostgresChatThreadStore",
@@ -35,6 +38,7 @@ __all__ = [
     "PostgresEscalationStore",
     "PostgresRefreshTokenStore",
     "PostgresSemanticCacheStore",
+    "PostgresToolCatalogStore",
     "PostgresUploadedFileStore",
     "PostgresUserStore",
     "RefreshToken",

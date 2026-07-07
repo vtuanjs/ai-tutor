@@ -54,6 +54,11 @@ class TutorSettings(BaseSettings):
             # since thinking_kwargs dispatches on the literal provider
             # prefix, not the underlying model brand.
             TaskType.ESCALATION: ModelTier.HEAVY,
+            # Layer-1 intent routing is a fast, high-throughput
+            # classification task (pick one group id), not a generation one —
+            # LIGHT is plenty, matching the spec's "fast, cost-efficient"
+            # router model.
+            TaskType.ROUTER: ModelTier.LIGHT,
         }
     )
 
@@ -167,6 +172,20 @@ class TutorSettings(BaseSettings):
     # prior answer instead of paying for another stronger-model call.
     # Configurable via env: ESCALATION_SIMILARITY_THRESHOLD.
     escalation_similarity_threshold: float = 0.92
+
+    # 2-layer tool routing (ai_tutor.tools.router.ToolRouter): when a task is
+    # granted *group* tools, a fast Layer-1 router picks one group and a
+    # Layer-2 embedding-ranked SQL query over the `ai_tools` catalog
+    # (populated by `just sync-tools`) narrows it to the top
+    # `tool_retrieval_limit` raw tools bound directly to the model — instead
+    # of binding every group's sub-agent tool. On any uncertainty (routing
+    # disabled, no group chosen, empty/unsynced catalog, DB error) it degrades
+    # to binding the task's configured tools as-is, so an un-synced deployment
+    # keeps working (it just pays one router call and falls back). Disable to
+    # restore the pre-routing group-tool behavior unconditionally.
+    # Configurable via env: TOOL_ROUTING_ENABLED / TOOL_RETRIEVAL_LIMIT.
+    tool_routing_enabled: bool = True
+    tool_retrieval_limit: int = 5
 
     # Once a chat thread's message count passes this, older messages are
     # folded into a rolling summary instead of kept verbatim (see

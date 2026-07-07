@@ -157,6 +157,45 @@ class EmbeddingCacheStore(Protocol):
     async def delete_by_ref(self, source_ref: str) -> None: ...
 
 
+class ToolCatalogStore(Protocol):
+    """Contract for the Layer-2 tool catalog (`storages.postgres.AiTool`) the
+    2-layer tool router retrieves against: `retrieve` runs the
+    `group_id`-filtered, embedding-ranked lookup that collapses a domain's
+    tools to the top-`limit` most relevant to a query; `upsert`/`prune` keep
+    the catalog in sync with the in-code `TOOL_REGISTRY` (called by
+    `ai_tutor.tools.catalog.sync_tool_catalog`). `retrieve` returns tool
+    *names* only — the caller resolves them back to executable tools via
+    `ai_tutor.tools.TOOL_REGISTRY`, since the callable itself isn't
+    persisted. `metadata_filter` is reserved for the deferred multi-tenant
+    ACL `WHERE` layer (spec §4) and ignored today. Backed by
+    Postgres+pgvector — see `storages.postgres.PostgresToolCatalogStore`."""
+
+    async def retrieve(
+        self,
+        *,
+        group_id: str,
+        embedding: list[float] | None,
+        limit: int,
+        metadata_filter: dict[str, Any] | None = None,
+    ) -> list[str]: ...
+
+    async def upsert(
+        self,
+        *,
+        name: str,
+        group_id: str,
+        description: str,
+        schema_json: dict[str, Any],
+        embedding: list[float] | None,
+        tool_metadata: dict[str, Any] | None = None,
+    ) -> None: ...
+
+    async def prune(self, keep_names: Sequence[str]) -> int:
+        """Delete catalog rows whose `name` is not in `keep_names` (tools
+        removed from the code). Returns the number deleted."""
+        ...
+
+
 class EscalationStore(Protocol):
     """Contract for the `tool_escalations` audit trail — a computational
     question none of the domain tool groups could answer with their own

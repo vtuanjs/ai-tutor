@@ -19,6 +19,7 @@ from sqlmodel.ext.asyncio.session import AsyncSession
 from pkg.utils import cosine_similarity, naive_utcnow
 from storages.postgres.models import (
     DEFAULT_PENDING_ESCALATION_LIMIT,
+    AiTool,
     ChatThreadOwner,
     EscalationStatus,
     RefreshToken,
@@ -439,3 +440,111 @@ class PostgresEmbeddingCacheStore:
                 await PostgresSemanticCacheStore(session).delete_by_ref(source_ref)
         except Exception as exc:  # noqa: BLE001 — best-effort, never blocks the caller
             logger.warning("PostgresEmbeddingCacheStore: cache invalidation failed: %s", exc)
+
+
+class PostgresToolCatalogStore:
+    """`storages.interface.ToolCatalogStore` over the `ai_tools` table. Takes
+    an injected session like the other `Postgres*Store` classes here; the
+    self-session-opening wrapper the tool-router/sync path talks to is
+    `storages.providers.get_tool_catalog_store` (an async context manager,
+    same reasoning as `get_escalation_store`)."""
+
+    def __init__(self, session: AsyncSession) -> None:
+        self._session = session
+
+    async def retrieve(
+        self,
+        *,
+        group_id: str,
+        embedding: list[float] | None,
+        limit: int,
+        metadata_filter: dict[str, Any] | None = None,
+    ) -> list[str]:
+        # No query embedding (embedding model unavailable) → the router
+        # can't rank, so it degrades to "no retrieval" and the caller falls
+        # back, rather than returning an arbitrary unranked slice.
+        # `metadata_filter` is accepted for the deferred ACL layer but not
+        # yet applied — see `AiTool`/`ToolCatalogStore`.
+        if embedding is None:
+            return []
+        # Same pgvector-in-Postgres / brute-force-in-SQLite split as
+        # `PostgresSemanticCacheStore.find_similar`.
+        dialect = self._session.bind.dialect.name if self._session.bind is not None else ""
+        if dialect == "postgresql":
+            return await self._retrieve_pgvector(
+                group_id=group_id, embedding=embedding, limit=limit
+            )
+        return await self._retrieve_in_python(group_id=group_id, embedding=embedding, limit=limit)
+
+    async def _retrieve_pgvector(
+        self, *, group_id: str, embedding: list[float], limit: int
+    ) -> list[str]:
+        # sqlmodel's `select` (not `sa.select`) so `exec().all()` yields
+        # AiTool instances rather than Row tuples; `order_by` still accepts
+        # the pgvector cosine-distance expression.
+        distance = AiTool.embedding.cosine_distance(embedding)
+        result = await self._session.exec(
+            select(AiTool)
+            .where(AiTool.group_id == group_id, AiTool.embedding.is_not(None))
+            .order_by(distance)
+            .limit(limit)
+        )
+        return [row.name for row in result.all()]
+
+    async def _retrieve_in_python(
+        self, *, group_id: str, embedding: list[float], limit: int
+    ) -> list[str]:
+        result = await self._session.exec(select(AiTool).where(AiTool.group_id == group_id))
+        scored: list[tuple[float, str]] = []
+        for row in result.all():
+            if row.embedding is None:
+                continue
+            scored.append((cosine_similarity(embedding, row.embedding), row.name))
+        scored.sort(key=lambda pair: pair[0], reverse=True)
+        return [name for _, name in scored[:limit]]
+
+    async def upsert(
+        self,
+        *,
+        name: str,
+        group_id: str,
+        description: str,
+        schema_json: dict[str, Any],
+        embedding: list[float] | None,
+        tool_metadata: dict[str, Any] | None = None,
+    ) -> None:
+        result = await self._session.exec(select(AiTool).where(AiTool.name == name))
+        row = result.first()
+        if row is None:
+            self._session.add(
+                AiTool(
+                    name=name,
+                    group_id=group_id,
+                    description=description,
+                    tool_schema=schema_json,
+                    embedding=embedding,
+                    tool_metadata=tool_metadata or {},
+                )
+            )
+        else:
+            row.group_id = group_id
+            row.description = description
+            row.tool_schema = schema_json
+            row.embedding = embedding
+            if tool_metadata is not None:
+                row.tool_metadata = tool_metadata
+            row.updated_at = naive_utcnow()
+            self._session.add(row)
+        await self._session.commit()
+
+    async def prune(self, keep_names: Sequence[str]) -> int:
+        keep = set(keep_names)
+        result = await self._session.exec(select(AiTool))
+        deleted = 0
+        for row in result.all():
+            if row.name not in keep:
+                await self._session.delete(row)
+                deleted += 1
+        if deleted:
+            await self._session.commit()
+        return deleted

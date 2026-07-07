@@ -26,6 +26,7 @@ from ai_tutor.settings import get_settings as get_tutor_settings
 from ai_tutor.tool_names import GroupToolName
 from ai_tutor.tools import GROUP_TOOLS, resolve_tools
 from ai_tutor.tools.escalation.agent import STABILITY_NOTE
+from ai_tutor.tools.router import ToolRouter
 
 logger = logging.getLogger(__name__)
 
@@ -44,6 +45,11 @@ class TutorFlow:
         self.state = state
         self.context = context
         self.gateway = gateway or get_gateway()
+        # 2-layer tool routing: narrows a task's granted group tools to the
+        # relevant raw tools per query (see ai_tutor.tools.router). Shares
+        # this flow's gateway so its Layer-1 router call rides the same
+        # fallback chain (and the same stub in tests).
+        self.tool_router = ToolRouter(gateway=self.gateway)
 
     @observe(name="generate_hints")
     async def generate_hints(self, *, config: dict | None = None) -> HintOutput:
@@ -158,7 +164,7 @@ class TutorFlow:
         )
         self.state.chat_summary = summary
 
-        tools = resolve_tools(self.context.chat_tool_names)
+        tools = await self._resolve_chat_tools(history)
         tools_by_name = {tool.name: tool for tool in tools}
         messages: list = [SystemMessage(content=self.context.chat_system_prompt)]
         if summary:
@@ -266,6 +272,37 @@ class TutorFlow:
             return reply
         return AIMessage(content=str(escalation_result))
 
+    async def _resolve_chat_tools(self, history: list) -> list[BaseTool]:
+        """Pick this turn's tools via 2-layer routing over the latest user
+        message, falling back to the task's configured tools when routing
+        doesn't apply or can't narrow (see `ToolRouter.select_tools`)."""
+        query = self._latest_user_text(history)
+        if query:
+            selected = await self.tool_router.select_tools(
+                query=query, allowed_tool_names=self.context.chat_tool_names
+            )
+            if selected is not None:
+                return selected
+        return resolve_tools(self.context.chat_tool_names)
+
+    @staticmethod
+    def _latest_user_text(messages: list) -> str:
+        """The newest human turn's text — the routing query. Handles the
+        multimodal content-list shape (text + image blocks) by keeping only
+        the text parts."""
+        for message in reversed(messages):
+            if isinstance(message, HumanMessage):
+                content = message.content
+                if isinstance(content, str):
+                    return content
+                if isinstance(content, list):
+                    return " ".join(
+                        part.get("text", "")
+                        for part in content
+                        if isinstance(part, dict) and part.get("type") == "text"
+                    )
+        return ""
+
     def _attach_image_for_this_call(self, messages: list) -> None:
         """Swap the newest human turn's content for a multimodal list
         (text + `context.chat_image_block`) — for this gateway call only.
@@ -369,7 +406,10 @@ class TutorFlow:
         question can need more than one tool call (e.g. compute, then
         convert units). Returns the concatenated tool results as plain text,
         or None if no tools were granted or none were called."""
-        tools = resolve_tools(tool_names)
+        selected = await self.tool_router.select_tools(
+            query=question, allowed_tool_names=tool_names
+        )
+        tools = selected if selected is not None else resolve_tools(tool_names)
         if not tools:
             return None
         tools_by_name = {tool.name: tool for tool in tools}

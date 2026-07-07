@@ -8,6 +8,7 @@ from enum import StrEnum
 
 from pgvector.sqlalchemy import Vector
 from sqlalchemy import JSON, Column, String
+from sqlalchemy.dialects import postgresql
 from sqlmodel import Field, SQLModel
 
 from pkg.utils import naive_utcnow, uuid7
@@ -69,6 +70,13 @@ EMBEDDING_DIM = 768
 # project's testing rule) has no pgvector extension, so tests exercise the
 # JSON fallback path instead.
 EmbeddingType = Vector(EMBEDDING_DIM).with_variant(JSON(), "sqlite")
+
+# `AiTool.tool_metadata`'s column type: JSONB on Postgres (so a GIN index can
+# accelerate the tenant/grade/role `WHERE` filters the 2-layer tool router
+# will eventually push down — see `AiTool`), falling back to plain JSON on
+# any other dialect (the in-memory SQLite test engine). Base type is JSON so
+# SQLite keeps working; `with_variant` swaps in JSONB only on Postgres.
+MetadataType = JSON().with_variant(postgresql.JSONB(), "postgresql")
 
 
 class User(SQLModel, table=True):
@@ -229,3 +237,46 @@ class SemanticCacheEntry(SQLModel, table=True):
     )
     source_ref: str | None = Field(default=None, index=True)
     created_at: datetime = Field(default_factory=naive_utcnow, index=True)
+
+
+class AiTool(SQLModel, table=True):
+    """Layer-2 tool catalog for the 2-layer routing architecture: the
+    discovery metadata of every model-invokable raw tool, one row per tool,
+    so tool *selection* can be a `group_id`-filtered, embedding-ranked SQL
+    query instead of binding every tool's schema into the prompt. Only
+    *routing* metadata lives here — `schema_json` (the function-calling arg
+    schema, for reference/debugging), `description` (what the tool is for),
+    `embedding` (of the discovery text), `group_id` (the `ToolGroup` slug the
+    Layer-1 router classifies into). Execution never touches this table: a
+    retrieved `name` is resolved back to the actual in-code `@tool` callable
+    via `ai_tutor.tools.TOOL_REGISTRY`, since a Python callable can't be
+    persisted — the catalog is a discovery index over the code, kept in sync
+    by `ai_tutor.tools.catalog.sync_tool_catalog` (`just sync-tools`).
+
+    `tool_metadata` (JSONB on Postgres) is reserved for the deferred
+    multi-tenant ACL layer — tenant/grade/role properties the retriever will
+    filter on at the SQL `WHERE` before ranking (spec §4); empty `{}` today,
+    so no filtering happens yet. `embedding` is nullable because a row can be
+    upserted before its (best-effort, network-dependent) embedding is
+    computed; the retriever skips null-embedding rows, same as
+    `PostgresSemanticCacheStore`. `group_id`/`name` are plain string columns
+    (not native enums) for the same SQLite-friendliness reason as
+    `User.type`; `name` is unique — it *is* the registry key."""
+
+    __tablename__ = "ai_tools"
+
+    id: int | None = Field(default=None, primary_key=True)
+    name: str = Field(unique=True, index=True)
+    group_id: str = Field(index=True)
+    description: str
+    # DB column is `schema_json`; the Python attribute is `tool_schema` to
+    # avoid shadowing SQLModel/pydantic's own deprecated `schema_json` method.
+    tool_schema: dict = Field(sa_column=Column("schema_json", JSON, nullable=False))
+    tool_metadata: dict = Field(
+        default_factory=dict, sa_column=Column("tool_metadata", MetadataType, nullable=False)
+    )
+    embedding: list[float] | None = Field(
+        default=None, sa_column=Column(EmbeddingType, nullable=True)
+    )
+    created_at: datetime = Field(default_factory=naive_utcnow)
+    updated_at: datetime = Field(default_factory=naive_utcnow)

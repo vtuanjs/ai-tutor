@@ -9,6 +9,28 @@ from inside the package would circle back into `settings.py`'s
 from enum import StrEnum
 
 
+class ToolGroup(StrEnum):
+    """Catalog group id a raw tool belongs to — the vocabulary the Layer-1
+    intent router (`ai_tutor.modules.router`) classifies a request into, and
+    the `group_id` column the Layer-2 tool catalog (`storages.postgres.
+    AiTool`) filters on before ranking by embedding similarity. One member
+    per domain that owns raw tools; `escalation` is deliberately absent — it
+    has no raw tools of its own and is the catch-all fallback the router
+    falls back to, not a retrievable group. Distinct from `GroupToolName`
+    (the registry *tool* names, `*_tools_agent`): a group id names the
+    domain, a group-tool name names the sub-agent tool. Kept in this
+    dependency-free module for the same circular-import reason as
+    `GroupToolName`."""
+
+    MATH = "math"
+    TEXT = "text"
+    MEASUREMENT = "measurement"
+    QUANT = "quant"
+    DATETIME = "datetime"
+    PHYSICS = "physics"
+    CHEMISTRY = "chemistry"
+
+
 class GroupToolName(StrEnum):
     """The registry name each domain's group tool is exposed under (see
     each domain's `agent.py`) — the same fixed vocabulary is also retyped
