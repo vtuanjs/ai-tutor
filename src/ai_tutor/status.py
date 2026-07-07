@@ -25,6 +25,16 @@ class StatusStage(StrEnum):
     member as its plain string value."""
 
     ORCHESTRATING = "orchestrating"
+    # Emitted by ai_tutor.agents.ai_tutor.memory.condense_history only when a
+    # thread has grown past keep_recent_turns and older turns are actually
+    # being folded into the rolling summary (a real SummaryModule LLM call) —
+    # the no-op passthrough below that threshold emits nothing.
+    SUMMARIZING = "summarizing"
+    # Emitted by ai_tutor.tools.router.ToolRouter.select_tools while 2-layer
+    # routing picks this turn's tools (embedding lookups + a RouterModule
+    # confirmation call). Skipped on the raw-tool-name bypass, which does no
+    # routing work. This is the "choosing which tool/domain" step.
+    ROUTING = "routing"
     DELEGATING = "delegating"
     CALLING_TOOL = "calling_tool"
     ANSWERING = "answering"

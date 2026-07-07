@@ -46,6 +46,22 @@ async def test_below_threshold_is_a_passthrough_with_no_gateway_call():
     assert recent == messages
 
 
+async def test_summarizing_status_emitted_only_when_condensing(monkeypatch):
+    import ai_tutor.agents.ai_tutor.memory as memory_module
+
+    emitted = []
+    monkeypatch.setattr(memory_module, "emit_status", lambda stage, **f: emitted.append(stage))
+
+    # Below threshold: passthrough, no SUMMARIZING status.
+    await condense_history(_turns(3), keep_recent_turns=10, gateway=RaisingGateway())
+    assert emitted == []
+
+    # Above threshold: a real summary call runs, so SUMMARIZING is emitted.
+    gateway = ScriptedGateway([SummaryOutput(summary="condensed")])
+    await condense_history(_turns(8), keep_recent_turns=10, gateway=gateway)
+    assert emitted == [memory_module.StatusStage.SUMMARIZING]
+
+
 async def test_above_threshold_condenses_older_messages_and_keeps_recent_verbatim():
     messages = _turns(8)  # 16 messages, keep_recent_turns=10
     gateway = ScriptedGateway([SummaryOutput(summary="condensed")])

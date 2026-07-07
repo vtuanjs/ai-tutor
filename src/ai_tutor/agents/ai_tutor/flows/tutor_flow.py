@@ -138,12 +138,13 @@ class TutorFlow:
         persist the full trajectory on the thread.
         """
         history = list(self.state.messages)
-        # "orchestrating" covers this whole preamble (guardrails, memory, tool
-        # resolution) and round 0's first model call: they're instant stubs
-        # today with no real async work between them, so a more specific
-        # status here would just be overwritten before a render (or a human)
-        # ever sees it. The lifecycle the UI then shows is:
-        # orchestrating -> delegating/calling_tool -> answering.
+        # "orchestrating" covers the guardrail preamble here. The two real,
+        # potentially-slow async steps that follow each emit their own status:
+        # memory summarizing (condense_history -> SUMMARIZING, long threads
+        # only) and tool routing (_resolve_chat_tools -> ROUTING). The
+        # lifecycle the UI shows is roughly:
+        # orchestrating -> [summarizing] -> routing -> orchestrating (reasoning)
+        # -> delegating/calling_tool -> answering.
         emit_status(StatusStage.ORCHESTRATING)
         blocked = await self._apply_input_guardrails(history)
         if blocked is not None:
@@ -176,6 +177,12 @@ class TutorFlow:
         self._attach_image_for_this_call(messages)
         produced: list[BaseMessage] = []
 
+        # Routing (and any summarizing) is done; the round-0 model call — where
+        # the model reasons about the request and decides which tools to call —
+        # is the next slow step. Re-assert "orchestrating" so the UI doesn't
+        # linger on "routing" through it (it flips to delegating/calling_tool
+        # or answering as soon as that call returns).
+        emit_status(StatusStage.ORCHESTRATING)
         max_tool_rounds = get_tutor_settings().max_tool_rounds
         for round_num in range(max_tool_rounds if tools else 0):
             logger.debug(

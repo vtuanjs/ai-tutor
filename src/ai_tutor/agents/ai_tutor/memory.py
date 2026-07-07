@@ -20,6 +20,7 @@ from ai_gateway import AIGateway
 from ai_tutor.modules.base import ModuleConfig
 from ai_tutor.modules.summary import DEFAULT_SUMMARY_PROMPT, SummaryInput, SummaryModule
 from ai_tutor.settings import get_settings as get_tutor_settings
+from ai_tutor.status import StatusStage, emit_status
 
 
 def _format_message(message: Any) -> str:
@@ -55,6 +56,10 @@ async def condense_history(
     if len(messages) <= keep_recent_turns:
         return existing_summary, list(messages)
 
+    # Past the threshold a real (LIGHT-tier) LLM call folds older turns into
+    # the summary — the slowest hidden step on a long thread, so give the UI
+    # its own signal rather than letting it hide under "orchestrating".
+    emit_status(StatusStage.SUMMARIZING)
     to_condense, recent = messages[:-keep_recent_turns], messages[-keep_recent_turns:]
     module = SummaryModule(
         ModuleConfig(

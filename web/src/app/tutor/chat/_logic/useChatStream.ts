@@ -14,6 +14,10 @@ function statusText({ status, agent, tool }: StatusEvent): string | null {
   switch (status) {
     case "orchestrating":
       return "Orchestrating…";
+    case "summarizing":
+      return "Summarizing conversation…";
+    case "routing":
+      return "Choosing tools…";
     case "thinking":
       return "Thinking…";
     case "delegating":

@@ -128,6 +128,26 @@ class TestSelectTools:
         assert selection.notice is None
         assert gw.calls == []  # short-circuits before any router call
 
+    async def test_routing_status_emitted_for_real_routing_but_not_the_bypass(
+        self, known_settings, monkeypatch
+    ):
+        import ai_tutor.tools.router as router_module
+
+        emitted = []
+        monkeypatch.setattr(router_module, "emit_status", lambda stage, **f: emitted.append(stage))
+
+        # Raw-name bypass does no routing work: no ROUTING status.
+        await ToolRouter(gateway=ScriptedGateway([])).select_tools(
+            query="q", raw_tool_names=["calculate"]
+        )
+        assert emitted == []
+
+        # Real routing (even when it degrades) emits ROUTING before Layer 1.
+        _stub_layers(monkeypatch, group_candidates=["math"], tool_names=["is_prime"])
+        gw = ScriptedGateway([RouterOutput(reasoning="r", group_id="math")])
+        await ToolRouter(gateway=gw).select_tools(query="is 7 prime?")
+        assert emitted == [router_module.StatusStage.ROUTING]
+
     async def test_happy_path_narrows_and_always_appends_escalation(
         self, known_settings, monkeypatch
     ):

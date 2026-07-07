@@ -57,6 +57,7 @@ from ai_tutor.modules.router import (
     default_router_config,
 )
 from ai_tutor.settings import get_settings as get_tutor_settings
+from ai_tutor.status import StatusStage, emit_status
 from ai_tutor.task_type import TaskType
 from ai_tutor.tool_names import GroupToolName, ToolGroup
 from ai_tutor.tools import TOOL_GROUP_DESCRIPTIONS, TOOL_REGISTRY, resolve_tools
@@ -98,9 +99,13 @@ class ToolRouter:
 
         if raw_tool_names:
             # Explicit override — bypass routing entirely and bind exactly
-            # these, plus escalation.
+            # these, plus escalation. No routing work, so no status.
             return ToolSelection(tools=[*resolve_tools(raw_tool_names), escalation])
 
+        # Real routing work follows (embedding lookups + a RouterModule call),
+        # so surface it as its own step rather than hiding under the caller's
+        # "orchestrating".
+        emit_status(StatusStage.ROUTING)
         group = await self._classify(query)
         if group is None:
             return ToolSelection(tools=[escalation], notice=CATEGORY_NOT_SUPPORTED_NOTICE)
