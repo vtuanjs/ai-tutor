@@ -23,15 +23,30 @@ from pkg.utils import parse_model_id
 
 logger = logging.getLogger(__name__)
 
+# Built `Embeddings` clients keyed by full `"<provider>:<model>"` id. The model
+# is fully determined by that id (`settings` doesn't affect construction), and
+# building one loads the sentence-transformers weights *and* probes the
+# HuggingFace Hub for the model's optional config files — a fixed set of which
+# this model lacks, so each construction emits a burst of harmless 404s over the
+# network. `embed_text` runs once per exemplar, so without this cache a single
+# `sync-tools`/eval pass reloaded the model (and re-ran that Hub probing) dozens
+# of times. Cache the instance so it loads exactly once per process.
+_MODEL_CACHE: dict[str, Embeddings] = {}
+
 
 def build_embeddings_model(settings: Settings, model_id: str) -> Embeddings:
-    """Build an `Embeddings` client for a `"<provider>:<model>"` id. Only
-    `Provider.HUGGINGFACE_EMBED` is supported today (the only provider
-    configured in `Settings.embedding_model_chain`'s default) — raises
-    `ValueError` for anything else, same fail-fast spirit as
+    """Build (or return a cached) `Embeddings` client for a
+    `"<provider>:<model>"` id. Only `Provider.HUGGINGFACE_EMBED` is supported
+    today (the only provider configured in `Settings.embedding_model_chain`'s
+    default) — raises `ValueError` for anything else, same fail-fast spirit as
     `pkg.utils.parse_model_id` on a malformed id, since silently misrouting an
     embedding call is worse than erroring loudly to the (internal,
     best-effort) caller.
+
+    The built client is memoized in `_MODEL_CACHE` keyed by `model_id`: loading
+    the weights and probing the HuggingFace Hub is expensive and identical for a
+    given id, so it must happen once per process, not once per `embed_text`
+    call (which is once per exemplar during a catalog sync).
 
     `langchain_huggingface`/`sentence-transformers` are an optional extra
     (`uv sync --extra huggingface`), so the import is deferred to here rather
@@ -45,9 +60,14 @@ def build_embeddings_model(settings: Settings, model_id: str) -> Embeddings:
     provider_enum = parse_provider(provider)
     if provider_enum != Provider.HUGGINGFACE_EMBED:
         raise ValueError(f"Unsupported embedding provider {provider!r} in {model_id!r}")
+    cached = _MODEL_CACHE.get(model_id)
+    if cached is not None:
+        return cached
     from langchain_huggingface import HuggingFaceEmbeddings
 
-    return HuggingFaceEmbeddings(model_name=model)
+    client = HuggingFaceEmbeddings(model_name=model)
+    _MODEL_CACHE[model_id] = client
+    return client
 
 
 async def embed_text(text: str, model_chain: list[str] | None = None) -> list[float] | None:
@@ -64,3 +84,15 @@ async def embed_text(text: str, model_chain: list[str] | None = None) -> list[fl
         except Exception as exc:  # noqa: BLE001 — best-effort, caller just skips reuse
             logger.warning("embed_text: model %s failed: %s", model_id, exc)
     return None
+
+
+async def prewarm_embeddings(model_chain: list[str] | None = None) -> bool:
+    """Load and cache the embedding model ahead of the first request, by
+    running one throwaway `embed_text` — which both constructs the model
+    (populating `_MODEL_CACHE`) and exercises a real embed, so no request pays
+    that one-time cost mid-flight. Meant to be called once from the app's
+    startup/lifespan; returns whether an embedding is available (a `None` result
+    means the `huggingface` extra isn't installed or the chain is empty — the
+    same best-effort degrade as `embed_text`, never an error that blocks
+    startup). Returns `True` if the model loaded, `False` otherwise."""
+    return await embed_text("warmup", model_chain=model_chain) is not None

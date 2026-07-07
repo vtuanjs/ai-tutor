@@ -124,7 +124,7 @@ check-tool-group domain question expect="" tries="5":
 # Needs Postgres (just up + db-migrate) and the embedding model.
 sync-tools force="false":
     uv run python -m ai_tutor.tools.catalog \
-        {{ if force == "true" { "--force" } else { "" } }}
+        {{ if force =~ "true" { "--force" } else { "" } }}
 
 # List escalations with no tool covering them yet (ai_tutor.tools.escalation.admin).
 list-escalations tool_group="" limit="50":

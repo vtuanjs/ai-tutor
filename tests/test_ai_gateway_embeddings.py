@@ -4,7 +4,7 @@ stubbed by monkeypatching `build_embeddings_model`."""
 import pytest
 
 from ai_gateway import embeddings as embeddings_module
-from ai_gateway.embeddings import build_embeddings_model, embed_text
+from ai_gateway.embeddings import build_embeddings_model, embed_text, prewarm_embeddings
 from ai_gateway.providers import Provider
 from ai_gateway.settings import Settings
 
@@ -37,6 +37,7 @@ class TestBuildEmbeddingsModel:
         import sys
         import types
 
+        embeddings_module._MODEL_CACHE.clear()
         built = {}
 
         class FakeHFEmbeddings:
@@ -50,6 +51,34 @@ class TestBuildEmbeddingsModel:
         settings = Settings(_env_file=None)
         build_embeddings_model(settings, "huggingface_embed:sentence-transformers/all-MiniLM-L6-v2")
         assert built["model_name"] == "sentence-transformers/all-MiniLM-L6-v2"
+
+    def test_model_is_built_once_and_cached(self, monkeypatch):
+        # The model load probes the HuggingFace Hub every construction, so
+        # build_embeddings_model must memoize per model_id — one process-wide
+        # load, not one per embed_text call (which is once per exemplar during
+        # a catalog sync). Assert repeated calls reuse the same instance and
+        # construct the underlying client exactly once.
+        import sys
+        import types
+
+        embeddings_module._MODEL_CACHE.clear()
+        construct_count = 0
+
+        class FakeHFEmbeddings:
+            def __init__(self, model_name):
+                nonlocal construct_count
+                construct_count += 1
+
+        fake_module = types.ModuleType("langchain_huggingface")
+        fake_module.HuggingFaceEmbeddings = FakeHFEmbeddings
+        monkeypatch.setitem(sys.modules, "langchain_huggingface", fake_module)
+
+        settings = Settings(_env_file=None)
+        model_id = "huggingface_embed:sentence-transformers/all-MiniLM-L6-v2"
+        first = build_embeddings_model(settings, model_id)
+        second = build_embeddings_model(settings, model_id)
+        assert first is second
+        assert construct_count == 1
 
 
 async def test_embed_text_returns_vector_on_success(monkeypatch):
@@ -80,6 +109,26 @@ async def test_embed_text_falls_through_the_chain(monkeypatch):
     assert result == [9.0]
     assert bad.calls == 1
     assert good.calls == 1
+
+
+async def test_prewarm_builds_the_model_and_reports_available(monkeypatch):
+    # Pre-warm must load the model once (populating the cache) so the first
+    # real request doesn't pay the blocking construction cost, and report True
+    # when an embedding is available.
+    fake = FakeEmbeddingsClient(vector=[1.0])
+    monkeypatch.setattr(embeddings_module, "build_embeddings_model", lambda *a, **k: fake)
+    ok = await prewarm_embeddings(model_chain=["huggingface_embed:all-MiniLM-L6-v2"])
+    assert ok is True
+    assert fake.calls == 1
+
+
+async def test_prewarm_reports_unavailable_without_raising(monkeypatch):
+    # No embedding backend (extra not installed / every model fails) must
+    # degrade to False, never raise — startup must not break on it.
+    fake = FakeEmbeddingsClient(exc=RuntimeError("no huggingface extra"))
+    monkeypatch.setattr(embeddings_module, "build_embeddings_model", lambda *a, **k: fake)
+    ok = await prewarm_embeddings(model_chain=["huggingface_embed:all-MiniLM-L6-v2"])
+    assert ok is False
 
 
 async def test_embed_text_uses_settings_default_chain_when_none_passed(monkeypatch):

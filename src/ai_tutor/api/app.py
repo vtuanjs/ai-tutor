@@ -27,6 +27,7 @@ from psycopg.rows import dict_row
 from psycopg_pool import AsyncConnectionPool
 from sse_starlette.sse import EventSourceResponse
 
+from ai_gateway.embeddings import prewarm_embeddings
 from ai_gateway.settings import get_settings as get_gateway_settings
 from ai_tutor.agents.ai_tutor.graph import graph, graph_builder
 from ai_tutor.api import service
@@ -77,6 +78,13 @@ chat_graph = graph_builder.compile(checkpointer=InMemorySaver())
 async def lifespan(app: FastAPI):
     global chat_graph
     await ensure_bucket()
+    # Load the embedding model now, not on the first request that routes a
+    # tool or checks the semantic cache — construction loads weights (seconds)
+    # and blocks the event loop, so paying it once at startup keeps the first
+    # real request fast. Best-effort: a False result (extra not installed) just
+    # means embeddings degrade at runtime, never a failed startup.
+    if await prewarm_embeddings():
+        logger.info("embedding model pre-warmed")
     pool = AsyncConnectionPool(
         conninfo=get_tutor_settings().checkpoint_database_url,
         kwargs={"autocommit": True, "row_factory": dict_row, "prepare_threshold": 0},
