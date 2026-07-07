@@ -35,6 +35,12 @@ never nothing, never a broad rebind of every domain's tools:
 
 `escalation_tools_agent` is bound on *every* call, unconditionally.
 
+Only the *infrastructure* half of those degraded outcomes (embedding/DB error,
+or Layer 1b's model chain exhausted) emits the `router_degraded` Langfuse score
+(`_ROUTER_DEGRADED_SCORE`) — a correct "no domain fits" verdict (null/low
+-confidence/hallucinated id, or no vector candidates) does not, since that's the
+router working as intended. See that constant for why the canary exists.
+
 `select_tools`'s `raw_tool_names` is a narrow escape hatch, not an ACL: pass
 explicit raw tool names to bypass routing entirely and bind exactly those
 (plus escalation) — used by the offline test suite and any caller that
@@ -45,11 +51,13 @@ always get full-catalog routing.
 
 import logging
 from dataclasses import dataclass, field
+from enum import StrEnum
 
 from langchain_core.tools import BaseTool
 
 from ai_gateway import AIGateway, GatewayError, get_gateway
 from ai_gateway.embeddings import embed_text
+from ai_tutor.langfuse_utils import score_current_trace
 from ai_tutor.modules.router import (
     RouterInput,
     RouterModule,
@@ -72,6 +80,32 @@ CATEGORY_NOT_SUPPORTED_NOTICE = (
 )
 
 _ALL_GROUP_IDS = [g.value for g in ToolGroup]
+
+# Deterministic canary for *silent* routing degradation. The router degrades to
+# escalation-only for two very different reasons: a correct verdict (a
+# conceptual message, or a hard problem it deliberately hands to escalation —
+# null/low-confidence/hallucinated group id, or no vector candidates) versus an
+# infrastructure failure (embedding/DB error, or the Layer-1b confirmation model
+# being unavailable / returning unparseable structured output through the whole
+# chain). Only the latter is a problem, and today it's invisible — it shows up
+# only as the *absence* of a `tool_compliance` score (which needs a confident
+# domain match to fire). This score makes that failure chirp instead of going
+# silent, sliced by cause so a spike points at the broken layer. Emitted only on
+# the infra-failure paths, never on a correct "no domain fits" verdict.
+# Best-effort + keyless-no-op, same contract as `tool_compliance`.
+_ROUTER_DEGRADED_SCORE = "router_degraded"
+
+
+class RouterDegradedCause(StrEnum):
+    """Which layer's infrastructure failed, carried as the score's comment."""
+
+    GROUP_CATALOG_ERROR = "group_catalog_error"  # Layer 1a embedding/DB error
+    CONFIRM_UNAVAILABLE = "confirm_unavailable"  # Layer 1b model chain exhausted
+    TOOL_CATALOG_ERROR = "tool_catalog_error"  # Layer 2 embedding/DB error
+
+
+def _emit_router_degraded(cause: RouterDegradedCause) -> None:
+    score_current_trace(name=_ROUTER_DEGRADED_SCORE, value=1.0, data_type="NUMERIC", comment=cause)
 
 
 @dataclass
@@ -148,6 +182,7 @@ class ToolRouter:
             )
         except GatewayError as exc:
             logger.warning("tool router: confirmation unavailable, group not found: %s", exc)
+            _emit_router_degraded(RouterDegradedCause.CONFIRM_UNAVAILABLE)
             return None
         if not output.group_id:
             return None
@@ -175,6 +210,7 @@ class ToolRouter:
                 )
         except Exception as exc:  # noqa: BLE001 — best-effort; degrade to "not found"
             logger.warning("tool router: group catalog retrieval failed: %s", exc)
+            _emit_router_degraded(RouterDegradedCause.GROUP_CATALOG_ERROR)
             return []
         by_value = {g.value: g for g in ToolGroup}
         return [by_value[name] for name in names if name in by_value]
@@ -191,4 +227,5 @@ class ToolRouter:
                 )
         except Exception as exc:  # noqa: BLE001 — best-effort; degrade to caller fallback
             logger.warning("tool router: catalog retrieval failed, falling back: %s", exc)
+            _emit_router_degraded(RouterDegradedCause.TOOL_CATALOG_ERROR)
             return []

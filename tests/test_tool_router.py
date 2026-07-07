@@ -24,7 +24,12 @@ from ai_tutor.modules.router import (
 )
 from ai_tutor.settings import TutorSettings
 from ai_tutor.tool_names import GroupToolName
-from ai_tutor.tools.router import CATEGORY_NOT_SUPPORTED_NOTICE, ToolRouter
+from ai_tutor.tools.router import (
+    _ROUTER_DEGRADED_SCORE,
+    CATEGORY_NOT_SUPPORTED_NOTICE,
+    RouterDegradedCause,
+    ToolRouter,
+)
 
 
 class ScriptedGateway:
@@ -249,6 +254,89 @@ class TestSelectTools:
         selection = await ToolRouter(gateway=gw).select_tools(query="q")
         assert [t.name for t in selection.tools] == [GroupToolName.ESCALATION.value]
         assert selection.notice == CATEGORY_NOT_SUPPORTED_NOTICE
+
+
+def _capture_router_scores(monkeypatch):
+    scores = []
+    monkeypatch.setattr(
+        "ai_tutor.tools.router.score_current_trace",
+        lambda **kwargs: scores.append(kwargs),
+    )
+    return scores
+
+
+class TestRouterDegradedSignal:
+    """The `router_degraded` canary fires only on infrastructure failures, not
+    on a correct "no domain fits" verdict (see `_ROUTER_DEGRADED_SCORE`)."""
+
+    def _degraded(self, scores):
+        return [s for s in scores if s["name"] == _ROUTER_DEGRADED_SCORE]
+
+    async def test_group_catalog_error_chirps(self, known_settings, monkeypatch):
+        scores = _capture_router_scores(monkeypatch)
+        monkeypatch.setattr("ai_tutor.tools.router.embed_text", _embed)
+        monkeypatch.setattr(
+            "ai_tutor.tools.router.get_tool_group_catalog_store", _boom_group_catalog_provider()
+        )
+        await ToolRouter(gateway=ScriptedGateway([])).select_tools(query="q")
+        degraded = self._degraded(scores)
+        assert len(degraded) == 1
+        assert degraded[0]["value"] == 1.0
+        assert degraded[0]["comment"] == RouterDegradedCause.GROUP_CATALOG_ERROR
+
+    async def test_confirmation_gateway_error_chirps(self, known_settings, monkeypatch):
+        scores = _capture_router_scores(monkeypatch)
+        _stub_layers(monkeypatch, group_candidates=["math"], tool_names=["is_prime"])
+        gw = ScriptedGateway([GatewayError("no tool-capable model")])
+        await ToolRouter(gateway=gw).select_tools(query="q")
+        degraded = self._degraded(scores)
+        assert len(degraded) == 1
+        assert degraded[0]["comment"] == RouterDegradedCause.CONFIRM_UNAVAILABLE
+
+    async def test_layer2_catalog_error_chirps(self, known_settings, monkeypatch):
+        scores = _capture_router_scores(monkeypatch)
+        monkeypatch.setattr("ai_tutor.tools.router.embed_text", _embed)
+        monkeypatch.setattr(
+            "ai_tutor.tools.router.get_tool_group_catalog_store",
+            _group_catalog_provider(["math"]),
+        )
+        monkeypatch.setattr(
+            "ai_tutor.tools.router.get_tool_catalog_store", _boom_tool_catalog_provider()
+        )
+        gw = ScriptedGateway([RouterOutput(reasoning="r", group_id="math")])
+        await ToolRouter(gateway=gw).select_tools(query="q")
+        degraded = self._degraded(scores)
+        assert len(degraded) == 1
+        assert degraded[0]["comment"] == RouterDegradedCause.TOOL_CATALOG_ERROR
+
+    async def test_correct_null_verdict_does_not_chirp(self, known_settings, monkeypatch):
+        scores = _capture_router_scores(monkeypatch)
+        _stub_layers(monkeypatch, group_candidates=["math"], tool_names=["is_prime"])
+        gw = ScriptedGateway([RouterOutput(reasoning="r", group_id=None)])
+        await ToolRouter(gateway=gw).select_tools(query="what is a prime?")
+        assert self._degraded(scores) == []
+
+    async def test_low_confidence_verdict_does_not_chirp(self, known_settings, monkeypatch):
+        scores = _capture_router_scores(monkeypatch)
+        _stub_layers(monkeypatch, group_candidates=["math"], tool_names=["is_prime"])
+        gw = ScriptedGateway([RouterOutput(reasoning="hard", group_id="math", confidence=0.2)])
+        await ToolRouter(gateway=gw).select_tools(query="derive a closed form")
+        assert self._degraded(scores) == []
+
+    async def test_clean_empty_candidates_does_not_chirp(self, known_settings, monkeypatch):
+        # Embedding worked, no group scored — indistinguishable from a genuinely
+        # off-topic query, so it's a correct verdict, not an infra failure.
+        scores = _capture_router_scores(monkeypatch)
+        _stub_layers(monkeypatch, group_candidates=[], tool_names=["is_prime"])
+        await ToolRouter(gateway=ScriptedGateway([])).select_tools(query="q")
+        assert self._degraded(scores) == []
+
+    async def test_happy_path_does_not_chirp(self, known_settings, monkeypatch):
+        scores = _capture_router_scores(monkeypatch)
+        _stub_layers(monkeypatch, group_candidates=["math"], tool_names=["is_prime"])
+        gw = ScriptedGateway([RouterOutput(reasoning="clear", group_id="math", confidence=0.95)])
+        await ToolRouter(gateway=gw).select_tools(query="is 7 prime?")
+        assert self._degraded(scores) == []
 
 
 class TestRouterModule:

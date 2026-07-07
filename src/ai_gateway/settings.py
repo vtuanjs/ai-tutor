@@ -253,13 +253,24 @@ class Settings(BaseSettings):
     # the vision/free tail (the router only ever sees the query text, never an
     # image), and keeps just a short, provider-diverse fallback with the keyless
     # Ollama-Cloud entry so routing still runs in CI's OLLAMA-only eval job.
+    #
+    # gpt-oss-120b (not 20b) for the keyless Ollama-Cloud slot, same reasoning
+    # as the STANDARD tier: RouterModule's reply is a structured RouterOutput,
+    # parsed via Ollama's "function_calling" method (see
+    # client_factory.structured_output_method). The 20B model unreliably honors
+    # that — it returns the verdict as free-form prose (e.g. `null, 0.9`) with
+    # no tool call, which the gateway's structured-output guard rejects, forcing
+    # a fall-through and ultimately degrading the router to escalation-only
+    # (domain_matched=False) even for genuine compute questions. The 120B model
+    # emits the tool call reliably, so routing keeps working in the keyless
+    # CI/exhausted-provider case instead of silently collapsing.
     # Configurable via env: ROUTER_MODEL_CHAIN.
     router_model_chain: list[str] = Field(
         default_factory=lambda: [
             Provider.OPENROUTER.model_id(Model.GEMINI_2_5_FLASH_LITE),
             Provider.GROQ.model_id(Model.GROQ_LLAMA_3_3_70B),
             Provider.OPENROUTER.model_id(Model.GPT_4O_MINI),
-            Provider.OLLAMA.model_id(Model.OLLAMA_GPT_OSS_20B_CLOUD),
+            Provider.OLLAMA.model_id(Model.OLLAMA_GPT_OSS_120B_CLOUD),
         ]
     )
 
