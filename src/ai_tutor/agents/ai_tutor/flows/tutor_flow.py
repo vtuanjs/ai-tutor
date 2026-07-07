@@ -24,7 +24,7 @@ from ai_tutor.modules.hint import HintInput, HintModule, HintOutput
 from ai_tutor.modules.solution import SolutionInput, SolutionModule, SolutionOutput
 from ai_tutor.settings import get_settings as get_tutor_settings
 from ai_tutor.tool_names import GroupToolName
-from ai_tutor.tools import GROUP_TOOLS, resolve_tools
+from ai_tutor.tools import GROUP_TOOLS, TOOL_REGISTRY, resolve_tools
 from ai_tutor.tools.escalation.agent import STABILITY_NOTE
 from ai_tutor.tools.router import ToolRouter, ToolSelection
 
@@ -280,9 +280,12 @@ class TutorFlow:
         message (see `ToolRouter.select_tools`)."""
         query = self._latest_user_text(history)
         if not query:
-            return ToolSelection(tools=resolve_tools(self.context.chat_tool_names))
+            # Can't embed nothing to route on — resolve any raw-tool-name
+            # override as-is, still with escalation always available.
+            escalation = TOOL_REGISTRY[GroupToolName.ESCALATION]
+            return ToolSelection(tools=[*resolve_tools(self.context.chat_tool_names), escalation])
         return await self.tool_router.select_tools(
-            query=query, allowed_tool_names=self.context.chat_tool_names
+            query=query, raw_tool_names=self.context.chat_tool_names
         )
 
     @staticmethod
@@ -406,9 +409,7 @@ class TutorFlow:
         question can need more than one tool call (e.g. compute, then
         convert units). Returns the concatenated tool results as plain text,
         or None if none were called."""
-        selection = await self.tool_router.select_tools(
-            query=question, allowed_tool_names=tool_names
-        )
+        selection = await self.tool_router.select_tools(query=question, raw_tool_names=tool_names)
         tools = selection.tools
         tools_by_name = {tool.name: tool for tool in tools}
         parts = [f"Question:\n{question}"]

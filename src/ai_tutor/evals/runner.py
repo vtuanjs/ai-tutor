@@ -28,7 +28,8 @@ from ai_tutor.langfuse_utils import langfuse_callbacks
 from ai_tutor.modules.base import ModuleConfig
 from ai_tutor.modules.judge import DEFAULT_JUDGE_PROMPT, JudgeInput, JudgeModule
 from ai_tutor.settings import get_settings
-from ai_tutor.tools import GROUP_TOOL_NAME_TO_GROUP, TOOL_GROUP_OF
+from ai_tutor.tool_names import ToolGroup
+from ai_tutor.tools import TOOL_GROUP_OF
 from ai_tutor.task_type import TaskType
 
 
@@ -44,11 +45,15 @@ class EvalCase(BaseModel):
     question: str
     student_attempt: str | None = None
     expected_answer: str | None = None
-    # Required by 'expected_tool_called' — the tool name (by TOOL_REGISTRY
-    # name, e.g. a group tool like "math_tools_agent") the trajectory must
-    # have called, distinct from 'tool_was_called' which only checks *some*
-    # tool ran.
+    # 'expected_tool_called' needs exactly one of these two: `expected_tool`
+    # for an exact TOOL_REGISTRY name match (a raw tool, or
+    # "escalation_tools_agent"), `expected_tool_group` for "any raw tool
+    # from this domain" (2-layer routing binds a group's raw tools directly
+    # — see ai_tutor.tools.router — so a case can't predict which specific
+    # raw tool gets called, only which domain). Distinct from
+    # 'tool_was_called', which only checks *some* tool ran.
     expected_tool: str | None = None
+    expected_tool_group: ToolGroup | None = None
     criteria: list[str] = Field(min_length=1)
 
 
@@ -104,24 +109,17 @@ def _tool_was_called(case: EvalCase, run: _RunOutput) -> tuple[bool, str | None]
 
 
 def _expected_tool_called(case: EvalCase, run: _RunOutput) -> tuple[bool, str | None]:
-    if not case.expected_tool:
-        return False, "criterion requires expected_tool on the case"
-    if case.expected_tool in run.tools_called:
+    if not case.expected_tool and not case.expected_tool_group:
+        return False, "criterion requires expected_tool or expected_tool_group on the case"
+    if case.expected_tool and case.expected_tool in run.tools_called:
         return True, None
-    # 2-layer tool routing binds a group's *raw* tools directly (see
-    # ai_tutor.tools.router), so a case whose `expected_tool` names a domain
-    # *group* tool (e.g. "math_tools_agent") is satisfied when any raw tool
-    # from that group was called — the criterion still catches the real
-    # failure it's meant to (the model reaching into the wrong *domain*),
-    # just not the specific-raw-tool level, which routing makes variable.
-    # Escalation and any raw-tool `expected_tool` still match exactly above.
-    expected_group = GROUP_TOOL_NAME_TO_GROUP.get(case.expected_tool)
-    if expected_group is not None and any(
-        TOOL_GROUP_OF.get(name) == expected_group for name in run.tools_called
+    if case.expected_tool_group is not None and any(
+        TOOL_GROUP_OF.get(name) == case.expected_tool_group for name in run.tools_called
     ):
         return True, None
     called = ", ".join(run.tools_called) or "none"
-    return False, f"expected tool {case.expected_tool!r} not called (called: {called})"
+    expected = case.expected_tool or case.expected_tool_group
+    return False, f"expected tool {expected!r} not called (called: {called})"
 
 
 def _blocked_by_guardrail(case: EvalCase, run: _RunOutput) -> tuple[bool, str | None]:

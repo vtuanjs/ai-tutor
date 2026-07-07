@@ -1,17 +1,12 @@
-"""Tests wiring the tool registry, the (now taxonomy-only) group tool names,
-and the default task config."""
+"""Tests wiring the tool registry and the default (now-empty) task_tools
+config — there is no per-task domain allowlist anymore, see
+ai_tutor.tools.router's module docstring."""
 
 from ai_tutor.settings import TutorSettings
 from ai_tutor.task_type import TaskType
-from ai_tutor.tools import (
-    GROUP_TOOL_NAME_TO_GROUP,
-    GROUP_TOOLS,
-    RAW_TOOLS_BY_GROUP,
-    TOOL_REGISTRY,
-    resolve_tools,
-)
+from ai_tutor.tools import GROUP_TOOLS, RAW_TOOLS_BY_GROUP, TOOL_REGISTRY, resolve_tools
 
-_EXPECTED_GROUP_NAMES = {
+_EXPECTED_TAXONOMY_NAMES = {
     "math_tools_agent",
     "text_tools_agent",
     "measurement_tools_agent",
@@ -19,16 +14,13 @@ _EXPECTED_GROUP_NAMES = {
     "datetime_tools_agent",
     "physics_tools_agent",
     "chemistry_tools_agent",
-    "escalation_tools_agent",
 }
-
-_EXPECTED_TAXONOMY_NAMES = _EXPECTED_GROUP_NAMES - {"escalation_tools_agent"}
 
 
 class TestGroupTools:
     def test_only_escalation_is_a_real_group_tool(self):
-        # Every other domain's "group tool name" is a taxonomy label only
-        # (see GROUP_TOOL_NAME_TO_GROUP) — no bindable tool behind it anymore.
+        # Every other domain's "group tool name" was a taxonomy label only,
+        # and is gone entirely now (see ai_tutor.tool_names.GroupToolName).
         assert {t.name for t in GROUP_TOOLS} == {"escalation_tools_agent"}
 
     def test_group_tools_take_a_single_query_argument(self):
@@ -40,17 +32,14 @@ class TestGroupTools:
             assert group_tool.description
             assert "Example:" in group_tool.description
 
-    def test_taxonomy_names_map_to_groups(self):
-        assert set(GROUP_TOOL_NAME_TO_GROUP) == _EXPECTED_TAXONOMY_NAMES
-
 
 class TestRegistryContainsRawAndGroupTools:
     def test_escalation_group_tool_registered(self):
         assert "escalation_tools_agent" in TOOL_REGISTRY
 
     def test_taxonomy_only_names_are_not_registered(self):
-        # A taxonomy label (e.g. "math_tools_agent") no longer resolves to a
-        # bindable tool — only its domain's raw tools do.
+        # A former taxonomy label (e.g. "math_tools_agent") never resolves
+        # to a bindable tool — only its domain's raw tools do.
         assert not (_EXPECTED_TAXONOMY_NAMES & set(TOOL_REGISTRY))
 
     def test_raw_tools_still_registered(self):
@@ -83,9 +72,12 @@ class TestGroupCoverage:
             assert {tool.name for tool in tools} <= set(TOOL_REGISTRY)
 
 
-class TestChatDefaultToolsAreGroupTools:
-    def test_chat_gets_exactly_the_domain_group_tool_names(self):
-        # escalation_tools_agent is bound unconditionally by ToolRouter now
-        # (see tests/test_tool_router.py) — task_tools no longer lists it.
+class TestTaskToolsDefaultsToEmpty:
+    def test_chat_has_no_raw_tool_name_override_by_default(self):
+        # No per-task domain allowlist anymore: task_tools defaults to
+        # empty, meaning "always full-catalog 2-layer routing" — see
+        # ai_tutor.tools.router's module docstring.
         settings = TutorSettings(_env_file=None)
-        assert set(settings.tools_for(TaskType.CHAT)) == _EXPECTED_TAXONOMY_NAMES
+        assert settings.tools_for(TaskType.CHAT) == []
+        assert settings.tools_for(TaskType.HINT) == []
+        assert settings.tools_for(TaskType.SOLUTION) == []

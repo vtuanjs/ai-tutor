@@ -1,16 +1,16 @@
-"""2-layer orchestration for the tool router: turn a query + the tool groups
-a task is allowed to use into the concrete set of tools to bind for that
-call.
+"""2-layer orchestration for the tool router: turn a query into the concrete
+set of tools to bind for that call.
 
 There is no per-domain sub-agent to fall back to (`ai_tutor.tools.
-group_agent`'s `ToolGroupAgent` was removed; see that module's docstring) —
-`select_tools` always returns a `ToolSelection` (tools to bind, plus an
-optional notice for the model), chosen by:
+group_agent`'s `ToolGroupAgent` was removed; see that module's docstring),
+and there is no per-task domain allowlist either — every call searches the
+*entire* `ToolGroup` taxonomy. `select_tools` always returns a
+`ToolSelection` (tools to bind, plus an optional notice for the model),
+chosen by:
 
   Layer 1a (`storages.postgres.AiToolGroup`, via `ToolGroupCatalogStore`) —
-      embeds the query and runs a `group_id IN (allowed groups)`-filtered,
-      embedding-ranked SQL query, narrowing to `group_retrieval_limit`
-      candidate `ToolGroup`s.
+      embeds the query and runs an embedding-ranked SQL query over every
+      `ToolGroup`, narrowing to `group_retrieval_limit` candidates.
   Layer 1b (`RouterModule`) — an LLM call that confirms (or rejects) one
       candidate from that narrowed list, with a self-rated confidence.
   Layer 2 (`ToolCatalogStore`) — once a group is confirmed, a
@@ -33,9 +33,14 @@ never nothing, never a broad rebind of every domain's tools:
     needed (its presence is the signal: use it if exact computation is
     still required, otherwise answer directly).
 
-`escalation_tools_agent` is bound on *every* call, unconditionally — it is
-no longer gated by whether the calling task's `TutorSettings.task_tools`
-lists `GroupToolName.ESCALATION`.
+`escalation_tools_agent` is bound on *every* call, unconditionally.
+
+`select_tools`'s `raw_tool_names` is a narrow escape hatch, not an ACL: pass
+explicit raw tool names to bypass routing entirely and bind exactly those
+(plus escalation) — used by the offline test suite and any caller that
+wants to pin specific tools without paying for a routing round-trip. Leave
+it empty (the default for every task's `TutorSettings.task_tools` entry) to
+always get full-catalog routing.
 """
 
 import logging
@@ -54,12 +59,7 @@ from ai_tutor.modules.router import (
 from ai_tutor.settings import get_settings as get_tutor_settings
 from ai_tutor.task_type import TaskType
 from ai_tutor.tool_names import GroupToolName, ToolGroup
-from ai_tutor.tools import (
-    GROUP_TOOL_NAME_TO_GROUP,
-    TOOL_GROUP_DESCRIPTIONS,
-    TOOL_REGISTRY,
-    resolve_tools,
-)
+from ai_tutor.tools import TOOL_GROUP_DESCRIPTIONS, TOOL_REGISTRY, resolve_tools
 from storages.providers import get_tool_catalog_store, get_tool_group_catalog_store
 
 logger = logging.getLogger(__name__)
@@ -69,6 +69,8 @@ CATEGORY_NOT_SUPPORTED_NOTICE = (
     "domain matches it. If exact computation is still needed, use "
     "escalation_tools_agent; otherwise answer directly."
 )
+
+_ALL_GROUP_IDS = [g.value for g in ToolGroup]
 
 
 @dataclass
@@ -89,20 +91,17 @@ class ToolRouter:
     def __init__(self, gateway: AIGateway | None = None):
         self.gateway = gateway or get_gateway()
 
-    async def select_tools(self, *, query: str, allowed_tool_names: list[str]) -> ToolSelection:
+    async def select_tools(
+        self, *, query: str, raw_tool_names: list[str] | None = None
+    ) -> ToolSelection:
         escalation = TOOL_REGISTRY[GroupToolName.ESCALATION]
 
-        allowed_groups = [
-            GROUP_TOOL_NAME_TO_GROUP[name]
-            for name in allowed_tool_names
-            if name in GROUP_TOOL_NAME_TO_GROUP
-        ]
-        if not allowed_groups:
-            # No routable group tools granted (e.g. raw tool names, or
-            # none) — nothing to route over; bind what was configured.
-            return ToolSelection(tools=[*resolve_tools(allowed_tool_names), escalation])
+        if raw_tool_names:
+            # Explicit override — bypass routing entirely and bind exactly
+            # these, plus escalation.
+            return ToolSelection(tools=[*resolve_tools(raw_tool_names), escalation])
 
-        group = await self._classify(query, allowed_groups)
+        group = await self._classify(query)
         if group is None:
             return ToolSelection(tools=[escalation], notice=CATEGORY_NOT_SUPPORTED_NOTICE)
 
@@ -115,8 +114,8 @@ class ToolRouter:
 
         return ToolSelection(tools=[*tools, escalation])
 
-    async def _classify(self, query: str, allowed_groups: list[ToolGroup]) -> ToolGroup | None:
-        candidates = await self._retrieve_group_candidates(query, allowed_groups)
+    async def _classify(self, query: str) -> ToolGroup | None:
+        candidates = await self._retrieve_group_candidates(query)
         if not candidates:
             return None
 
@@ -150,22 +149,20 @@ class ToolRouter:
         # a model may hallucinate an id outside that set.
         return {g.value: g for g in candidates}.get(output.group_id)
 
-    async def _retrieve_group_candidates(
-        self, query: str, allowed_groups: list[ToolGroup]
-    ) -> list[ToolGroup]:
+    async def _retrieve_group_candidates(self, query: str) -> list[ToolGroup]:
         settings = get_tutor_settings()
         try:
             embedding = await embed_text(query)
             async with get_tool_group_catalog_store() as store:
                 names = await store.retrieve(
-                    allowed_group_ids=[g.value for g in allowed_groups],
+                    allowed_group_ids=_ALL_GROUP_IDS,
                     embedding=embedding,
                     limit=settings.group_retrieval_limit,
                 )
         except Exception as exc:  # noqa: BLE001 — best-effort; degrade to "not found"
             logger.warning("tool router: group catalog retrieval failed: %s", exc)
             return []
-        by_value = {g.value: g for g in allowed_groups}
+        by_value = {g.value: g for g in ToolGroup}
         return [by_value[name] for name in names if name in by_value]
 
     async def _retrieve(self, query: str, group: ToolGroup) -> list[str]:

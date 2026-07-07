@@ -64,13 +64,18 @@ class TutorContext(BaseModel):
     # Rolling-summary memory (ai_tutor.agents.ai_tutor.memory.condense_history).
     memory_model_chain: list[str] | None = None
 
-    # Tools (by ai_tutor.tools.TOOL_REGISTRY name) each capability may call.
-    # Empty -> plain chat / no pre-generation tool round. Hint/solution never
-    # run chat's full Reason->Act->Observe loop over conversation history —
-    # see TutorFlow._gather_tool_context — but can still call tools once
-    # ahead of their single structured-output call, so a hint or worked
-    # solution can rely on an exact computed value instead of the model's
-    # own arithmetic.
+    # An explicit *raw* tool-name override (by ai_tutor.tools.TOOL_REGISTRY
+    # name) — a narrow escape hatch from routing, not a domain allowlist.
+    # ai_tutor.tools.router.ToolRouter always runs full 2-layer routing
+    # across every synced domain unless this is non-empty, in which case
+    # routing is bypassed and exactly these names are bound instead (plus
+    # escalation_tools_agent, which is unconditional either way). Leave
+    # empty (the default) for full-catalog routing. Hint/solution never run
+    # chat's full Reason->Act->Observe loop over conversation history — see
+    # TutorFlow._gather_tool_context — but can still call tools once ahead
+    # of their single structured-output call, so a hint or worked solution
+    # can rely on an exact computed value instead of the model's own
+    # arithmetic.
     chat_tool_names: list[str] = Field(default_factory=list)
     hint_tool_names: list[str] = Field(default_factory=list)
     solution_tool_names: list[str] = Field(default_factory=list)

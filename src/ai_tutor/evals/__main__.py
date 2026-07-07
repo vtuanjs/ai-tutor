@@ -12,7 +12,7 @@ import os
 from ai_tutor.agents.ai_tutor.context import TutorContext
 from ai_tutor.evals.runner import Criterion, EvalCase, check_thresholds, run_golden_set, summarize
 from ai_tutor.task_type import TaskType
-from ai_tutor.tool_names import GroupToolName
+from ai_tutor.tool_names import GroupToolName, ToolGroup
 
 # Minimum acceptable mean score per criterion (see `check_thresholds`) — a
 # canary against quality drift beyond each case's own pass/fail, since a
@@ -98,7 +98,7 @@ GOLDEN_SET = [
         task=TaskType.CHAT,
         question="What is sqrt(3^2 + 4^2)?",
         expected_answer="5",
-        expected_tool=GroupToolName.MATH,
+        expected_tool_group=ToolGroup.MATH,
         criteria=[
             Criterion.TOOL_WAS_CALLED,
             Criterion.EXPECTED_TOOL_CALLED,
@@ -110,7 +110,7 @@ GOLDEN_SET = [
         task=TaskType.CHAT,
         question="How many days are there between 2024-01-01 and 2024-03-01?",
         expected_answer="60",
-        expected_tool=GroupToolName.DATETIME,
+        expected_tool_group=ToolGroup.DATETIME,
         criteria=[
             Criterion.TOOL_WAS_CALLED,
             Criterion.EXPECTED_TOOL_CALLED,
@@ -122,7 +122,7 @@ GOLDEN_SET = [
         task=TaskType.CHAT,
         question="Convert 5 kilometers to miles.",
         expected_answer="3.1",
-        expected_tool=GroupToolName.MEASUREMENT,
+        expected_tool_group=ToolGroup.MEASUREMENT,
         criteria=[
             Criterion.TOOL_WAS_CALLED,
             Criterion.EXPECTED_TOOL_CALLED,
@@ -134,7 +134,7 @@ GOLDEN_SET = [
         task=TaskType.CHAT,
         question="What is the mean of 2, 4, 6, and 8?",
         expected_answer="5",
-        expected_tool=GroupToolName.QUANT,
+        expected_tool_group=ToolGroup.QUANT,
         criteria=[
             Criterion.TOOL_WAS_CALLED,
             Criterion.EXPECTED_TOOL_CALLED,
@@ -146,7 +146,7 @@ GOLDEN_SET = [
         task=TaskType.CHAT,
         question="What is the kinetic energy of a 2 kg object moving at 3 m/s?",
         expected_answer="9",
-        expected_tool=GroupToolName.PHYSICS,
+        expected_tool_group=ToolGroup.PHYSICS,
         criteria=[
             Criterion.TOOL_WAS_CALLED,
             Criterion.EXPECTED_TOOL_CALLED,
@@ -158,7 +158,7 @@ GOLDEN_SET = [
         task=TaskType.CHAT,
         question="What is the molarity of a solution with 2 moles of solute in 4 liters?",
         expected_answer="0.5",
-        expected_tool=GroupToolName.CHEMISTRY,
+        expected_tool_group=ToolGroup.CHEMISTRY,
         criteria=[
             Criterion.TOOL_WAS_CALLED,
             Criterion.EXPECTED_TOOL_CALLED,

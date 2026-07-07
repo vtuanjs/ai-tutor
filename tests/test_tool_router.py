@@ -1,8 +1,10 @@
 """Tests for the 2-layer tool router: RouterModule (Layer 1b confirmation)
 and ToolRouter's select_tools orchestration (Layer 1a group-vector-search +
-Layer 1b confirmation + Layer 2 tool-vector-search), plus a flow-level check
-that routing narrows the bound tools. Gateway, embeddings, and both catalog
-stores are all stubbed — no real models, DB, or network."""
+Layer 1b confirmation + Layer 2 tool-vector-search) — no per-task domain
+allowlist, every call searches the full ToolGroup taxonomy unless an
+explicit raw_tool_names override bypasses routing entirely. Gateway,
+embeddings, and both catalog stores are all stubbed — no real models, DB,
+or network."""
 
 from contextlib import asynccontextmanager
 
@@ -113,10 +115,10 @@ def _stub_layers(monkeypatch, *, group_candidates, tool_names):
 
 
 class TestSelectTools:
-    async def test_raw_tool_names_are_not_routable(self, known_settings):
+    async def test_raw_tool_names_override_bypasses_routing(self, known_settings):
         gw = ScriptedGateway([])
         selection = await ToolRouter(gateway=gw).select_tools(
-            query="q", allowed_tool_names=["calculate", "solve_equation"]
+            query="q", raw_tool_names=["calculate", "solve_equation"]
         )
         assert [t.name for t in selection.tools] == [
             "calculate",
@@ -131,10 +133,7 @@ class TestSelectTools:
     ):
         _stub_layers(monkeypatch, group_candidates=["math"], tool_names=["is_prime"])
         gw = ScriptedGateway([RouterOutput(reasoning="r", group_id="math")])
-        # Escalation not even listed as granted — it's bound unconditionally.
-        selection = await ToolRouter(gateway=gw).select_tools(
-            query="is 7 prime?", allowed_tool_names=[GroupToolName.MATH]
-        )
+        selection = await ToolRouter(gateway=gw).select_tools(query="is 7 prime?")
         assert [t.name for t in selection.tools] == ["is_prime", GroupToolName.ESCALATION.value]
         assert selection.notice is None
 
@@ -145,9 +144,7 @@ class TestSelectTools:
         # (RouterModule) is never even called.
         _stub_layers(monkeypatch, group_candidates=[], tool_names=["is_prime"])
         gw = ScriptedGateway([])
-        selection = await ToolRouter(gateway=gw).select_tools(
-            query="q", allowed_tool_names=[GroupToolName.MATH]
-        )
+        selection = await ToolRouter(gateway=gw).select_tools(query="q")
         assert [t.name for t in selection.tools] == [GroupToolName.ESCALATION.value]
         assert selection.notice == CATEGORY_NOT_SUPPORTED_NOTICE
         assert gw.calls == []
@@ -160,9 +157,7 @@ class TestSelectTools:
             "ai_tutor.tools.router.get_tool_group_catalog_store", _boom_group_catalog_provider()
         )
         gw = ScriptedGateway([])
-        selection = await ToolRouter(gateway=gw).select_tools(
-            query="q", allowed_tool_names=[GroupToolName.MATH]
-        )
+        selection = await ToolRouter(gateway=gw).select_tools(query="q")
         assert [t.name for t in selection.tools] == [GroupToolName.ESCALATION.value]
         assert selection.notice == CATEGORY_NOT_SUPPORTED_NOTICE
 
@@ -172,8 +167,7 @@ class TestSelectTools:
         _stub_layers(monkeypatch, group_candidates=["math"], tool_names=["is_prime"])
         gw = ScriptedGateway([RouterOutput(reasoning="hard", group_id="math", confidence=0.2)])
         selection = await ToolRouter(gateway=gw).select_tools(
-            query="derive a closed form for a 3xn domino tiling",
-            allowed_tool_names=[GroupToolName.MATH],
+            query="derive a closed form for a 3xn domino tiling"
         )
         assert [t.name for t in selection.tools] == [GroupToolName.ESCALATION.value]
         assert selection.notice == CATEGORY_NOT_SUPPORTED_NOTICE
@@ -181,17 +175,13 @@ class TestSelectTools:
     async def test_high_confidence_routes(self, known_settings, monkeypatch):
         _stub_layers(monkeypatch, group_candidates=["math"], tool_names=["is_prime"])
         gw = ScriptedGateway([RouterOutput(reasoning="clear", group_id="math", confidence=0.95)])
-        selection = await ToolRouter(gateway=gw).select_tools(
-            query="is 7 prime?", allowed_tool_names=[GroupToolName.MATH]
-        )
+        selection = await ToolRouter(gateway=gw).select_tools(query="is 7 prime?")
         assert [t.name for t in selection.tools] == ["is_prime", GroupToolName.ESCALATION.value]
 
     async def test_null_group_returns_not_supported_notice(self, known_settings, monkeypatch):
         _stub_layers(monkeypatch, group_candidates=["math"], tool_names=["is_prime"])
         gw = ScriptedGateway([RouterOutput(reasoning="r", group_id=None)])
-        selection = await ToolRouter(gateway=gw).select_tools(
-            query="what is a prime?", allowed_tool_names=[GroupToolName.MATH]
-        )
+        selection = await ToolRouter(gateway=gw).select_tools(query="what is a prime?")
         assert [t.name for t in selection.tools] == [GroupToolName.ESCALATION.value]
         assert selection.notice == CATEGORY_NOT_SUPPORTED_NOTICE
 
@@ -200,9 +190,7 @@ class TestSelectTools:
     ):
         _stub_layers(monkeypatch, group_candidates=["math"], tool_names=["is_prime"])
         gw = ScriptedGateway([RouterOutput(reasoning="r", group_id="astrology")])
-        selection = await ToolRouter(gateway=gw).select_tools(
-            query="q", allowed_tool_names=[GroupToolName.MATH]
-        )
+        selection = await ToolRouter(gateway=gw).select_tools(query="q")
         assert [t.name for t in selection.tools] == [GroupToolName.ESCALATION.value]
         assert selection.notice == CATEGORY_NOT_SUPPORTED_NOTICE
 
@@ -213,9 +201,7 @@ class TestSelectTools:
         # only escalation, no notice (its presence is the signal).
         _stub_layers(monkeypatch, group_candidates=["math"], tool_names=[])
         gw = ScriptedGateway([RouterOutput(reasoning="r", group_id="math")])
-        selection = await ToolRouter(gateway=gw).select_tools(
-            query="q", allowed_tool_names=[GroupToolName.MATH]
-        )
+        selection = await ToolRouter(gateway=gw).select_tools(query="q")
         assert [t.name for t in selection.tools] == [GroupToolName.ESCALATION.value]
         assert selection.notice is None
 
@@ -231,9 +217,7 @@ class TestSelectTools:
             "ai_tutor.tools.router.get_tool_catalog_store", _boom_tool_catalog_provider()
         )
         gw = ScriptedGateway([RouterOutput(reasoning="r", group_id="math")])
-        selection = await ToolRouter(gateway=gw).select_tools(
-            query="q", allowed_tool_names=[GroupToolName.MATH]
-        )
+        selection = await ToolRouter(gateway=gw).select_tools(query="q")
         assert [t.name for t in selection.tools] == [GroupToolName.ESCALATION.value]
         assert selection.notice is None
 
@@ -242,9 +226,7 @@ class TestSelectTools:
     ):
         _stub_layers(monkeypatch, group_candidates=["math"], tool_names=["is_prime"])
         gw = ScriptedGateway([GatewayError("no tool-capable model")])
-        selection = await ToolRouter(gateway=gw).select_tools(
-            query="q", allowed_tool_names=[GroupToolName.MATH]
-        )
+        selection = await ToolRouter(gateway=gw).select_tools(query="q")
         assert [t.name for t in selection.tools] == [GroupToolName.ESCALATION.value]
         assert selection.notice == CATEGORY_NOT_SUPPORTED_NOTICE
 
@@ -285,14 +267,13 @@ class TestFlowIntegration:
             routing_command=RoutingCommand.CHAT,
             messages=[HumanMessage(content="is 7 prime?")],
         )
-        context = TutorContext(chat_tool_names=[GroupToolName.MATH, GroupToolName.PHYSICS])
-        await TutorFlow(state, context, gateway=gw).chat_reply()
+        # No raw_tool_names override — always full-catalog routing.
+        await TutorFlow(state, TutorContext(), gateway=gw).chat_reply()
 
         # calls[0] = router confirmation (no tools bound); calls[1] = tool-loop round 0.
         assert "tools" not in gw.calls[0]
         bound = [t.name for t in gw.calls[1]["tools"]]
         assert bound == ["is_prime", GroupToolName.ESCALATION.value]
-        assert GroupToolName.MATH not in bound  # group tool name never bound directly
         # No "not supported" notice injected on the happy path.
         assert not any(
             isinstance(m, SystemMessage) and m.content == CATEGORY_NOT_SUPPORTED_NOTICE
@@ -306,8 +287,7 @@ class TestFlowIntegration:
             routing_command=RoutingCommand.CHAT,
             messages=[HumanMessage(content="write me a poem about integrals")],
         )
-        context = TutorContext(chat_tool_names=[GroupToolName.MATH, GroupToolName.PHYSICS])
-        await TutorFlow(state, context, gateway=gw).chat_reply()
+        await TutorFlow(state, TutorContext(), gateway=gw).chat_reply()
 
         # Only one real call (no router call — Layer 1a found no candidates)
         # and it must carry the notice plus escalation-only tools.

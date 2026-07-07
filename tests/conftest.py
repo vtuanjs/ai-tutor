@@ -46,6 +46,28 @@ def _disable_secure_cookies(monkeypatch):
     get_auth_settings.cache_clear()
 
 
+@pytest.fixture(autouse=True)
+def _no_real_tool_routing_by_default(monkeypatch):
+    """`ai_tutor.tools.router.ToolRouter` now always runs full 2-layer
+    routing (no per-task domain allowlist to short-circuit it) whenever a
+    flow calls it with no raw-tool-name override — which, unstubbed, would
+    hit the real `embed_text` (loads the actual sentence-transformers model)
+    and real Postgres catalog stores for every test that doesn't otherwise
+    exercise tool routing. Both `ToolGroupCatalogStore.retrieve` and
+    `ToolCatalogStore.retrieve` early-return `[]` when `embedding is None`,
+    before ever touching a session/query — so stubbing just `embed_text` to
+    return `None` makes routing deterministically degrade to "no group
+    found" (escalation-only) everywhere, no real I/O, no need to also stub
+    the catalog-store providers. `tests/test_tool_router.py` monkeypatches
+    `embed_text` again with a real-vector stub to exercise actual routing,
+    which simply overrides this default within that test."""
+
+    async def _no_embedding(_text: str):
+        return None
+
+    monkeypatch.setattr("ai_tutor.tools.router.embed_text", _no_embedding)
+
+
 @pytest.fixture
 async def sqlite_engine():
     """In-memory SQLite engine with every table created — the storage-layer

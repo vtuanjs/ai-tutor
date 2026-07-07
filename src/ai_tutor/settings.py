@@ -16,7 +16,6 @@ from ai_gateway.model_tier import ModelTier
 from ai_gateway.settings import get_settings as get_gateway_settings
 from ai_gateway.weight_resolver import escalate_for_input_size
 from ai_tutor.task_type import TaskType
-from ai_tutor.tool_names import GroupToolName
 
 
 class TutorSettings(BaseSettings):
@@ -82,50 +81,17 @@ class TutorSettings(BaseSettings):
         }
     )
 
-    # Which tools (by registry name, see ai_tutor.tools.TOOL_REGISTRY) each
-    # task may call; tasks not listed get none. Configurable via env, e.g.
-    # TASK_TOOLS='{"chat": ["calculate"]}'.
-    #
-    # Every listed task is granted the *group* tool names (one per domain
-    # package under ai_tutor.tools, e.g. ai_tutor.tools.math) as a routing
-    # taxonomy label, not a bindable tool — ai_tutor.tools.router.ToolRouter
-    # resolves a granted group name to that domain's raw tools (narrowed by
-    # the 2-layer router) and binds them directly, so the call's prompt only
-    # ever carries the relevant domain's tool schemas, never every domain's.
-    # `escalation_tools_agent` is bound unconditionally by `ToolRouter` on
-    # every call regardless of this config — listing (or omitting)
-    # `GroupToolName.ESCALATION` here has no effect anymore.
-    task_tools: dict[TaskType, list[str]] = Field(
-        default_factory=lambda: {
-            TaskType.CHAT: [
-                GroupToolName.MATH,
-                GroupToolName.TEXT,
-                GroupToolName.MEASUREMENT,
-                GroupToolName.QUANT,
-                GroupToolName.DATETIME,
-                GroupToolName.PHYSICS,
-                GroupToolName.CHEMISTRY,
-            ],
-            TaskType.HINT: [
-                GroupToolName.MATH,
-                GroupToolName.TEXT,
-                GroupToolName.MEASUREMENT,
-                GroupToolName.QUANT,
-                GroupToolName.DATETIME,
-                GroupToolName.PHYSICS,
-                GroupToolName.CHEMISTRY,
-            ],
-            TaskType.SOLUTION: [
-                GroupToolName.MATH,
-                GroupToolName.TEXT,
-                GroupToolName.MEASUREMENT,
-                GroupToolName.QUANT,
-                GroupToolName.DATETIME,
-                GroupToolName.PHYSICS,
-                GroupToolName.CHEMISTRY,
-            ],
-        }
-    )
+    # An explicit *raw* tool-name override, per task — a narrow escape hatch
+    # from routing, not a domain allowlist. `ai_tutor.tools.router.ToolRouter`
+    # always runs full 2-layer routing across every synced `ToolGroup`
+    # (Layer 1a/1b pick the domain, Layer 2 narrows within it) unless a task
+    # lists explicit raw tool names here, in which case routing is bypassed
+    # entirely and exactly those names are bound instead — used by the
+    # offline test suite and any caller that wants to pin specific tools
+    # without paying for a routing round-trip. `escalation_tools_agent` is
+    # bound unconditionally by `ToolRouter` on every call either way.
+    # Configurable via env, e.g. TASK_TOOLS='{"chat": ["calculate"]}'.
+    task_tools: dict[TaskType, list[str]] = Field(default_factory=dict)
 
     # Which guardrails (by ai_gateway.guardrails.GUARDRAIL_REGISTRY name) run
     # on each task's input; tasks not listed get none. Configurable via

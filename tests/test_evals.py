@@ -16,6 +16,7 @@ from ai_tutor.modules.hint import HintOutput
 from ai_tutor.modules.judge import DEFAULT_JUDGE_PROMPT, JudgeInput, JudgeModule, JudgeOutput
 from ai_tutor.modules.solution import SolutionOutput
 from ai_tutor.task_type import TaskType
+from ai_tutor.tool_names import ToolGroup
 
 from tests.test_tool_loop import ScriptedGateway, tool_call_message
 
@@ -179,7 +180,7 @@ async def test_expected_tool_called_fails_when_a_different_tool_ran():
         id="chat-wrong-tool",
         task=TaskType.CHAT,
         question="What is sqrt(3^2 + 4^2)?",
-        expected_tool="quant_tools_agent",
+        expected_tool_group=ToolGroup.QUANT,
         criteria=["expected_tool_called"],
     )
     gateway = ScriptedGateway(
@@ -190,19 +191,19 @@ async def test_expected_tool_called_fails_when_a_different_tool_ran():
     )
     result = await run_one(case, gateway, context=TutorContext(chat_tool_names=["calculate"]))
     assert not result.passed
-    assert "quant_tools_agent" in result.notes
+    assert "quant" in result.notes
     assert "calculate" in result.notes
 
 
 async def test_expected_group_tool_passes_when_a_raw_tool_from_that_group_ran():
     # Under 2-layer routing the model calls a group's raw tool directly
-    # ("calculate"), not the group tool ("math_tools_agent"). A case that
-    # expects the group tool must still pass — the right domain was used.
+    # ("calculate"), never a group tool name — a case that expects the
+    # domain (ToolGroup.MATH) must still pass, the right domain was used.
     case = EvalCase(
         id="chat-math-group",
         task=TaskType.CHAT,
         question="What is sqrt(3^2 + 4^2)?",
-        expected_tool="math_tools_agent",
+        expected_tool_group=ToolGroup.MATH,
         criteria=["expected_tool_called"],
     )
     gateway = ScriptedGateway(
