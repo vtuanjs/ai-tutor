@@ -1,11 +1,13 @@
-"""Redis-backed implementation of `storages.interface.ChatCacheStore`.
-Depends on an injected `Redis` client — never constructs its own, same DI
-rule as `storages.postgres.store`/`storages.rustfs.store`.
+"""Redis-backed implementations of `storages.interface.ChatCacheStore` and
+`storages.interface.CircuitBreakerStore`. Both depend on an injected `Redis`
+client — never construct their own, same DI rule as
+`storages.postgres.store`/`storages.rustfs.store`.
 
-Exact-match only: the key is a hash of the full call shape (messages,
-model_chain, temperature, output schema), so a hit means "this exact call
-was already answered" — no similarity matching, no risk of serving a
-plausible-but-wrong answer for a slightly different question."""
+`RedisChatCacheStore` is exact-match only: the key is a hash of the full
+call shape (messages, model_chain, temperature, output schema), so a hit
+means "this exact call was already answered" — no similarity matching, no
+risk of serving a plausible-but-wrong answer for a slightly different
+question."""
 
 import hashlib
 import json
@@ -83,3 +85,25 @@ class RedisChatCacheStore:
             payload = {"kind": _KIND_SCHEMA, "data": reply.model_dump(mode="json")}
         key = _cache_key(messages, model_chain, temperature, schema)
         await self._client.set(key, json.dumps(payload), ex=self._ttl_seconds)
+
+
+def _circuit_breaker_key(name: str) -> str:
+    return f"circuit_breaker:{name}"
+
+
+class RedisCircuitBreakerStore:
+    """No TTL: the number of distinct model ids is small and bounded (one
+    key per model in the configured chains), so a stale key from a model
+    removed from config is negligible clutter, not worth expiring."""
+
+    def __init__(self, client: Redis) -> None:
+        self._client = client
+
+    async def get(self, name: str) -> dict[str, Any] | None:
+        raw = await self._client.get(_circuit_breaker_key(name))
+        if raw is None:
+            return None
+        return json.loads(raw)
+
+    async def set(self, name: str, snapshot: dict[str, Any]) -> None:
+        await self._client.set(_circuit_breaker_key(name), json.dumps(snapshot))

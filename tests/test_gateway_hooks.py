@@ -20,6 +20,17 @@ class _DummySchema(BaseModel):
     answer: str
 
 
+class RecordingCircuitBreakerStore:
+    def __init__(self):
+        self._data: dict[str, dict] = {}
+
+    async def get(self, name):
+        return self._data.get(name)
+
+    async def set(self, name, snapshot):
+        self._data[name] = dict(snapshot)
+
+
 class RecordingCache:
     def __init__(self, hit: AIMessage | None = None):
         self.hit = hit
@@ -227,6 +238,27 @@ async def test_get_gateway_wires_logging_tracer():
         assert isinstance(get_gateway()._tracer, LoggingTracer)
     finally:
         get_gateway.cache_clear()
+
+
+async def test_circuit_breaker_state_persists_across_gateway_instances():
+    # Two AIGateway instances sharing a circuit_breaker_store simulate a
+    # process restart: the breaker that trips in the first is already OPEN
+    # in the second, instead of every restart starting every model CLOSED.
+    store = RecordingCircuitBreakerStore()
+    model_id = "openai:gpt-4o-mini"
+    gateway_a = make_gateway({model_id: FakeClient(failures=99, exc=ValueError("down"))})
+    gateway_a._circuit_breaker_store = store
+
+    for _ in range(gateway_a._settings.circuit_failure_threshold):
+        with pytest.raises(Exception):
+            await gateway_a.chat("hi", model_chain=[model_id])
+    assert gateway_a.breaker_states()[model_id] == "open"
+
+    gateway_b = make_gateway({model_id: FakeClient(reply="should not be reached")})
+    gateway_b._circuit_breaker_store = store
+    with pytest.raises(Exception):
+        await gateway_b.chat("hi", model_chain=[model_id])
+    assert gateway_b.breaker_states()[model_id] == "open"
 
 
 async def test_logging_tracer_emits_structured_events(caplog):

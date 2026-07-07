@@ -123,6 +123,25 @@ class ChatCacheStore(Protocol):
     ) -> None: ...
 
 
+class CircuitBreakerStore(Protocol):
+    """Contract for persisting per-model circuit breaker state — same method
+    shape as `ai_gateway.circuit_breaker.CircuitBreakerStore` (matched
+    structurally, so any implementation here already satisfies that
+    Protocol without importing it, same pattern as `ChatCacheStore`).
+    `ai_gateway.gateway.get_gateway()` builds one via
+    `storages.providers.get_circuit_breaker_store` — another deliberate
+    exception to `ai_gateway` otherwise not depending on `storages`,
+    alongside `get_chat_cache_store`. A breaker loads its snapshot once,
+    lazily, on its first `acquire()` call (so a fresh process/replica
+    resumes an already-open circuit instead of starting CLOSED) and writes
+    through on every state transition. Backed by Redis — see
+    `storages.redis.RedisCircuitBreakerStore`."""
+
+    async def get(self, name: str) -> dict[str, Any] | None: ...
+
+    async def set(self, name: str, snapshot: dict[str, Any]) -> None: ...
+
+
 class EmbeddingCacheStore(Protocol):
     """Contract for the backend `ai_gateway.cache.SemanticCache` persists/
     looks up embeddings+replies against — same method shape as

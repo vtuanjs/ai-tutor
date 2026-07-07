@@ -15,6 +15,7 @@ from sqlmodel.ext.asyncio.session import AsyncSession
 from storages.interface import (
     ChatCacheStore,
     ChatThreadStore,
+    CircuitBreakerStore,
     EmbeddingCacheStore,
     EscalationStore,
     ObjectStore,
@@ -36,7 +37,12 @@ from storages.postgres import (
     get_session,
     new_session_factory,
 )
-from storages.redis import RedisChatCacheStore, get_redis_client, get_redis_settings
+from storages.redis import (
+    RedisChatCacheStore,
+    RedisCircuitBreakerStore,
+    get_redis_client,
+    get_redis_settings,
+)
 from storages.rustfs import RustfsObjectStore, get_boto_session
 
 
@@ -83,6 +89,20 @@ def get_chat_cache_store() -> ChatCacheStore | None:
     if not settings.url:
         return None
     return RedisChatCacheStore(get_redis_client(), ttl_seconds=settings.chat_cache_ttl_seconds)
+
+
+def get_circuit_breaker_store() -> CircuitBreakerStore | None:
+    """None when REDIS_URL is unset — same keyless-is-free pattern as
+    `get_chat_cache_store`, and the same reasoning for being a plain
+    callable rather than a FastAPI `Depends` provider: its only caller,
+    `ai_gateway.gateway.get_gateway()`, is a non-request-scoped singleton
+    factory. When configured, an open circuit survives a process restart
+    and is visible to every replica sharing the same Redis instance,
+    instead of each process tracking a model's failures independently."""
+    settings = get_redis_settings()
+    if not settings.url:
+        return None
+    return RedisCircuitBreakerStore(get_redis_client())
 
 
 @asynccontextmanager

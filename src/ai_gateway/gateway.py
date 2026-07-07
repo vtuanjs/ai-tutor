@@ -29,7 +29,7 @@ from langchain_core.messages import AIMessage, BaseMessage
 from pydantic import BaseModel
 
 from ai_gateway.cache import KVCache
-from ai_gateway.circuit_breaker import CircuitBreaker, CircuitOpenError
+from ai_gateway.circuit_breaker import CircuitBreaker, CircuitBreakerStore, CircuitOpenError
 from ai_gateway.client_factory import build_chat_model, parse_provider, structured_output_method
 from ai_gateway.errors import AllProvidersFailedError
 from ai_gateway.message_utils import (
@@ -45,7 +45,7 @@ from ai_gateway.settings import Settings, get_settings
 from ai_gateway.thinking import DEFAULT_THINKING_BUDGET_TOKENS
 from ai_gateway.tracing import CallEvent, GatewayTracer, LoggingTracer, NullTracer
 from pkg.utils import exponential_backoff_delay, is_transient, parse_model_id
-from storages.providers import get_chat_cache_store
+from storages.providers import get_chat_cache_store, get_circuit_breaker_store
 
 logger = logging.getLogger(__name__)
 
@@ -73,12 +73,15 @@ class AIGateway:
         settings: Settings | None = None,
         cache: KVCache | None = None,
         tracer: GatewayTracer | None = None,
+        circuit_breaker_store: CircuitBreakerStore | None = None,
     ):
         self._settings = settings or get_settings()
         self._breakers: dict[str, CircuitBreaker] = {}
         self._clients: dict[tuple[str, float, bool, int, int | None], BaseChatModel] = {}
-        # Cache is optional (None = no caching); the tracer defaults to a no-op.
+        # Cache and circuit-breaker persistence are optional (None = no
+        # caching / in-memory-only breakers); the tracer defaults to a no-op.
         self._cache = cache
+        self._circuit_breaker_store = circuit_breaker_store
         self._tracer = tracer or NullTracer()
 
     # -- public API ----------------------------------------------------------
@@ -326,6 +329,7 @@ class AIGateway:
                 failure_threshold=self._settings.circuit_failure_threshold,
                 recovery_seconds=self._settings.circuit_recovery_seconds,
                 half_open_max_calls=self._settings.circuit_half_open_max_calls,
+                store=self._circuit_breaker_store,
             )
         return self._breakers[model_id]
 
@@ -417,10 +421,15 @@ class AIGateway:
 @lru_cache
 def get_gateway() -> AIGateway:
     # The app-wide singleton gets the real logging exporter and, when
-    # REDIS_URL is configured, a real cache backend (storages.redis, the
-    # one deliberate exception to ai_gateway otherwise not depending on
-    # storages — see storages.interface.ChatCacheStore); `AIGateway()`
+    # REDIS_URL is configured, a real cache backend and circuit-breaker
+    # store (storages.redis, the one deliberate exception to ai_gateway
+    # otherwise not depending on storages — see
+    # storages.interface.ChatCacheStore/CircuitBreakerStore); `AIGateway()`
     # constructed directly (tests, ad hoc scripts) still defaults to
-    # `NullTracer` and no cache (None), so nothing outside the app's own
-    # gateway logs or caches anything.
-    return AIGateway(cache=get_chat_cache_store(), tracer=LoggingTracer())
+    # `NullTracer` and no cache/store (None), so nothing outside the app's
+    # own gateway logs, caches, or persists breaker state anywhere.
+    return AIGateway(
+        cache=get_chat_cache_store(),
+        tracer=LoggingTracer(),
+        circuit_breaker_store=get_circuit_breaker_store(),
+    )

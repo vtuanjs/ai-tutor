@@ -1,12 +1,13 @@
-"""Tests for storages.redis.store.RedisChatCacheStore and the
-storages.providers.get_chat_cache_store opt-in wiring — a FakeRedisClient
-stands in for redis.asyncio.Redis, same "no real network" rule as
-FakeObjectStore does for RustFS in tests/conftest.py."""
+"""Tests for storages.redis.store.RedisChatCacheStore/RedisCircuitBreakerStore
+and the storages.providers.get_chat_cache_store/get_circuit_breaker_store
+opt-in wiring — a FakeRedisClient stands in for redis.asyncio.Redis, same
+"no real network" rule as FakeObjectStore does for RustFS in
+tests/conftest.py."""
 
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 from pydantic import BaseModel
 
-from storages.redis.store import RedisChatCacheStore
+from storages.redis.store import RedisChatCacheStore, RedisCircuitBreakerStore
 
 
 class _DummySchema(BaseModel):
@@ -119,3 +120,47 @@ def test_get_chat_cache_store_enabled_with_url(monkeypatch):
     monkeypatch.setattr(providers, "get_redis_client", lambda: FakeRedisClient())
     store = providers.get_chat_cache_store()
     assert isinstance(store, RedisChatCacheStore)
+
+
+async def test_circuit_breaker_miss_when_never_set():
+    store = RedisCircuitBreakerStore(FakeRedisClient())
+    assert await store.get("openai:gpt-4o-mini") is None
+
+
+async def test_circuit_breaker_state_round_trips():
+    store = RedisCircuitBreakerStore(FakeRedisClient())
+    snapshot = {"state": "open", "failure_count": 0, "opened_at": 123.0}
+    await store.set("openai:gpt-4o-mini", snapshot)
+    assert await store.get("openai:gpt-4o-mini") == snapshot
+
+
+async def test_circuit_breaker_keys_are_scoped_per_model():
+    client = FakeRedisClient()
+    store = RedisCircuitBreakerStore(client)
+    await store.set("openai:gpt-4o-mini", {"state": "open", "failure_count": 0, "opened_at": 1.0})
+    await store.set(
+        "anthropic:claude-haiku-4-5", {"state": "closed", "failure_count": 0, "opened_at": 0.0}
+    )
+    assert len(client._data) == 2
+
+
+def test_get_circuit_breaker_store_disabled_without_url(monkeypatch):
+    from storages import providers
+    from storages.redis.settings import RedisSettings
+
+    monkeypatch.setattr(providers, "get_redis_settings", lambda: RedisSettings(_env_file=None))
+    assert providers.get_circuit_breaker_store() is None
+
+
+def test_get_circuit_breaker_store_enabled_with_url(monkeypatch):
+    from storages import providers
+    from storages.redis.settings import RedisSettings
+
+    monkeypatch.setattr(
+        providers,
+        "get_redis_settings",
+        lambda: RedisSettings(_env_file=None, url="redis://localhost:6380/0"),
+    )
+    monkeypatch.setattr(providers, "get_redis_client", lambda: FakeRedisClient())
+    store = providers.get_circuit_breaker_store()
+    assert isinstance(store, RedisCircuitBreakerStore)

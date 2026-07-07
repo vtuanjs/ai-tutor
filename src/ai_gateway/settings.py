@@ -275,9 +275,11 @@ class Settings(BaseSettings):
         default_factory=lambda: [Provider.HUGGINGFACE_EMBED.model_id(Model.MINILM_L6_V2)]
     )
 
-    # Circuit breaker tuning (per provider).
+    # Circuit breaker tuning (per model). circuit_recovery_seconds is how
+    # long an OPEN circuit stays open before a probe (HALF_OPEN) is allowed
+    # — defaults to 30 minutes; override via env e.g. CIRCUIT_RECOVERY_SECONDS=60.
     circuit_failure_threshold: int = 5
-    circuit_recovery_seconds: float = 30.0
+    circuit_recovery_seconds: float = 1800.0
     circuit_half_open_max_calls: int = 1
 
     # Retry tuning for transient errors within a single provider attempt.

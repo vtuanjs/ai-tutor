@@ -8,6 +8,21 @@ def make_breaker(**kwargs) -> CircuitBreaker:
     return CircuitBreaker(**{**defaults, **kwargs})
 
 
+class FakeStore:
+    """In-memory stand-in for storages.redis.RedisCircuitBreakerStore."""
+
+    def __init__(self):
+        self._data: dict[str, dict] = {}
+        self.get_calls = 0
+
+    async def get(self, name):
+        self.get_calls += 1
+        return self._data.get(name)
+
+    async def set(self, name, snapshot):
+        self._data[name] = dict(snapshot)
+
+
 async def test_starts_closed_and_allows_calls():
     breaker = make_breaker()
     await breaker.acquire()
@@ -73,3 +88,41 @@ async def test_half_open_probe_failure_reopens():
     assert breaker.state is CircuitState.OPEN
     with pytest.raises(CircuitOpenError):
         await breaker.acquire()
+
+
+async def test_trip_persists_state_to_store():
+    store = FakeStore()
+    breaker = make_breaker(store=store)
+    for _ in range(3):
+        await breaker.record_failure()
+    assert store._data["test"]["state"] == "open"
+    assert store._data["test"]["opened_at"] > 0
+
+
+async def test_new_instance_resumes_open_state_from_store():
+    store = FakeStore()
+    tripped = make_breaker(store=store)
+    for _ in range(3):
+        await tripped.record_failure()
+
+    # A fresh CircuitBreaker (e.g. a new process/replica) sharing the same
+    # store hydrates as OPEN instead of starting CLOSED.
+    resumed = make_breaker(store=store)
+    with pytest.raises(CircuitOpenError):
+        await resumed.acquire()
+    assert resumed.state is CircuitState.OPEN
+
+
+async def test_store_is_read_only_once_per_breaker():
+    store = FakeStore()
+    breaker = make_breaker(store=store)
+    await breaker.acquire()
+    await breaker.acquire()
+    assert store.get_calls == 1
+
+
+async def test_no_store_is_behavior_neutral():
+    breaker = make_breaker(store=None)
+    for _ in range(3):
+        await breaker.record_failure()
+    assert breaker.state is CircuitState.OPEN
