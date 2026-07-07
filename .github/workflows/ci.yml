@@ -14,8 +14,10 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v3
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
       - run: uv sync
       - run: uv run pytest -q
       - run: uv run ruff check .
@@ -76,17 +78,46 @@ jobs:
         "anyapi:google/gemma-4-26b-a4b-it:free", "groq:llama-3.1-8b-instant",
         "hyperbolic:meta-llama/Llama-3.1-8B-Instruct", "alibaba:qwen-turbo",
         "github:openai/gpt-4o-mini"]
-      # No local Ollama server or Postgres in this job, so the escalation
-      # tool group's semantic-reuse check (ai_gateway.embeddings.embed_text,
-      # defaults to a local Ollama server) and persistence step
-      # (storages.postgres, defaults to localhost:5433) would each fail on
-      # every call. Both already degrade to a best-effort skip on failure,
-      # but disabling the embedding chain outright avoids a doomed
-      # connection attempt (and its warning-log noise) on every escalation.
-      EMBEDDING_MODEL_CHAIN: "[]"
+      # Embeddings run in-process via the `huggingface` extra (installed
+      # below) — no server to reach — so the default embedding chain is left
+      # enabled here. Postgres is started below, so the Layer-2 tool catalog
+      # (synced with `just sync-tools`) and the escalation store are both
+      # live, exercising the full 2-layer routing path rather than its
+      # fail-safe degraded fallback.
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v3
-      - uses: jdx/mise-action@v2
-      - run: uv sync
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+      - uses: jdx/mise-action@v3
+      # Cache the in-process embedding weights (all-MiniLM-L6-v2) that
+      # sync-tools/eval download on first use — static key since the model
+      # is pinned in Settings.embedding_model_chain.
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/huggingface
+          key: hf-${{ runner.os }}-all-minilm-l6-v2
+      # Build the custom postgres image (postgres:18 + partman + pgvector)
+      # with a GHA layer cache so the apt-install layer is reused across runs.
+      # Tag matches the `image:` pinned on the compose service, and `load:
+      # true` puts it in the local daemon so `compose up` (no --build) reuses
+      # it instead of rebuilding.
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/build-push-action@v6
+        with:
+          context: local/postgres
+          load: true
+          tags: ai-tutor-postgres:latest
+          cache-from: type=gha,scope=postgres
+          cache-to: type=gha,mode=max,scope=postgres
+      # Postgres for the tool catalog (ai_tools) + escalation/semantic-cache
+      # tables. The custom image carries pgvector (needed by the catalog and
+      # embedding-cache migrations); --wait blocks until its healthcheck
+      # passes. Only postgres is needed — eval doesn't touch rustfs/redis.
+      - run: docker compose -f local/docker-compose.yml up -d --wait postgres
+      # `--extra huggingface` pulls in the in-process embedding model
+      # (sentence-transformers) that sync-tools and Layer-2 routing need.
+      - run: uv sync --extra huggingface
+      - run: just db-migrate
+      - run: just sync-tools
       - run: just eval

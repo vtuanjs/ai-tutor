@@ -6,6 +6,10 @@ services:
   # chat/audit history down the line).
   postgres:
     build: ./postgres
+    # Explicit tag (rather than compose's derived <project>-<service> name) so
+    # CI can pre-build this image with a buildx layer cache and have `compose
+    # up` reuse it instead of rebuilding — see .github/workflows/ci.yml.
+    image: ai-tutor-postgres:latest
     restart: unless-stopped
     entrypoint:
       - sh
