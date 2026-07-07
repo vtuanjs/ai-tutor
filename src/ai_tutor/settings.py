@@ -33,7 +33,11 @@ class TutorSettings(BaseSettings):
     # e.g. TASK_WEIGHTS='{"hint": "light"}'.
     task_weights: dict[TaskType, ModelTier] = Field(
         default_factory=lambda: {
-            TaskType.HINT: ModelTier.LIGHT,
+            # Hints look easy but are pedagogically subtle (progressive,
+            # answer-not-revealed) — a weak LIGHT model tends to leak the
+            # answer or misorder the hints, so hint generation runs on the
+            # STANDARD tier.
+            TaskType.HINT: ModelTier.STANDARD,
             TaskType.CHAT: ModelTier.STANDARD,
             TaskType.SOLUTION: ModelTier.HEAVY,
             # Judging demands more than generating: default STANDARD. To
@@ -186,6 +190,15 @@ class TutorSettings(BaseSettings):
     # Configurable via env: TOOL_ROUTING_ENABLED / TOOL_RETRIEVAL_LIMIT.
     tool_routing_enabled: bool = True
     tool_retrieval_limit: int = 5
+
+    # Minimum Layer-1 router self-confidence (RouterOutput.confidence, 0-1)
+    # for the routed group's narrowed tools to be used. Below it, the router
+    # treats the classification as low-confidence and falls back to binding
+    # the task's full configured group-tool set (which includes the
+    # escalation catch-all) — so a hard/unusual/multi-domain question the
+    # router only superficially fit into one domain isn't forced onto that
+    # domain's routine tools. Configurable via env: ROUTER_CONFIDENCE_THRESHOLD.
+    router_confidence_threshold: float = 0.6
 
     # Once a chat thread's message count passes this, older messages are
     # folded into a rolling summary instead of kept verbatim (see

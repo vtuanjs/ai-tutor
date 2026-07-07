@@ -28,6 +28,7 @@ from ai_tutor.langfuse_utils import langfuse_callbacks
 from ai_tutor.modules.base import ModuleConfig
 from ai_tutor.modules.judge import DEFAULT_JUDGE_PROMPT, JudgeInput, JudgeModule
 from ai_tutor.settings import get_settings
+from ai_tutor.tools import GROUP_TOOL_NAME_TO_GROUP, TOOL_GROUP_OF
 from ai_tutor.task_type import TaskType
 
 
@@ -106,6 +107,18 @@ def _expected_tool_called(case: EvalCase, run: _RunOutput) -> tuple[bool, str | 
     if not case.expected_tool:
         return False, "criterion requires expected_tool on the case"
     if case.expected_tool in run.tools_called:
+        return True, None
+    # 2-layer tool routing binds a group's *raw* tools directly (see
+    # ai_tutor.tools.router), so a case whose `expected_tool` names a domain
+    # *group* tool (e.g. "math_tools_agent") is satisfied when any raw tool
+    # from that group was called — the criterion still catches the real
+    # failure it's meant to (the model reaching into the wrong *domain*),
+    # just not the specific-raw-tool level, which routing makes variable.
+    # Escalation and any raw-tool `expected_tool` still match exactly above.
+    expected_group = GROUP_TOOL_NAME_TO_GROUP.get(case.expected_tool)
+    if expected_group is not None and any(
+        TOOL_GROUP_OF.get(name) == expected_group for name in run.tools_called
+    ):
         return True, None
     called = ", ".join(run.tools_called) or "none"
     return False, f"expected tool {case.expected_tool!r} not called (called: {called})"

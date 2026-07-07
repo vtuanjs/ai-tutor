@@ -180,6 +180,28 @@ async def test_expected_tool_called_fails_when_a_different_tool_ran():
     assert "calculate" in result.notes
 
 
+async def test_expected_group_tool_passes_when_a_raw_tool_from_that_group_ran():
+    # Under 2-layer routing the model calls a group's raw tool directly
+    # ("calculate"), not the group tool ("math_tools_agent"). A case that
+    # expects the group tool must still pass — the right domain was used.
+    case = EvalCase(
+        id="chat-math-group",
+        task=TaskType.CHAT,
+        question="What is sqrt(3^2 + 4^2)?",
+        expected_tool="math_tools_agent",
+        criteria=["expected_tool_called"],
+    )
+    gateway = ScriptedGateway(
+        [
+            tool_call_message(name="calculate", args={"expression": "sqrt(3^2 + 4^2)"}),
+            AIMessage(content="The answer is 5."),
+        ]
+    )
+    result = await run_one(case, gateway, context=TutorContext(chat_tool_names=["calculate"]))
+    assert result.passed
+    assert result.scores == {"expected_tool_called": 1.0}
+
+
 async def test_expected_tool_called_requires_expected_tool_on_the_case():
     case = EvalCase(
         id="chat-no-expected-tool",

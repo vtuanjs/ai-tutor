@@ -109,6 +109,18 @@ class ToolRouter:
             return None
         if not output.group_id:
             return None
+        if output.confidence < settings.router_confidence_threshold:
+            # Low-confidence classification (a hard/unusual/multi-domain
+            # problem the router only superficially fit into one group) —
+            # fall back to the task's full group-tool set incl. escalation,
+            # rather than forcing that group's routine tools onto it.
+            logger.debug(
+                "tool router: low confidence %.2f < %.2f for group %r; falling back",
+                output.confidence,
+                settings.router_confidence_threshold,
+                output.group_id,
+            )
+            return None
         # Validate the returned id against the groups actually offered — a
         # model may hallucinate an id outside the taxonomy.
         return {g.value: g for g in allowed_groups}.get(output.group_id)

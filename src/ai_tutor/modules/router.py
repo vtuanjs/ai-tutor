@@ -24,13 +24,26 @@ DEFAULT_ROUTER_PROMPT = """\
 You are a fast intent router for a tutoring system's tools. You are given a
 student's message and a list of tool GROUPS, each with an id and a short
 description of the domain it covers. Pick the SINGLE group whose tools are
-most likely needed to answer the message, and return its id.
+most likely needed to answer the message, return its id, and rate your
+confidence.
 
 Choose a group whenever the message plausibly involves that domain's kind of
-work (a calculation, conversion, lookup, etc.) — err toward picking the
-closest group rather than returning null. Return null ONLY when the message
+work (a calculation, conversion, lookup, etc.). Return null when the message
 is purely conceptual/discussion with no chance of needing any listed group's
-tools. Reason briefly first, then give the id (or null)."""
+tools.
+
+`confidence` (0-1) is how sure you are that the chosen group's routine tools
+can ACTUALLY handle the request on their own. Give HIGH confidence for a
+direct, in-domain task (evaluate an expression, convert units, compute a
+mean). Give LOW confidence when the problem is hard, unusual, or multi-step
+in a way a single group's basic tools won't cleanly cover — a proof, a
+closed-form derivation, a combinatorial recurrence, or a question spanning
+several domains — even if one group looks superficially closest. A low score
+makes the system fall back to a broader tool set (including an escalation
+path built for exactly those hard cases), so err low when unsure rather than
+forcing a routine tool onto a problem it can't solve.
+
+Reason briefly first, then give the id (or null) and the confidence."""
 
 
 class ToolGroupChoice(BaseModel):
@@ -50,6 +63,16 @@ class RouterOutput(BaseModel):
     reasoning: str
     group_id: str | None = Field(
         default=None, description="The chosen group's id, or null if none clearly applies."
+    )
+    # Defaults to fully-confident so a model/schema that omits it (or a test
+    # constructing the output by hand) behaves as a normal confident route;
+    # the router only *falls back* on an explicit low score.
+    confidence: float = Field(
+        default=1.0,
+        ge=0.0,
+        le=1.0,
+        description="0-1 confidence that the chosen group's routine tools can handle the "
+        "request; low for hard/unusual/multi-domain problems.",
     )
 
 

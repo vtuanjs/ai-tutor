@@ -118,6 +118,25 @@ class TestSelectTools:
         )
         assert [t.name for t in tools] == ["is_prime"]
 
+    async def test_low_confidence_falls_back(self, routing_enabled, monkeypatch):
+        # Router picks a group but flags low confidence (a hard problem it
+        # only superficially fit into math) → fall back to configured tools.
+        _stub_layer2(monkeypatch, ["is_prime"])
+        gw = ScriptedGateway([RouterOutput(reasoning="hard", group_id="math", confidence=0.2)])
+        result = await ToolRouter(gateway=gw).select_tools(
+            query="derive a closed form for a 3xn domino tiling",
+            allowed_tool_names=[GroupToolName.MATH, GroupToolName.ESCALATION],
+        )
+        assert result is None
+
+    async def test_high_confidence_routes(self, routing_enabled, monkeypatch):
+        _stub_layer2(monkeypatch, ["is_prime"])
+        gw = ScriptedGateway([RouterOutput(reasoning="clear", group_id="math", confidence=0.95)])
+        tools = await ToolRouter(gateway=gw).select_tools(
+            query="is 7 prime?", allowed_tool_names=[GroupToolName.MATH]
+        )
+        assert [t.name for t in tools] == ["is_prime"]
+
     async def test_null_group_falls_back(self, routing_enabled, monkeypatch):
         _stub_layer2(monkeypatch, ["is_prime"])
         gw = ScriptedGateway([RouterOutput(reasoning="r", group_id=None)])
