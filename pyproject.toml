@@ -51,6 +51,13 @@ dev = [
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
 testpaths = ["tests"]
+filterwarnings = [
+    # passlib 1.7.4 (vendored, unfixable here) imports the stdlib `crypt` module
+    # and reads argon2.__version__, both deprecated. Scope the ignores to passlib
+    # so real DeprecationWarnings from our own code still surface.
+    "ignore:'crypt' is deprecated:DeprecationWarning:passlib",
+    "ignore:Accessing argon2.__version__ is deprecated:DeprecationWarning:passlib",
+]
 
 [tool.ruff]
 line-length = 100
