@@ -198,6 +198,13 @@ class ToolCatalogStore(Protocol):
         metadata_filter: dict[str, Any] | None = None,
     ) -> list[str]: ...
 
+    async def get_content_hashes(self) -> dict[str, str]:
+        """`{tool_name: content_hash}` for every catalogued tool — the
+        last-synced per-tool content hash, which `sync_tool_catalog` compares
+        against the in-code `tool_content_hash` to skip unchanged tools. A tool
+        absent from the map has never been synced."""
+        ...
+
     async def upsert(
         self,
         *,
@@ -206,6 +213,7 @@ class ToolCatalogStore(Protocol):
         description: str,
         schema_json: dict[str, Any],
         embedding: list[float] | None,
+        content_hash: str = "",
         tool_metadata: dict[str, Any] | None = None,
     ) -> None: ...
 
@@ -256,16 +264,16 @@ class ToolGroupCatalogStore(Protocol):
         non-`None` embedding."""
         ...
 
-    async def get_catalog_versions(self) -> dict[str, int]:
-        """`{group_id: catalog_version}` for every catalogued group — the
-        last-synced per-domain version, which `sync_tool_catalog` compares
-        against the in-code `CATALOG_VERSIONS` to skip unchanged domains. A
+    async def get_catalog_hashes(self) -> dict[str, str]:
+        """`{group_id: catalog_hash}` for every catalogued group — the
+        last-synced per-domain content hash, which `sync_tool_catalog` compares
+        against the in-code `domain_content_hash` to skip unchanged domains. A
         group absent from the map has never been synced."""
         ...
 
-    async def set_catalog_version(self, group_id: str, version: int) -> None:
-        """Record the version a domain was just synced at (no-op if the group
-        row is absent)."""
+    async def set_catalog_hash(self, group_id: str, content_hash: str) -> None:
+        """Record the content hash a domain was just synced at (no-op if the
+        group row is absent)."""
         ...
 
     async def prune(self, keep_group_ids: Sequence[str]) -> int:

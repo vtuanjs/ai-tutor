@@ -33,6 +33,8 @@ then.
 
 import argparse
 import asyncio
+import hashlib
+import json
 import logging
 
 from langchain_core.tools import BaseTool
@@ -45,7 +47,6 @@ from ai_tutor.tools import (
     RAW_TOOLS_BY_GROUP,
     TOOL_EXEMPLARS,
     TOOL_GROUP_DESCRIPTIONS,
-    catalog_version,
 )
 from storages.providers import get_tool_catalog_store, get_tool_group_catalog_store
 
@@ -58,17 +59,20 @@ class CatalogSyncResult(BaseModel):
     the number of *exemplar* rows that got a real (non-`None`) embedding.
     Retrieval ranks over the exemplar tables now, not the parent
     `embedding` columns, so `*_exemplars_embedded` is the meaningful
-    coverage signal. `domains_skipped` counts domains whose in-code
-    `CATALOG_VERSIONS` matched the stored version, so their (expensive)
-    re-embedding was skipped entirely."""
+    coverage signal. Skips are per-row and independent: `tools_skipped`
+    counts tools whose in-code `tool_content_hash` matched the stored
+    `AiTool.content_hash`, `groups_skipped` counts groups whose
+    `group_content_hash` matched the stored `AiToolGroup.catalog_hash` — each
+    such row's (expensive) re-embedding was skipped entirely."""
 
     tools_upserted: int
     tools_pruned: int
     tool_exemplars_embedded: int
+    tools_skipped: int
     groups_upserted: int
     groups_pruned: int
     group_exemplars_embedded: int
-    domains_skipped: int
+    groups_skipped: int
 
 
 def tool_discovery_text(tool: BaseTool) -> str:
@@ -101,6 +105,45 @@ def tool_schema_json(tool: BaseTool) -> dict:
     return convert_to_openai_tool(tool)
 
 
+def _hash(payload) -> str:
+    encoded = json.dumps(payload, sort_keys=True, ensure_ascii=False)
+    return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
+
+
+def tool_content_hash(tool: BaseTool) -> str:
+    """A stable digest of everything a sync would write and embed for one
+    tool — its name, description, function-calling schema and exemplar set.
+    This *is* the change signal: `_sync_tools` compares it against the stored
+    `AiTool.content_hash` and leaves a tool untouched when its in-code content
+    is byte-for-byte unchanged since its last sync, independently of its
+    sibling tools. It replaces the old hand-bumped `CATALOG_VERSIONS`
+    integer with a signal derived from the content itself, so editing a
+    tool/exemplar takes effect on the next `just sync-tools` with nothing to
+    remember to bump."""
+    return _hash(
+        {
+            "name": tool.name,
+            "description": tool.description,
+            "schema": tool_schema_json(tool),
+            "exemplars": tool_exemplar_texts(tool),
+        }
+    )
+
+
+def group_content_hash(group) -> str:
+    """A stable digest of a group's *group-level* content only — its
+    description and exemplar set, NOT its tools (each tool is hashed and
+    skipped independently via `tool_content_hash`). `_sync_groups` compares it
+    against the stored `AiToolGroup.catalog_hash` to leave a group's Layer-1a
+    exemplars untouched when its description/exemplars are unchanged."""
+    return _hash(
+        {
+            "group": group.value,
+            "exemplars": group_exemplar_texts(group, TOOL_GROUP_DESCRIPTIONS.get(group, "")),
+        }
+    )
+
+
 def _dedup(texts: list[str]) -> list[str]:
     """Drop duplicate/blank exemplar strings while preserving first-seen order
     — a hand-authored exemplar can coincide with the discovery text, and
@@ -115,27 +158,34 @@ def _dedup(texts: list[str]) -> list[str]:
     return out
 
 
-async def _sync_tools(embed, skip: set[str]) -> tuple[int, int, int]:
-    # `keep_names` covers *every* tool (skipped domains included) so prune
-    # never deletes a tool we deliberately left untouched; only non-skipped
-    # domains are re-upserted and re-embedded.
+async def _sync_tools(embed, force: bool) -> tuple[int, int, int, int]:
+    # `keep_names` covers *every* tool (skipped ones included) so prune never
+    # deletes a tool we deliberately left untouched; only tools whose content
+    # hash changed are re-upserted and re-embedded.
     keep_names: list[str] = []
     upserted = 0
+    skipped = 0
     exemplars_embedded = 0
     async with get_tool_catalog_store() as store:
+        stored = {} if force else await store.get_content_hashes()
         for group, tools in RAW_TOOLS_BY_GROUP.items():
             for tool in tools:
                 keep_names.append(tool.name)
-                if group.value in skip:
+                content_hash = tool_content_hash(tool)
+                if stored.get(tool.name) == content_hash:
+                    skipped += 1
                     continue
                 # Parent row holds only routing metadata now — retrieval ranks
                 # over the exemplar table, so no parent embedding is computed.
+                # The content hash is stamped on the row so the next run can
+                # skip this tool until its content changes again.
                 await store.upsert(
                     name=tool.name,
                     group_id=group.value,
                     description=tool.description,
                     schema_json=tool_schema_json(tool),
                     embedding=None,
+                    content_hash=content_hash,
                 )
                 texts = _dedup(tool_exemplar_texts(tool))
                 pairs = [(text, await embed(text)) for text in texts]
@@ -144,17 +194,21 @@ async def _sync_tools(embed, skip: set[str]) -> tuple[int, int, int]:
                 )
                 upserted += 1
         pruned = await store.prune(keep_names)
-    return upserted, exemplars_embedded, pruned
+    return upserted, exemplars_embedded, pruned, skipped
 
 
-async def _sync_groups(embed, skip: set[str]) -> tuple[int, int, int]:
+async def _sync_groups(embed, force: bool) -> tuple[int, int, int, int]:
     keep_ids: list[str] = []
     upserted = 0
+    skipped = 0
     exemplars_embedded = 0
     async with get_tool_group_catalog_store() as store:
+        stored = {} if force else await store.get_catalog_hashes()
         for group, description in TOOL_GROUP_DESCRIPTIONS.items():
             keep_ids.append(group.value)
-            if group.value in skip:
+            content_hash = group_content_hash(group)
+            if stored.get(group.value) == content_hash:
+                skipped += 1
                 continue
             await store.upsert(group_id=group.value, description=description, embedding=None)
             texts = _dedup(group_exemplar_texts(group, description))
@@ -162,27 +216,12 @@ async def _sync_groups(embed, skip: set[str]) -> tuple[int, int, int]:
             exemplars_embedded += await store.replace_exemplars(
                 group_id=group.value, exemplars=pairs
             )
-            # Stamp the version we just synced at, so the next run can skip
-            # this domain until its `CATALOG_VERSIONS` entry is bumped again.
-            await store.set_catalog_version(group.value, catalog_version(group))
+            # Stamp the content hash we just synced at, so the next run can skip
+            # this group until its description/exemplars change again.
+            await store.set_catalog_hash(group.value, content_hash)
             upserted += 1
         pruned = await store.prune(keep_ids)
-    return upserted, exemplars_embedded, pruned
-
-
-async def _domains_to_skip(force: bool) -> set[str]:
-    """The set of domain group ids whose stored `catalog_version` already
-    matches the in-code `CATALOG_VERSIONS` — sync leaves these untouched (no
-    re-embedding). Empty when `force`, so every domain is rebuilt."""
-    if force:
-        return set()
-    async with get_tool_group_catalog_store() as store:
-        stored = await store.get_catalog_versions()
-    return {
-        group.value
-        for group in RAW_TOOLS_BY_GROUP
-        if stored.get(group.value) == catalog_version(group)
-    }
+    return upserted, exemplars_embedded, pruned, skipped
 
 
 async def sync_tool_catalog(embed=embed_text, *, force: bool = False) -> CatalogSyncResult:
@@ -192,22 +231,28 @@ async def sync_tool_catalog(embed=embed_text, *, force: bool = False) -> Catalog
     longer in the code. `embed` is injectable so tests can supply a
     deterministic stub instead of calling a real embedding model.
 
-    A domain whose stored `AiToolGroup.catalog_version` already matches its
-    in-code `CATALOG_VERSIONS` is **skipped** — no re-embedding of its tools
-    or group — so an unchanged deploy does no embedding work; bump the
-    domain's version to force a re-sync, or pass `force=True` to rebuild every
-    domain regardless (pruning of removed tools/groups still runs either way)."""
-    skip = await _domains_to_skip(force)
-    tools_upserted, tool_exemplars_embedded, tools_pruned = await _sync_tools(embed, skip)
-    groups_upserted, group_exemplars_embedded, groups_pruned = await _sync_groups(embed, skip)
+    Skips are per-row and independent: a tool whose stored
+    `AiTool.content_hash` matches its current in-code `tool_content_hash`, or a
+    group whose `AiToolGroup.catalog_hash` matches its `group_content_hash`, is
+    **skipped** — no re-embedding — so an unchanged deploy does no embedding
+    work. Editing a tool/exemplar/description changes that row's hash and
+    re-syncs just that row automatically; `force=True` rebuilds everything
+    regardless (pruning of removed tools/groups still runs either way)."""
+    tools_upserted, tool_exemplars_embedded, tools_pruned, tools_skipped = await _sync_tools(
+        embed, force
+    )
+    groups_upserted, group_exemplars_embedded, groups_pruned, groups_skipped = await _sync_groups(
+        embed, force
+    )
     return CatalogSyncResult(
         tools_upserted=tools_upserted,
         tools_pruned=tools_pruned,
         tool_exemplars_embedded=tool_exemplars_embedded,
+        tools_skipped=tools_skipped,
         groups_upserted=groups_upserted,
         groups_pruned=groups_pruned,
         group_exemplars_embedded=group_exemplars_embedded,
-        domains_skipped=len(skip),
+        groups_skipped=groups_skipped,
     )
 
 
@@ -217,21 +262,22 @@ if __name__ == "__main__":
     parser.add_argument(
         "--force",
         action="store_true",
-        help="Rebuild every domain even if its CATALOG_VERSIONS entry is unchanged (otherwise "
+        help="Rebuild every domain even if its content hash is unchanged (otherwise "
         "unchanged domains are skipped).",
     )
     args = parser.parse_args()
     result = asyncio.run(sync_tool_catalog(force=args.force))
     logger.info(
-        "tool catalog synced: %d upserted (%d exemplars embedded), %d pruned",
+        "tool catalog synced: %d upserted (%d exemplars embedded), %d pruned, %d skipped",
         result.tools_upserted,
         result.tool_exemplars_embedded,
         result.tools_pruned,
+        result.tools_skipped,
     )
     logger.info(
-        "group catalog synced: %d upserted (%d exemplars embedded), %d pruned; %d domains skipped",
+        "group catalog synced: %d upserted (%d exemplars embedded), %d pruned, %d skipped",
         result.groups_upserted,
         result.group_exemplars_embedded,
         result.groups_pruned,
-        result.domains_skipped,
+        result.groups_skipped,
     )

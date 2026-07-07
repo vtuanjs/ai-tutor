@@ -515,6 +515,10 @@ class PostgresToolCatalogStore:
         ranked = sorted(best.items(), key=lambda kv: kv[1], reverse=True)
         return [name for name, _ in ranked[:limit]]
 
+    async def get_content_hashes(self) -> dict[str, str]:
+        result = await self._session.exec(select(AiTool))
+        return {row.name: row.content_hash for row in result.all()}
+
     async def upsert(
         self,
         *,
@@ -523,6 +527,7 @@ class PostgresToolCatalogStore:
         description: str,
         schema_json: dict[str, Any],
         embedding: list[float] | None,
+        content_hash: str = "",
         tool_metadata: dict[str, Any] | None = None,
     ) -> None:
         result = await self._session.exec(select(AiTool).where(AiTool.name == name))
@@ -535,6 +540,7 @@ class PostgresToolCatalogStore:
                     description=description,
                     tool_schema=schema_json,
                     embedding=embedding,
+                    content_hash=content_hash,
                     tool_metadata=tool_metadata or {},
                 )
             )
@@ -543,6 +549,7 @@ class PostgresToolCatalogStore:
             row.description = description
             row.tool_schema = schema_json
             row.embedding = embedding
+            row.content_hash = content_hash
             if tool_metadata is not None:
                 row.tool_metadata = tool_metadata
             row.updated_at = naive_utcnow()
@@ -694,18 +701,18 @@ class PostgresToolGroupCatalogStore:
         await self._session.commit()
         return embedded
 
-    async def get_catalog_versions(self) -> dict[str, int]:
+    async def get_catalog_hashes(self) -> dict[str, str]:
         result = await self._session.exec(select(AiToolGroup))
-        return {row.group_id: row.catalog_version for row in result.all()}
+        return {row.group_id: row.catalog_hash for row in result.all()}
 
-    async def set_catalog_version(self, group_id: str, version: int) -> None:
+    async def set_catalog_hash(self, group_id: str, content_hash: str) -> None:
         result = await self._session.exec(
             select(AiToolGroup).where(AiToolGroup.group_id == group_id)
         )
         row = result.first()
         if row is None:
             return
-        row.catalog_version = version
+        row.catalog_hash = content_hash
         row.updated_at = naive_utcnow()
         self._session.add(row)
         await self._session.commit()

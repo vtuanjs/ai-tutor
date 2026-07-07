@@ -116,16 +116,16 @@ class TestReplaceExemplars:
         assert {r.exemplar_text for r in rows} == {"c"}
 
 
-class TestCatalogVersion:
-    async def test_defaults_zero_then_roundtrips(self, store):
+class TestCatalogHash:
+    async def test_defaults_empty_then_roundtrips(self, store):
         await store.upsert(group_id="math", description="math", embedding=None)
-        assert await store.get_catalog_versions() == {"math": 0}
-        await store.set_catalog_version("math", 3)
-        assert await store.get_catalog_versions() == {"math": 3}
+        assert await store.get_catalog_hashes() == {"math": ""}
+        await store.set_catalog_hash("math", "abc123")
+        assert await store.get_catalog_hashes() == {"math": "abc123"}
 
     async def test_set_is_noop_for_absent_group(self, store):
-        await store.set_catalog_version("ghost", 5)  # no row → no-op, no error
-        assert await store.get_catalog_versions() == {}
+        await store.set_catalog_hash("ghost", "deadbeef")  # no row → no-op, no error
+        assert await store.get_catalog_hashes() == {}
 
 
 class TestPrune:

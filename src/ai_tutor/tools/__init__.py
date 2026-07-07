@@ -166,32 +166,6 @@ TOOL_EXEMPLARS: dict[str, list[str]] = {
     "is_perfect_square": ["is 144 a perfect square", "is 50 a perfect square"],
 }
 
-# Per-domain catalog version — the change signal for `just sync-tools`. Sync
-# skips re-embedding a domain (its tools + group exemplars) whose stored
-# version matches the one here, so an unchanged deploy does no embedding work.
-# BUMP a domain's number whenever you change anything that affects its
-# retrieval: add/remove/rename a tool, edit a tool description, or edit its
-# `GROUP_EXEMPLARS`/`TOOL_EXEMPLARS`. Forgetting to bump means the change
-# won't take effect until you do (or run `just sync-tools force="true"`).
-# Absent domains default to version 1.
-CATALOG_VERSIONS: dict[ToolGroup, int] = {
-    ToolGroup.MATH: 1,
-    ToolGroup.TEXT: 1,
-    ToolGroup.MEASUREMENT: 1,
-    ToolGroup.QUANT: 1,
-    ToolGroup.DATETIME: 1,
-    ToolGroup.PHYSICS: 1,
-    ToolGroup.CHEMISTRY: 1,
-}
-
-
-def catalog_version(group: ToolGroup) -> int:
-    """The in-code catalog version for a domain (default 1) — compared against
-    the stored `AiToolGroup.catalog_version` to decide whether a sync needs to
-    re-embed that domain."""
-    return CATALOG_VERSIONS.get(group, 1)
-
-
 _RAW_TOOLS: list[BaseTool] = [tool for tools in RAW_TOOLS_BY_GROUP.values() for tool in tools]
 
 TOOL_REGISTRY: dict[str, BaseTool] = {tool.name: tool for tool in (*_RAW_TOOLS, *GROUP_TOOLS)}
@@ -205,7 +179,6 @@ def resolve_tools(names: list[str] | None) -> list[BaseTool]:
 
 
 __all__ = [
-    "CATALOG_VERSIONS",
     "GROUP_EXEMPLARS",
     "GROUP_TOOLS",
     "RAW_TOOLS_BY_GROUP",
@@ -213,6 +186,5 @@ __all__ = [
     "TOOL_GROUP_DESCRIPTIONS",
     "TOOL_GROUP_OF",
     "TOOL_REGISTRY",
-    "catalog_version",
     "resolve_tools",
 ]

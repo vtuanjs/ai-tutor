@@ -260,14 +260,18 @@ class TestSyncVersioning:
             calls["n"] += 1
             return [1.0, 0.0, 0.0]
 
+        total_tools = sum(len(tools) for tools in RAW_TOOLS_BY_GROUP.values())
+
         first = await sync_tool_catalog(embed=counting_embed)
-        assert first.domains_skipped == 0
+        assert first.tools_skipped == 0
+        assert first.groups_skipped == 0
         assert calls["n"] > 0  # embedded on the first run
 
         calls["n"] = 0
         second = await sync_tool_catalog(embed=counting_embed)
-        # Every domain's version matches now → skip them all, embed nothing.
-        assert second.domains_skipped == len(RAW_TOOLS_BY_GROUP)
+        # Every tool and group hash matches now → skip them all, embed nothing.
+        assert second.tools_skipped == total_tools
+        assert second.groups_skipped == len(TOOL_GROUP_DESCRIPTIONS)
         assert calls["n"] == 0
         assert second.tool_exemplars_embedded == 0
         assert second.group_exemplars_embedded == 0
@@ -276,7 +280,7 @@ class TestSyncVersioning:
         async with sqlite_session_factory() as session:
             assert (await session.exec(select(AiToolExemplar))).all()
 
-    async def test_bumping_a_domain_version_resyncs_only_it(
+    async def test_changing_one_tool_hash_resyncs_only_it(
         self, sqlite_session_factory, monkeypatch
     ):
         _patch_catalog_providers(monkeypatch, sqlite_session_factory)
@@ -284,20 +288,51 @@ class TestSyncVersioning:
         async def fake_embed(text: str):
             return [1.0, 0.0, 0.0]
 
-        await sync_tool_catalog(embed=fake_embed)  # everything at its code version
+        await sync_tool_catalog(embed=fake_embed)  # everything at its code hash
 
-        from ai_tutor.tools import catalog_version as real_version
+        total_tools = sum(len(tools) for tools in RAW_TOOLS_BY_GROUP.values())
+        changed_tool = RAW_TOOLS_BY_GROUP[ToolGroup.MATH][0].name
 
-        def bumped(group):
-            return real_version(group) + 1 if group is ToolGroup.MATH else real_version(group)
+        from ai_tutor.tools.catalog import tool_content_hash as real_hash
 
-        monkeypatch.setattr("ai_tutor.tools.catalog.catalog_version", bumped)
+        def changed(tool):
+            base = real_hash(tool)
+            return base + "-changed" if tool.name == changed_tool else base
+
+        monkeypatch.setattr("ai_tutor.tools.catalog.tool_content_hash", changed)
         result = await sync_tool_catalog(embed=fake_embed)
-        # Only MATH's version changed → every other domain skipped.
-        assert result.domains_skipped == len(RAW_TOOLS_BY_GROUP) - 1
-        assert result.tool_exemplars_embedded > 0  # MATH's tools re-embedded
+        # Only one tool's hash changed → every other tool and every group skipped.
+        assert result.tools_skipped == total_tools - 1
+        assert result.tools_upserted == 1
+        assert result.groups_skipped == len(TOOL_GROUP_DESCRIPTIONS)
+        assert result.tool_exemplars_embedded > 0  # the changed tool re-embedded
 
-    async def test_force_rebuilds_every_domain(self, sqlite_session_factory, monkeypatch):
+    async def test_changing_one_group_hash_resyncs_only_it(
+        self, sqlite_session_factory, monkeypatch
+    ):
+        _patch_catalog_providers(monkeypatch, sqlite_session_factory)
+
+        async def fake_embed(text: str):
+            return [1.0, 0.0, 0.0]
+
+        await sync_tool_catalog(embed=fake_embed)
+
+        total_tools = sum(len(tools) for tools in RAW_TOOLS_BY_GROUP.values())
+
+        from ai_tutor.tools.catalog import group_content_hash as real_hash
+
+        def changed(group):
+            base = real_hash(group)
+            return base + "-changed" if group is ToolGroup.MATH else base
+
+        monkeypatch.setattr("ai_tutor.tools.catalog.group_content_hash", changed)
+        result = await sync_tool_catalog(embed=fake_embed)
+        # Only MATH's group hash changed → no tool re-syncs, only that group.
+        assert result.tools_skipped == total_tools
+        assert result.groups_skipped == len(TOOL_GROUP_DESCRIPTIONS) - 1
+        assert result.groups_upserted == 1
+
+    async def test_force_rebuilds_everything(self, sqlite_session_factory, monkeypatch):
         _patch_catalog_providers(monkeypatch, sqlite_session_factory)
 
         async def fake_embed(text: str):
@@ -305,7 +340,8 @@ class TestSyncVersioning:
 
         await sync_tool_catalog(embed=fake_embed)
         result = await sync_tool_catalog(embed=fake_embed, force=True)
-        assert result.domains_skipped == 0
+        assert result.tools_skipped == 0
+        assert result.groups_skipped == 0
         assert result.tool_exemplars_embedded > 0
 
 

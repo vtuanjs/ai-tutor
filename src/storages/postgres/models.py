@@ -7,7 +7,7 @@ from datetime import datetime
 from enum import StrEnum
 
 from pgvector.sqlalchemy import Vector
-from sqlalchemy import JSON, Column, String
+from sqlalchemy import JSON, Column, Index, String
 from sqlalchemy.dialects import postgresql
 from sqlmodel import Field, SQLModel
 
@@ -264,6 +264,21 @@ class AiTool(SQLModel, table=True):
     `User.type`; `name` is unique — it *is* the registry key."""
 
     __tablename__ = "ai_tools"
+    # pgvector HNSW over `embedding` (cosine) for Layer-2 retrieval, GIN over
+    # `tool_metadata` (JSONB) for the deferred ACL filter. Declared here so
+    # SQLModel.metadata is the source of truth Alembic autogenerate diffs
+    # against — otherwise it reflects them from the DB, finds no match, and
+    # proposes dropping them on every run. `postgresql_*` kwargs are dropped
+    # on the SQLite test dialect, degrading to plain (harmless) indexes.
+    __table_args__ = (
+        Index(
+            "ix_ai_tools_embedding",
+            "embedding",
+            postgresql_using="hnsw",
+            postgresql_ops={"embedding": "vector_cosine_ops"},
+        ),
+        Index("ix_ai_tools_metadata", "tool_metadata", postgresql_using="gin"),
+    )
 
     id: int | None = Field(default=None, primary_key=True)
     name: str = Field(unique=True, index=True)
@@ -278,6 +293,13 @@ class AiTool(SQLModel, table=True):
     embedding: list[float] | None = Field(
         default=None, sa_column=Column(EmbeddingType, nullable=True)
     )
+    # Content hash of everything last synced+embedded for this tool (see
+    # `ai_tutor.tools.catalog.tool_content_hash`). `sync_tool_catalog` skips
+    # re-embedding this tool when it equals the current in-code hash, so an
+    # unchanged deploy does no embedding work — independently of its sibling
+    # tools and its group. Default "" so a brand-new row never matches a real
+    # hash and gets its first sync.
+    content_hash: str = Field(default="")
     created_at: datetime = Field(default_factory=naive_utcnow)
     updated_at: datetime = Field(default_factory=naive_utcnow)
 
@@ -296,6 +318,16 @@ class AiToolGroup(SQLModel, table=True):
     sync-tools`), same as `AiTool`."""
 
     __tablename__ = "ai_tool_groups"
+    # pgvector HNSW over `embedding` (cosine) for Layer-1a group retrieval —
+    # see AiTool.__table_args__ for why it's declared on the model.
+    __table_args__ = (
+        Index(
+            "ix_ai_tool_groups_embedding",
+            "embedding",
+            postgresql_using="hnsw",
+            postgresql_ops={"embedding": "vector_cosine_ops"},
+        ),
+    )
 
     id: int | None = Field(default=None, primary_key=True)
     group_id: str = Field(unique=True, index=True)
@@ -303,13 +335,14 @@ class AiToolGroup(SQLModel, table=True):
     embedding: list[float] | None = Field(
         default=None, sa_column=Column(EmbeddingType, nullable=True)
     )
-    # Last-synced in-code catalog version for this domain (see
-    # `ai_tutor.tools.CATALOG_VERSIONS`). `sync_tool_catalog` skips
-    # re-embedding a domain — this group's exemplars *and* its tools' — when
-    # this equals the current in-code version, so an unchanged deploy does no
-    # embedding work. Default 0 so a brand-new row always trails the code
-    # (version ≥ 1) and gets its first sync.
-    catalog_version: int = Field(default=0)
+    # Content hash of this group's group-level content last synced+embedded —
+    # its description + group exemplars only, NOT its tools (each `AiTool`
+    # carries its own `content_hash` and is skipped independently). See
+    # `ai_tutor.tools.catalog.group_content_hash`. `sync_tool_catalog` skips
+    # re-embedding this group's exemplars when it equals the current in-code
+    # hash, so an unchanged deploy does no embedding work. Default "" so a
+    # brand-new row never matches a real hash and gets its first sync.
+    catalog_hash: str = Field(default="")
     created_at: datetime = Field(default_factory=naive_utcnow)
     updated_at: datetime = Field(default_factory=naive_utcnow)
 
@@ -330,6 +363,16 @@ class AiToolGroupExemplar(SQLModel, table=True):
     same best-effort rule as `AiTool.embedding`."""
 
     __tablename__ = "ai_tool_group_exemplars"
+    # pgvector HNSW over `embedding` (cosine) for Layer-1a exemplar retrieval —
+    # see AiTool.__table_args__ for why it's declared on the model.
+    __table_args__ = (
+        Index(
+            "ix_ai_tool_group_exemplars_embedding",
+            "embedding",
+            postgresql_using="hnsw",
+            postgresql_ops={"embedding": "vector_cosine_ops"},
+        ),
+    )
 
     id: str = Field(default_factory=uuid7, primary_key=True)
     group_id: str = Field(index=True)
@@ -353,6 +396,16 @@ class AiToolExemplar(SQLModel, table=True):
     skipped-if-null on retrieve, same best-effort rule as `AiTool.embedding`."""
 
     __tablename__ = "ai_tool_exemplars"
+    # pgvector HNSW over `embedding` (cosine) for Layer-2 exemplar retrieval —
+    # see AiTool.__table_args__ for why it's declared on the model.
+    __table_args__ = (
+        Index(
+            "ix_ai_tool_exemplars_embedding",
+            "embedding",
+            postgresql_using="hnsw",
+            postgresql_ops={"embedding": "vector_cosine_ops"},
+        ),
+    )
 
     id: str = Field(default_factory=uuid7, primary_key=True)
     tool_name: str = Field(index=True)

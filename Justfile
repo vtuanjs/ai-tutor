@@ -119,9 +119,9 @@ check-tool-group domain question expect="" tries="5":
 # (ai_tool_exemplars / ai_tool_group_exemplars) from the in-code
 # registry/taxonomy + TOOL_EXEMPLARS/GROUP_EXEMPLARS — embeds each example
 # query and upserts, pruning removed tools/domains. Skips re-embedding any
-# domain whose ai_tutor.tools.CATALOG_VERSIONS entry is unchanged since the
-# last sync (bump it when you edit a domain); force="true" rebuilds all.
-# Needs Postgres (just up + db-migrate) and the embedding model.
+# tool or group (independently) whose content hash — name/description/schema/
+# exemplars — is unchanged since the last sync; no version to bump,
+# force="true" rebuilds all. Needs Postgres (just up + db-migrate) + embeddings.
 sync-tools force="false":
     uv run python -m ai_tutor.tools.catalog \
         {{ if force =~ "true" { "--force" } else { "" } }}
