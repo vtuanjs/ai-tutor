@@ -341,6 +341,15 @@ def main() -> None:
         for violation in threshold_violations:
             print(f"  {violation}")
 
+    # This is a short-lived CLI process, not a long-running server — flush
+    # explicitly rather than relying solely on Langfuse's atexit-registered
+    # shutdown, which a CI runner can cut off before it completes if the
+    # step/job is torn down promptly after this process would otherwise exit.
+    if os.environ.get("LANGFUSE_PUBLIC_KEY"):
+        from langfuse import get_client
+
+        get_client().flush()
+
     raise SystemExit(1 if failed or threshold_violations else 0)
 
 
