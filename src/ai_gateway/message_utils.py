@@ -3,9 +3,10 @@ provider client — no provider SDK calls, no gateway state."""
 
 from typing import Any, Sequence
 
-from langchain_core.messages import BaseMessage, SystemMessage
+from langchain_core.messages import BaseMessage, SystemMessage, ToolMessage
 
 from ai_gateway.providers import Provider
+from pkg.utils import wrap_untrusted_data
 
 
 def messages_have_image(messages: Sequence[BaseMessage] | str) -> bool:
@@ -52,6 +53,29 @@ def usage_from_result(result: Any) -> tuple[int | None, int | None]:
     if not usage:
         return None, None
     return usage.get("input_tokens"), usage.get("output_tokens")
+
+
+def wrap_tool_outputs(messages: Sequence[BaseMessage] | str) -> Sequence[BaseMessage] | str:
+    """Delimit every `ToolMessage`'s content as untrusted data before it
+    reaches a provider — defense-in-depth against indirect prompt injection
+    (a tool result that echoes back text containing an override phrase).
+    Applied here, the single choke point every call passes through, rather
+    than at each `ToolMessage`-constructing call site, so callers that reuse
+    a tool observation's raw `content` for other purposes (e.g. relaying an
+    escalation result verbatim to the user) are unaffected — only the copy
+    sent to the provider is wrapped. Returns a new list; never mutates the
+    caller's messages, for the same reason `apply_prompt_caching` doesn't."""
+    if isinstance(messages, str):
+        return messages
+    result = list(messages)
+    for i, message in enumerate(result):
+        if isinstance(message, ToolMessage) and isinstance(message.content, str):
+            result[i] = ToolMessage(
+                content=wrap_untrusted_data(message.content),
+                tool_call_id=message.tool_call_id,
+                name=message.name,
+            )
+    return result
 
 
 def apply_prompt_caching(

@@ -112,8 +112,9 @@
           "topic": "prompt injection & defenses",
           "status": "partial",
           "action": "implement_now",
-          "evidence": "PromptInjectionFilter (heuristic phrase patterns, block-before-tokens) implemented 2026-07-03 with tests; least-privilege tools (read-only, whitelisted registry); injection cases in the golden set with a deterministic 'blocked_by_guardrail' criterion (2026-07-04).",
-          "gap": "Input-side direct injection only \u2014 no delimiting/labeling of tool results as data-not-instructions; golden-set injection cases not yet a hard CI gate.",
+          "completed": "2026-07-08",
+          "evidence": "PromptInjectionFilter (heuristic phrase patterns, block-before-tokens) implemented 2026-07-03 with tests; least-privilege tools (read-only, whitelisted registry); injection cases in the golden set with a deterministic 'blocked_by_guardrail' criterion (2026-07-04). 2026-07-08: every ToolMessage's content is now delimited as untrusted data (pkg.utils.wrap_untrusted_data) at the gateway's single choke point (ai_gateway.message_utils.wrap_tool_outputs, applied in both AIGateway.chat/stream alongside apply_prompt_caching) before it reaches a provider \u2014 defense-in-depth against indirect injection via a tool result that echoes back an override phrase. Wrapping happens only on the copy sent to the provider, not the stored/relayed ToolMessage, so TutorFlow's verbatim-escalation-relay path (_force_escalation, _repair_if_escalation_dropped) is unaffected. Tests in test_gateway.py and test_pkg_utils.py.",
+          "gap": "Golden-set injection cases still not a hard CI gate; no case yet exercises a tool result carrying an injected instruction end-to-end.",
           "reason": "Grow the injection case set; indirect injection matters more once RAG ingests third-party content."
         },
         {

@@ -38,6 +38,7 @@ from ai_gateway.message_utils import (
     messages_have_image,
     prompt_chars,
     usage_from_result,
+    wrap_tool_outputs,
 )
 from ai_gateway.model_selection import candidate_models, clamp_max_tokens
 from ai_gateway.models import estimate_tokens
@@ -310,7 +311,9 @@ class AIGateway:
                 client = client.bind_tools(
                     tools, **({"tool_choice": tool_choice} if tool_choice else {})
                 )
-            cached_messages = apply_prompt_caching(messages, parse_provider(provider))
+            cached_messages = apply_prompt_caching(
+                wrap_tool_outputs(messages), parse_provider(provider)
+            )
             start = time.monotonic()
             ttft_ms: float | None = None
             emitted = False
@@ -438,7 +441,7 @@ class AIGateway:
             method = structured_output_method(provider_enum)
             client = client.with_structured_output(schema, **({"method": method} if method else {}))
 
-        cached_messages = apply_prompt_caching(messages, provider_enum)
+        cached_messages = apply_prompt_caching(wrap_tool_outputs(messages), provider_enum)
         call_kwargs = _with_gateway_provider_metadata(invoke_kwargs, provider)
 
         last_exc: Exception | None = None
