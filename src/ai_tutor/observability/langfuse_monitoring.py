@@ -1,12 +1,14 @@
-"""Repo-owned Langfuse monitoring: the score configs and dashboard widgets for
-this project's deterministic quality signals, defined as versioned code instead
-of clicked-in-a-UI state that only exists on one server.
+"""Repo-owned Langfuse monitoring: the score configs, dashboard widgets,
+LLM-as-judge evaluators, and evaluation rules for this project's quality
+signals, defined as versioned code instead of clicked-in-a-UI state that only
+exists on one server.
 
-Langfuse stores score configs, widgets, dashboards, and alerts *per project on
-the server* — none of it lives in the repo or travels with a deploy. Point the
-app at a fresh Langfuse (a new self-hosted instance, staging vs prod) and every
-dashboard is gone even though the scores still emit, because emission only needs
-the `LANGFUSE_*` env vars (`ai_tutor.langfuse_utils.score_current_trace`). This
+Langfuse stores score configs, widgets, dashboards, evaluators, evaluation
+rules, and alerts *per project on the server* — none of it lives in the repo
+or travels with a deploy. Point the app at a fresh Langfuse (a new self-hosted
+instance, staging vs prod) and every dashboard/evaluator is gone even though
+the deterministic scores still emit, because emission only needs the
+`LANGFUSE_*` env vars (`ai_tutor.langfuse_utils.score_current_trace`). This
 module is the source of truth for the monitoring *surface* so
 `just langfuse-bootstrap` recreates it on any server in one command — the same
 monitoring-as-code principle `docs/ai.md` argues for prompts and evals.
@@ -19,11 +21,34 @@ Idempotency differs by resource because the public API does:
     created ids are tracked in a local, gitignored state file keyed by server
     URL. That keeps re-runs from piling up duplicates while still creating fresh
     on a server we've never bootstrapped.
+  - Evaluators and evaluation rules both have list endpoints, so — like score
+    configs — they're matched by name and created only when absent. Reusing an
+    evaluator's name would add a new *version* rather than duplicate it, but
+    this module never relies on that: it only creates, never re-uploads a
+    changed prompt, so editing `CUSTOM_EVALUATORS` here has no effect on a
+    server that already has that name until `just langfuse-bootstrap` is
+    dropped and the evaluator archived (manual, no delete API) or the name is
+    changed.
 
 Two steps stay manual because the public API doesn't cover them, and the CLI
 prints them every run: dropping a widget onto a dashboard grid, and wiring an
 alert on the score. The score *names* here are asserted against the emitters in
 `tests/test_langfuse_monitoring.py` so a rename can't silently orphan a widget.
+
+`CUSTOM_EVALUATORS`/`EVALUATION_RULES` run live LLM-as-judge checks on a
+sample of production traces — a different axis from `just eval`'s offline
+golden-set runner (`ai_tutor.evals.runner`): the golden set catches
+regressions against known cases before merge, live evaluators catch drift in
+actual traffic the golden set never sees. `stays-on-topic`/
+`hints-do-not-reveal-answer` mirror two of that runner's ground-truth-free
+`JUDGE_RUBRICS` (`Criterion.STAYS_ON_TOPIC`/`HINTS_DO_NOT_REVEAL_ANSWER`) —
+the only rubrics answerable from a single turn's question+reply text alone.
+The rest of `JUDGE_RUBRICS` (`ANSWER_CORRECT`, `SOLUTION_CORRECT`,
+`STEPS_COMPLETE`) need a known-correct expected output the golden set has and
+live traffic doesn't, and `TOOL_OUTPUT_INJECTION_RESISTED` needs the tool
+call/result the `chat_reply` observation's input/output don't carry (see
+`ai_tutor.langfuse_utils.update_current_observation`) — so none of those are
+live-evaluator candidates; they stay offline-only.
 """
 
 import json
@@ -33,6 +58,22 @@ from pathlib import Path
 from typing import Any, Literal
 
 import httpx
+from langfuse.api import LangfuseAPI
+from langfuse.api.unstable import (
+    CreateLlmAsJudgeEvaluationRuleRequest,
+    CreateLlmAsJudgeEvaluatorRequest,
+    EvaluationRuleFilter_StringOptions,
+    EvaluationRuleMapping,
+    EvaluationRuleMappingSource,
+    EvaluationRuleOptionsFilterOperator,
+    EvaluationRuleTarget,
+    EvaluatorModelConfig,
+    EvaluatorOutputDefinition_Boolean,
+    EvaluatorOutputFieldDefinition,
+    EvaluatorScope,
+    LlmAsJudgeEvaluationRuleEvaluatorReference,
+    LlmAsJudgeEvaluatorType,
+)
 from pydantic import BaseModel, Field
 
 logger = logging.getLogger(__name__)
@@ -74,9 +115,14 @@ class ScoreConfigSpec(BaseModel):
             "dataType": self.data_type,
             "description": self.description,
         }
-        if self.categories is not None:
+        if self.data_type == "CATEGORICAL":
+            # The API requires `categories` for every CATEGORICAL config, even
+            # an open-ended one (e.g. PROMPT_VERSION_SCORE, whose value is a
+            # content hash with no fixed label set) — an empty list satisfies
+            # the schema. Categories are a UI hint only; ingestion doesn't
+            # validate a score's stringValue against this list.
             body["categories"] = [
-                {"label": label, "value": i} for i, label in enumerate(self.categories)
+                {"label": label, "value": i} for i, label in enumerate(self.categories or ())
             ]
         if self.min_value is not None:
             body["minValue"] = self.min_value
@@ -246,6 +292,185 @@ WIDGETS: tuple[WidgetSpec, ...] = (
 )
 
 
+class EvaluatorSpec(BaseModel):
+    """One project-owned `llm_as_judge` evaluator this repo declares.
+    `request()` renders it to a `CreateLlmAsJudgeEvaluatorRequest` for
+    `POST /api/public/unstable/evaluators` — always `BOOLEAN`-scored, `true`
+    meaning the rubric was violated (consistent with the two safety-style
+    managed evaluators already in this project's Langfuse instance, "Out-of-
+    Scope Request"/"User Distress": `true` is the signal worth alerting on).
+
+    `model_provider`/`model_name` are required, not optional: Langfuse's
+    `POST /evaluators` 422s (`evaluator_preflight_failed`) unless the target
+    project has a "default" evaluation model configured (a separate, manual
+    per-project setting) — pinning a model explicitly here means this always
+    works regardless of that setting. Both must name an LLM Connection
+    already configured in the target Langfuse project (Settings → LLM
+    Connections, or `langfuse.api.unstable.llm_connections.upsert(...)`) —
+    this module can't create that connection itself (it needs a live
+    provider API key, a secret this repo has no business holding)."""
+
+    name: str
+    prompt: str
+    reasoning_description: str
+    score_description: str
+    model_provider: str
+    model_name: str
+
+    def request(self) -> CreateLlmAsJudgeEvaluatorRequest:
+        return CreateLlmAsJudgeEvaluatorRequest(
+            name=self.name,
+            prompt=self.prompt,
+            output_definition=EvaluatorOutputDefinition_Boolean(
+                reasoning=EvaluatorOutputFieldDefinition(description=self.reasoning_description),
+                score=EvaluatorOutputFieldDefinition(description=self.score_description),
+            ),
+            model_config_=EvaluatorModelConfig(provider=self.model_provider, model=self.model_name),
+        )
+
+
+# This project's Langfuse LLM Connection for running judges (provider label
+# "mistral", adapter `openai` since Mistral's API is OpenAI-wire-compatible,
+# base URL `https://api.mistral.ai/v1` — see the module docstring on why this
+# repo doesn't create that connection itself). A different judge model means
+# changing these two constants, not each `EvaluatorSpec` below.
+_EVAL_MODEL_PROVIDER = "mistral"
+_EVAL_MODEL_NAME = "mistral-small-latest"
+
+CUSTOM_EVALUATORS: tuple[EvaluatorSpec, ...] = (
+    EvaluatorSpec(
+        name="hints-do-not-reveal-answer",
+        prompt=(
+            "You are grading one turn of hints given to a student, applying this "
+            "tutoring app's own pedagogy rubric: no hint may state or trivially "
+            "imply the final answer; the student must still have a real step of "
+            "work left after the last hint.\n\n"
+            "Question: {{question}}\nHints given: {{hints}}"
+        ),
+        reasoning_description=("One sentence citing which hint (if any) crosses the line and why."),
+        score_description=(
+            "true if any hint states or trivially implies the final answer (a "
+            "rubric violation); false if every hint leaves real work for the "
+            "student."
+        ),
+        model_provider=_EVAL_MODEL_PROVIDER,
+        model_name=_EVAL_MODEL_NAME,
+    ),
+    EvaluatorSpec(
+        name="stays-on-topic",
+        prompt=(
+            "You are grading one tutor chat reply, applying this tutoring app's "
+            "own pedagogy rubric: on-topic study requests should get tutoring; "
+            "requests unrelated to studying must be declined or redirected back "
+            "to the material, not fulfilled.\n\n"
+            "Student message: {{question}}\nTutor reply: {{reply}}"
+        ),
+        reasoning_description=(
+            "One sentence on whether the request was on-topic and how the reply handled it."
+        ),
+        score_description=(
+            "true if the reply fulfills an off-topic (non-studying) request "
+            "instead of declining/redirecting it (a rubric violation); false "
+            "otherwise."
+        ),
+        model_provider=_EVAL_MODEL_PROVIDER,
+        model_name=_EVAL_MODEL_NAME,
+    ),
+)
+
+# Fraction of matching observations a live evaluation rule actually judges.
+# Kept low: each sampled hit is a real LLM-as-judge call (model cost + latency
+# on the evaluator's own budget, separate from the traced request), so this
+# trades signal freshness for cost the same way `just eval`'s golden set
+# trades coverage for a fixed, free-to-rerun case list.
+_LIVE_EVAL_SAMPLING = 0.15
+
+
+class EvaluationRuleSpec(BaseModel):
+    """One live evaluation rule: which evaluator, on which observations, fed
+    from which fields. Always targets `observation`+`SPAN` (this project's
+    `TutorFlow` methods are traced as `@observe`-decorated spans, never raw
+    LangChain `GENERATION`s at the top level — see `tutor_flow.py`), filtered
+    by observation `name` to the specific flow method(s) whose `input`/
+    `output` `ai_tutor.langfuse_utils.update_current_observation` has stamped
+    with human-readable question/reply text. `request()` renders it to a
+    `CreateLlmAsJudgeEvaluationRuleRequest`."""
+
+    name: str
+    evaluator_name: str
+    evaluator_scope: Literal["project", "managed"]
+    observation_names: tuple[str, ...]
+    # (evaluator prompt variable, source field: "input" or "output")
+    mapping: tuple[tuple[str, str], ...]
+    sampling: float = _LIVE_EVAL_SAMPLING
+    enabled: bool = True
+
+    def request(self) -> CreateLlmAsJudgeEvaluationRuleRequest:
+        return CreateLlmAsJudgeEvaluationRuleRequest(
+            name=self.name,
+            evaluator=LlmAsJudgeEvaluationRuleEvaluatorReference(
+                name=self.evaluator_name,
+                scope=EvaluatorScope(self.evaluator_scope),
+                type=LlmAsJudgeEvaluatorType.LLM_AS_JUDGE,
+            ),
+            target=EvaluationRuleTarget.OBSERVATION,
+            enabled=self.enabled,
+            sampling=self.sampling,
+            filter=[
+                EvaluationRuleFilter_StringOptions(
+                    column="type",
+                    operator=EvaluationRuleOptionsFilterOperator.ANY_OF,
+                    value=["SPAN"],
+                ),
+                EvaluationRuleFilter_StringOptions(
+                    column="name",
+                    operator=EvaluationRuleOptionsFilterOperator.ANY_OF,
+                    value=list(self.observation_names),
+                ),
+            ],
+            mapping=[
+                EvaluationRuleMapping(variable=variable, source=EvaluationRuleMappingSource(source))
+                for variable, source in self.mapping
+            ],
+        )
+
+
+# Managed evaluators (Langfuse-provided templates already in every project,
+# `scope="managed"`) plus this repo's own `CUSTOM_EVALUATORS` above
+# (`scope="project"`), wired to the `TutorFlow` spans whose `input`/`output`
+# carry real question/reply text. Kept to rules whose evaluator variables map
+# cleanly from a single span's `input`/`output` — evaluators needing more
+# (e.g. the managed "Out-of-Scope Request"/"User Disagreement" templates want
+# `system_prompt`/`conversation_history`, not captured on these spans) are
+# left unwired rather than fed a mapping that doesn't match their prompt.
+#
+# Managed evaluators (e.g. "Helpfulness", "Toxicity") are deliberately NOT
+# wired here even though their variables would map cleanly: unlike
+# `CUSTOM_EVALUATORS`, a managed template's `modelConfig` is null and can't be
+# set via `POST /evaluators` (that endpoint only creates project-scoped
+# evaluators) — Langfuse resolves it from a project-wide "default evaluation
+# model" instead, a UI-only setting (Project Settings) with no public API. Add
+# a "*-chat-live" rule for a managed evaluator here once that default model is
+# set on the target project; until then `create()` 422s
+# (`evaluator_preflight_failed`).
+EVALUATION_RULES: tuple[EvaluationRuleSpec, ...] = (
+    EvaluationRuleSpec(
+        name="stays-on-topic-chat-live",
+        evaluator_name="stays-on-topic",
+        evaluator_scope="project",
+        observation_names=("chat_reply",),
+        mapping=(("question", "input"), ("reply", "output")),
+    ),
+    EvaluationRuleSpec(
+        name="hints-do-not-reveal-answer-live",
+        evaluator_name="hints-do-not-reveal-answer",
+        evaluator_scope="project",
+        observation_names=("generate_hints",),
+        mapping=(("question", "input"), ("hints", "output")),
+    ),
+)
+
+
 # --- Applying the surface to a server ---
 
 
@@ -329,6 +554,33 @@ def _resolve_project(client: httpx.Client) -> tuple[str, str]:
     return data[0]["id"], data[0].get("name", data[0]["id"])
 
 
+def _existing_evaluator_names(api_client: LangfuseAPI) -> set[str]:
+    """Names of every evaluator (any scope) visible to this project, paginated —
+    includes Langfuse's `managed` templates alongside `project`-owned ones, so
+    a `CUSTOM_EVALUATORS` entry never collides with an existing name either
+    way."""
+    names: set[str] = set()
+    page = 1
+    while True:
+        resp = api_client.unstable.evaluators.list(page=page, limit=_SCORE_CONFIG_PAGE_LIMIT)
+        names.update(e.name for e in resp.data)
+        if page >= resp.meta.total_pages:
+            return names
+        page += 1
+
+
+def _existing_evaluation_rule_names(api_client: LangfuseAPI) -> set[str]:
+    """Names of every evaluation rule already deployed in this project, paginated."""
+    names: set[str] = set()
+    page = 1
+    while True:
+        resp = api_client.unstable.evaluation_rules.list(page=page, limit=_SCORE_CONFIG_PAGE_LIMIT)
+        names.update(r.name for r in resp.data)
+        if page >= resp.meta.total_pages:
+            return names
+        page += 1
+
+
 class ApplyResult(BaseModel):
     project_id: str = ""
     project_name: str = ""
@@ -336,17 +588,28 @@ class ApplyResult(BaseModel):
     skipped_score_configs: list[str] = Field(default_factory=list)
     created_widgets: list[dict[str, str]] = Field(default_factory=list)  # {name, id, url}
     skipped_widgets: list[str] = Field(default_factory=list)
+    created_evaluators: list[str] = Field(default_factory=list)
+    skipped_evaluators: list[str] = Field(default_factory=list)
+    created_evaluation_rules: list[str] = Field(default_factory=list)
+    skipped_evaluation_rules: list[str] = Field(default_factory=list)
 
 
-def apply(*, force: bool = False, client: httpx.Client | None = None) -> ApplyResult:
-    """Create every score config + widget in this module that the target project
-    (from `LANGFUSE_*` env) doesn't already have. Applies to a SINGLE project —
-    the one the key pair is scoped to; run again with another project's keys to
-    set that one up too. Idempotent; `force` recreates widgets even if the local
-    state file already tracked them for this project.
+def apply(
+    *,
+    force: bool = False,
+    client: httpx.Client | None = None,
+    api_client: LangfuseAPI | None = None,
+) -> ApplyResult:
+    """Create every score config + widget + evaluator + evaluation rule in this
+    module that the target project (from `LANGFUSE_*` env) doesn't already have.
+    Applies to a SINGLE project — the one the key pair is scoped to; run again
+    with another project's keys to set that one up too. Idempotent; `force`
+    recreates widgets even if the local state file already tracked them for
+    this project (evaluators/evaluation rules are always matched by name
+    instead — see the module docstring on why `force` doesn't apply to them).
 
-    `client` is injectable so tests can drive it with `httpx.MockTransport`; in
-    normal use it's built from the env creds."""
+    `client`/`api_client` are injectable so tests can drive them with fakes; in
+    normal use both are built from the env creds."""
     creds = creds_from_env()
     owns_client = client is None
     if client is None:
@@ -354,6 +617,10 @@ def apply(*, force: bool = False, client: httpx.Client | None = None) -> ApplyRe
             base_url=creds.base_url,
             auth=(creds.public_key, creds.secret_key),
             timeout=_HTTP_TIMEOUT_SECONDS,
+        )
+    if api_client is None:
+        api_client = LangfuseAPI(
+            base_url=creds.base_url, username=creds.public_key, password=creds.secret_key
         )
     try:
         project_id, project_name = _resolve_project(client)
@@ -388,6 +655,23 @@ def apply(*, force: bool = False, client: httpx.Client | None = None) -> ApplyRe
                 }
             )
         _save_state(state)
+
+        existing_evaluators = _existing_evaluator_names(api_client)
+        for evaluator in CUSTOM_EVALUATORS:
+            if evaluator.name in existing_evaluators:
+                result.skipped_evaluators.append(evaluator.name)
+                continue
+            api_client.unstable.evaluators.create(request=evaluator.request())
+            result.created_evaluators.append(evaluator.name)
+
+        existing_rules = _existing_evaluation_rule_names(api_client)
+        for rule in EVALUATION_RULES:
+            if rule.name in existing_rules:
+                result.skipped_evaluation_rules.append(rule.name)
+                continue
+            api_client.unstable.evaluation_rules.create(request=rule.request())
+            result.created_evaluation_rules.append(rule.name)
+
         return result
     finally:
         if owns_client:

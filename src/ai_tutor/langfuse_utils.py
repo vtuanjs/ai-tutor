@@ -46,6 +46,26 @@ def score_current_trace(
         logger.debug("langfuse score_current_trace failed", exc_info=True)
 
 
+def update_current_observation(
+    *, input: object | None = None, output: object | None = None
+) -> None:
+    """Stamp the observation currently in scope with the human-readable
+    input/output a live Langfuse evaluation rule should judge. The `@observe`
+    decorator on `TutorFlow.chat_reply`/`generate_hints`/`generate_solution`
+    auto-captures each method's *args* as input — but these take none (their
+    real input is `self.state`) — so without this call the observation's
+    input is an empty `{"args": [], "kwargs": {}}` and its output is the
+    internal return type (e.g. the full produced-message list for chat, not
+    the reply text), neither usable as an evaluator variable. Same keyless
+    gate/best-effort contract as `score_current_trace`."""
+    if not os.environ.get("LANGFUSE_PUBLIC_KEY"):
+        return
+    try:
+        get_client().update_current_observation(input=input, output=output)
+    except Exception:  # noqa: BLE001 — annotation must never break the traced call
+        logger.debug("langfuse update_current_observation failed", exc_info=True)
+
+
 def update_current_span(*, name: str | None = None, metadata: dict | None = None) -> None:
     """Rename/annotate the span currently in scope (the enclosing `@observe`
     call). Used by the eval runner to stamp each case's trace with its case

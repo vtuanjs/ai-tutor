@@ -28,6 +28,14 @@ def main() -> None:
         print(f"  + widget created: {w['name']}  {w['url'] or w['id']}")
     for name in result.skipped_widgets:
         print(f"  = widget tracked: {name} (use --force to recreate)")
+    for name in result.created_evaluators:
+        print(f"  + evaluator created: {name}")
+    for name in result.skipped_evaluators:
+        print(f"  = evaluator exists:  {name}")
+    for name in result.created_evaluation_rules:
+        print(f"  + evaluation rule created: {name}")
+    for name in result.skipped_evaluation_rules:
+        print(f"  = evaluation rule exists:  {name}")
 
     if result.created_widgets:
         print(

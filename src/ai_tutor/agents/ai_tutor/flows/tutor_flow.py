@@ -16,7 +16,7 @@ from langfuse import observe
 from ai_tutor.agents.ai_tutor.context import TutorContext
 from ai_tutor.agents.ai_tutor.memory import condense_history
 from ai_tutor.examples.retriever import ExampleRetriever, format_examples
-from ai_tutor.langfuse_utils import score_current_trace
+from ai_tutor.langfuse_utils import score_current_trace, update_current_observation
 from ai_tutor.agents.ai_tutor.state import TutorState
 from ai_tutor.status import StatusStage, emit_status, emit_token
 from ai_gateway import AIGateway, GatewayError, get_gateway
@@ -94,6 +94,7 @@ class TutorFlow:
             [question, self.state.student_attempt], self.context.hint_guardrail_names
         )
         if blocked:
+            update_current_observation(input=question, output=GUARDRAIL_REFUSAL)
             return HintOutput(hints=[GUARDRAIL_REFUSAL])
         tool_context = await self._gather_tool_context(
             question=question or "",
@@ -117,7 +118,7 @@ class TutorFlow:
             ),
             gateway=self.gateway,
         )
-        return await module.run(
+        result = await module.run(
             HintInput(
                 question=question or "",
                 student_attempt=student_attempt,
@@ -127,6 +128,8 @@ class TutorFlow:
             ),
             config=config,
         )
+        update_current_observation(input=question, output="\n".join(result.hints))
+        return result
 
     @observe(name="generate_solution")
     async def generate_solution(self, *, config: dict | None = None) -> SolutionOutput:
@@ -140,6 +143,7 @@ class TutorFlow:
             [question], self.context.solution_guardrail_names
         )
         if blocked:
+            update_current_observation(input=question, output=GUARDRAIL_REFUSAL)
             return SolutionOutput(overview=GUARDRAIL_REFUSAL, steps=[], final_answer="")
         question = question or ""
         tool_context = await self._gather_tool_context(
@@ -166,7 +170,7 @@ class TutorFlow:
             ),
             gateway=self.gateway,
         )
-        return await module.run(
+        result = await module.run(
             SolutionInput(
                 question=question,
                 image_url=self.state.question_image_url,
@@ -175,6 +179,8 @@ class TutorFlow:
             ),
             config=config,
         )
+        update_current_observation(input=question, output=result.final_answer)
+        return result
 
     @observe(name="chat_reply")
     async def chat_reply(self, *, config: dict | None = None) -> list[BaseMessage]:
@@ -203,6 +209,9 @@ class TutorFlow:
         emit_status(StatusStage.ORCHESTRATING)
         blocked = await self._apply_input_guardrails(history)
         if blocked is not None:
+            update_current_observation(
+                input=self._latest_user_text(history), output=self._content_text(blocked.content)
+            )
             return [blocked]
 
         # Rolling-summary memory: condense old turns so long threads stop
@@ -320,8 +329,14 @@ class TutorFlow:
                     forced = await self._force_escalation(escalation_query, tools_by_name)
                     if forced is not None:
                         request, observation = forced
-                        return [request, observation, AIMessage(content=str(observation.content))]
-                return [*produced, self._repair_if_escalation_dropped(produced, reply)]
+                        final = AIMessage(content=str(observation.content))
+                        update_current_observation(
+                            input=query, output=self._content_text(final.content)
+                        )
+                        return [request, observation, final]
+                final = self._repair_if_escalation_dropped(produced, reply)
+                update_current_observation(input=query, output=self._content_text(final.content))
+                return [*produced, final]
 
             logger.info(
                 "tool-loop round %d: tool calls requested=%s",
@@ -390,7 +405,9 @@ class TutorFlow:
                 logger.warning("Final post-tool-loop gateway call failed; no model available")
                 raise
             reply = AIMessage(content="".join(chunks))
-        return [*produced, self._repair_if_escalation_dropped(produced, reply)]
+        final = self._repair_if_escalation_dropped(produced, reply)
+        update_current_observation(input=query, output=self._content_text(final.content))
+        return [*produced, final]
 
     async def _stream_round(
         self,
