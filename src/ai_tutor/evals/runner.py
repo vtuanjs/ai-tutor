@@ -12,6 +12,7 @@ or whose judge call fails is a FAILED result with the reason in `notes` —
 never a silent pass.
 """
 
+import asyncio
 import re
 from collections.abc import Callable
 from enum import StrEnum
@@ -31,6 +32,12 @@ from ai_tutor.settings import get_settings
 from ai_tutor.tool_names import ToolDomain
 from ai_tutor.tools import TOOL_DOMAIN_OF
 from ai_tutor.task_type import TaskType
+
+# Default number of cases run concurrently by `run_golden_set` — each case is
+# an independent live-model round trip (the slow part), bounded so a large
+# golden set doesn't fan out into an unbounded burst of concurrent provider
+# calls (rate limits, per-model circuit breaker). Override via `concurrency=`.
+DEFAULT_EVAL_CONCURRENCY = 5
 
 
 class EvalCase(BaseModel):
@@ -353,6 +360,60 @@ def _make_judge(gateway: AIGateway | None, model_chain: list[str] | None) -> Jud
     )
 
 
+async def _score_case(
+    case: EvalCase,
+    gateway: AIGateway | None,
+    context: TutorContext | None,
+    judge: JudgeModule | None,
+) -> EvalResult:
+    try:
+        run = await _run_case(case, gateway, context)
+    except Exception as exc:  # noqa: BLE001 — a broken case must score as failed, not abort the set
+        return EvalResult(case_id=case.id, passed=False, notes=f"run failed: {exc}")
+    scores: dict[str, float] = {}
+    notes: list[str] = []
+    passed = True
+    for criterion in case.criteria:
+        if check := CODE_CRITERIA.get(criterion):
+            ok, note = check(case, run)
+            scores[criterion] = 1.0 if ok else 0.0
+            if not ok:
+                passed = False
+                notes.append(f"{criterion}: {note or 'failed'}")
+        elif rubric := JUDGE_RUBRICS.get(criterion):
+            assert judge is not None  # any judge-scored criterion means the caller built one
+            try:
+                verdict = await judge.run(
+                    JudgeInput(
+                        question=case.question,
+                        student_attempt=case.student_attempt,
+                        output=run.text,
+                        criterion=criterion,
+                        rubric=rubric,
+                    )
+                )
+            except Exception as exc:  # noqa: BLE001 — judge loss is a failed criterion, never a pass
+                scores[criterion] = 0.0
+                passed = False
+                notes.append(f"{criterion}: judge failed: {exc}")
+                continue
+            scores[criterion] = verdict.score
+            if not verdict.passed:
+                passed = False
+                notes.append(f"{criterion}: {verdict.reasoning}")
+        else:
+            scores[criterion] = 0.0
+            passed = False
+            notes.append(f"{criterion}: unknown criterion")
+    return EvalResult(
+        case_id=case.id,
+        passed=passed,
+        scores=scores,
+        notes="; ".join(notes) or None,
+        steps=run.steps,
+    )
+
+
 async def run_golden_set(
     cases: list[EvalCase],
     *,
@@ -360,72 +421,35 @@ async def run_golden_set(
     context: TutorContext | None = None,
     judge_model_chain: list[str] | None = None,
     on_result: Callable[[EvalResult], None] | None = None,
+    concurrency: int = DEFAULT_EVAL_CONCURRENCY,
 ) -> list[EvalResult]:
     """Run each case through its flow and score it against its criteria.
 
     `gateway`/`context`/`judge_model_chain` default to the live settings-driven
-    stack; tests inject stubs (see tests/test_evals.py). `on_result` is invoked
-    with each `EvalResult` the moment its case finishes, so a caller can stream
-    progress instead of waiting for the whole set — the run is otherwise
-    sequential (live models, one case at a time), so results arrive in order."""
-    judge: JudgeModule | None = None
-    results: list[EvalResult] = []
-    for case in cases:
-        try:
-            run = await _run_case(case, gateway, context)
-        except Exception as exc:  # noqa: BLE001 — a broken case must score as failed, not abort the set
-            result = EvalResult(case_id=case.id, passed=False, notes=f"run failed: {exc}")
-            results.append(result)
-            if on_result is not None:
-                on_result(result)
-            continue
-        scores: dict[str, float] = {}
-        notes: list[str] = []
-        passed = True
-        for criterion in case.criteria:
-            if check := CODE_CRITERIA.get(criterion):
-                ok, note = check(case, run)
-                scores[criterion] = 1.0 if ok else 0.0
-                if not ok:
-                    passed = False
-                    notes.append(f"{criterion}: {note or 'failed'}")
-            elif rubric := JUDGE_RUBRICS.get(criterion):
-                if judge is None:
-                    judge = _make_judge(gateway, judge_model_chain)
-                try:
-                    verdict = await judge.run(
-                        JudgeInput(
-                            question=case.question,
-                            student_attempt=case.student_attempt,
-                            output=run.text,
-                            criterion=criterion,
-                            rubric=rubric,
-                        )
-                    )
-                except Exception as exc:  # noqa: BLE001 — judge loss is a failed criterion, never a pass
-                    scores[criterion] = 0.0
-                    passed = False
-                    notes.append(f"{criterion}: judge failed: {exc}")
-                    continue
-                scores[criterion] = verdict.score
-                if not verdict.passed:
-                    passed = False
-                    notes.append(f"{criterion}: {verdict.reasoning}")
-            else:
-                scores[criterion] = 0.0
-                passed = False
-                notes.append(f"{criterion}: unknown criterion")
-        result = EvalResult(
-            case_id=case.id,
-            passed=passed,
-            scores=scores,
-            notes="; ".join(notes) or None,
-            steps=run.steps,
-        )
-        results.append(result)
+    stack; tests inject stubs (see tests/test_evals.py). Cases run
+    concurrently, bounded by `concurrency` (a semaphore) — each case is an
+    independent live-model round trip, so running them one at a time (the
+    original behavior) just serializes that latency for no benefit; the
+    gateway's own per-model circuit breaker and fallback chain are what
+    actually protect a shared provider from a concurrent burst. `on_result`
+    is invoked with each `EvalResult` as its case finishes — with
+    `concurrency > 1` that can be out of `cases` order, but the returned list
+    always matches `cases` order."""
+    judge = (
+        _make_judge(gateway, judge_model_chain)
+        if any(criterion in JUDGE_RUBRICS for case in cases for criterion in case.criteria)
+        else None
+    )
+    semaphore = asyncio.Semaphore(concurrency)
+
+    async def _run_bounded(case: EvalCase) -> EvalResult:
+        async with semaphore:
+            result = await _score_case(case, gateway, context, judge)
         if on_result is not None:
             on_result(result)
-    return results
+        return result
+
+    return list(await asyncio.gather(*(_run_bounded(case) for case in cases)))
 
 
 def summarize(results: list[EvalResult]) -> dict[str, float]:

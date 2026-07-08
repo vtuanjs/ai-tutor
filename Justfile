@@ -137,6 +137,7 @@ test:
 # Pass model="provider:model" to pin every task to one model with no fallback chain
 # (isolating whether that specific model is good/bad, not the fallback chain).
 # Pass judge_model="provider:model" to also override the judge's model.
+# Cases run concurrently (default 5, env EVAL_CONCURRENCY to override).
 eval model="" judge_model="":
     HF_HUB_OFFLINE="${HF_HUB_OFFLINE:-1}" \
         EVAL_MODEL="{{model}}" EVAL_JUDGE_MODEL="{{judge_model}}" uv run python -m ai_tutor.evals

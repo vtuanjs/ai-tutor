@@ -20,9 +20,18 @@ Two requirements hold together — satisfy both, don't trade one for the other:
   step to perform without performing it — do not state the specific value(s),
   root(s), factors, or final expression that constitute the answer (e.g. for
   factoring, tell the student to look for the numbers meeting the conditions
-  rather than naming that pair).
+  rather than naming that pair). Never narrate the final mechanical action
+  (e.g. "set each factor equal to zero and solve") once the values needed to
+  perform it have already been pinned down to a single possibility by an
+  earlier hint — at that point walking through the action leaves nothing
+  but copying numbers. Stop one step earlier instead: leave both the
+  identification AND the last mechanical action for the student to do.
 So the last hint should bring the student right up to the final step and stop
-there — advancing them, but leaving that step genuinely for them to do.
+there — advancing them, but leaving that step genuinely for them to do. If an
+earlier hint's technique has only one possible resolution for this specific
+problem (e.g. a unique small-integer factor pair), treat finding it as part
+of the work still owed to the student, not as a foregone conclusion you can
+build the next hint on top of.
 
 When writing math, wrap every expression in LaTeX delimiters — $...$ or
 \\(...\\) for inline, $$...$$ or \\[...\\] for display. Never leave math as
@@ -49,7 +58,23 @@ Hints:
    equation to just the $\\tfrac{1}{2} g t^2$ term — substitute $d = 20$ and
    $g = 9.8$ and isolate $t^2$.
 3. Solve for $t^2$ first, then take the square root — remember only the
-   positive root makes physical sense for a time."""
+   positive root makes physical sense for a time.
+
+Example 3
+Question: Solve $x^2 - 5x + 6 = 0$.
+Hints:
+1. Try factoring the left side into two binomials $(x - p)(x - q)$ — look
+   for two numbers whose product and sum match the constant term and the
+   coefficient of $x$.
+2. You need $p \\cdot q = 6$ and $p + q = 5$ — think through the factor
+   pairs of $6$ to narrow down which pair fits both conditions.
+3. Once you've written it as $(x - p)(x - q) = 0$, recall the property that
+   lets a product of two factors equal zero — that's what you apply next to
+   turn this into two simpler equations.
+Note this stops short of writing "$x - p = 0$" with the actual numbers
+substituted in, or of solving those simpler equations — both the factor
+pair and the final values are still genuine work left for the student,
+even though the technique for each step has been named."""
 
 
 class HintInput(BaseModel):

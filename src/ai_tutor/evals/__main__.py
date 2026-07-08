@@ -11,6 +11,7 @@ import os
 
 from ai_tutor.agents.ai_tutor.context import TutorContext
 from ai_tutor.evals.runner import (
+    DEFAULT_EVAL_CONCURRENCY,
     Criterion,
     EvalCase,
     EvalResult,
@@ -311,12 +312,15 @@ def main() -> None:
         note = f" ({result.notes})" if result.notes else ""
         print(f"[{status}] {result.case_id}{note}", flush=True)
 
+    concurrency = int(os.environ.get("EVAL_CONCURRENCY", DEFAULT_EVAL_CONCURRENCY))
+
     results = asyncio.run(
         run_golden_set(
             GOLDEN_SET,
             context=context,
             judge_model_chain=judge_model_chain,
             on_result=print_result,
+            concurrency=concurrency,
         )
     )
     failed = [r for r in results if not r.passed]
