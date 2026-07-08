@@ -20,6 +20,7 @@ from contextvars import ContextVar
 from enum import StrEnum
 
 from langchain_core.messages import AIMessage, HumanMessage
+from langfuse import observe
 from pydantic import BaseModel, Field
 
 from ai_gateway import AIGateway, get_gateway
@@ -28,7 +29,7 @@ from ai_tutor.agents.ai_tutor.context import TutorContext
 from ai_tutor.agents.ai_tutor.flows.tutor_flow import GUARDRAIL_REFUSAL, TutorFlow
 from ai_tutor.agents.ai_tutor.graph import default_context
 from ai_tutor.agents.ai_tutor.state import RoutingCommand, TutorState
-from ai_tutor.langfuse_utils import langfuse_callbacks
+from ai_tutor.langfuse_utils import langfuse_callbacks, score_current_trace, update_current_span
 from ai_tutor.modules.base import ModuleConfig
 from ai_tutor.modules.judge import DEFAULT_JUDGE_PROMPT, JudgeInput, JudgeModule
 from ai_tutor.settings import get_settings
@@ -415,12 +416,16 @@ def _make_judge(gateway: AIGateway | None, model_chain: list[str] | None) -> Jud
     )
 
 
+@observe(name="eval_case")
 async def _score_case(
     case: EvalCase,
     gateway: AIGateway | None,
     context: TutorContext | None,
     judge: JudgeModule | None,
 ) -> EvalResult:
+    update_current_span(
+        name=f"eval:{case.id}", metadata={"case_id": case.id, "task": case.task.value}
+    )
     start = time.monotonic()
     _last_attempt.set(None)
     try:
@@ -442,6 +447,7 @@ async def _score_case(
     notes: list[str] = []
     passed = True
     for criterion in case.criteria:
+        note: str | None = None
         if check := CODE_CRITERIA.get(criterion):
             ok, note = check(case, run)
             scores[criterion] = 1.0 if ok else 0.0
@@ -463,16 +469,25 @@ async def _score_case(
             except Exception as exc:  # noqa: BLE001 — judge loss is a failed criterion, never a pass
                 scores[criterion] = 0.0
                 passed = False
-                notes.append(f"{criterion}: judge failed: {exc}")
+                note = f"judge failed: {exc}"
+                notes.append(f"{criterion}: {note}")
+                score_current_trace(
+                    name=f"eval.{criterion}", value=0.0, data_type="NUMERIC", comment=note
+                )
                 continue
             scores[criterion] = verdict.score
+            note = verdict.reasoning
             if not verdict.passed:
                 passed = False
                 notes.append(f"{criterion}: {verdict.reasoning}")
         else:
             scores[criterion] = 0.0
             passed = False
-            notes.append(f"{criterion}: unknown criterion")
+            note = "unknown criterion"
+            notes.append(f"{criterion}: {note}")
+        score_current_trace(
+            name=f"eval.{criterion}", value=scores[criterion], data_type="NUMERIC", comment=note
+        )
     return EvalResult(
         case_id=case.id,
         passed=passed,

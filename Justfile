@@ -137,10 +137,18 @@ test:
 # Pass model="provider:model" to pin every task to one model with no fallback chain
 # (isolating whether that specific model is good/bad, not the fallback chain).
 # Pass judge_model="provider:model" to also override the judge's model.
+# Pass case="id1,id2" to run only those golden-set case ids instead of the whole set.
 # Cases run concurrently (default 5, env EVAL_CONCURRENCY to override).
-eval model="" judge_model="":
+# LLM_MAX_RETRIES/CIRCUIT_FAILURE_THRESHOLD default to fast-fallback (0 retries,
+# open after 1 failure) so a rate-limited/slow model in the chain doesn't burn
+# minutes per case before falling through — override either env var to get the
+# app's normal production-tuned retry/circuit behavior instead.
+eval model="" judge_model="" case="":
     HF_HUB_OFFLINE="${HF_HUB_OFFLINE:-1}" \
-        EVAL_MODEL="{{model}}" EVAL_JUDGE_MODEL="{{judge_model}}" uv run python -m ai_tutor.evals
+        LLM_MAX_RETRIES="${LLM_MAX_RETRIES:-0}" \
+        CIRCUIT_FAILURE_THRESHOLD="${CIRCUIT_FAILURE_THRESHOLD:-1}" \
+        EVAL_MODEL="{{model}}" EVAL_JUDGE_MODEL="{{judge_model}}" EVAL_CASE="{{case}}" \
+        uv run python -m ai_tutor.evals
 
 # Stress-test one domain's tool domain against the live model chain — run
 # this whenever you add a tool that could plausibly be confused with an

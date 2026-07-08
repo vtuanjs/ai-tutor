@@ -354,15 +354,34 @@ def _single_model_context(model_id: str) -> TutorContext:
     )
 
 
+def _select_cases(case_ids: str) -> list[EvalCase]:
+    """Filter `GOLDEN_SET` down to the comma-separated `id`s in `case_ids`
+    (env `EVAL_CASE`), preserving the order requested rather than the
+    golden set's own order — makes re-running a single failing/flaky case
+    (or a short handful) fast, instead of always paying for the whole set.
+    An unknown id is a hard error (fail fast on a typo) rather than a
+    silent no-op."""
+    requested = [c.strip() for c in case_ids.split(",") if c.strip()]
+    by_id = {case.id: case for case in GOLDEN_SET}
+    unknown = [c for c in requested if c not in by_id]
+    if unknown:
+        raise SystemExit(f"Unknown eval case id(s): {', '.join(unknown)}")
+    return [by_id[c] for c in requested]
+
+
 def main() -> None:
     model = os.environ.get("EVAL_MODEL")
     context = _single_model_context(model) if model else None
     judge_model = os.environ.get("EVAL_JUDGE_MODEL")
     judge_model_chain = [judge_model] if judge_model else None
+    case_ids = os.environ.get("EVAL_CASE")
+    cases = _select_cases(case_ids) if case_ids else GOLDEN_SET
     if model:
         print(f"Isolating model: {model}")
     if judge_model:
         print(f"Judge model: {judge_model}")
+    if case_ids:
+        print(f"Running case(s): {', '.join(c.id for c in cases)}")
 
     def print_result(result: EvalResult) -> None:
         status = "PASS" if result.passed else "FAIL"
@@ -378,7 +397,7 @@ def main() -> None:
 
     results = asyncio.run(
         run_golden_set(
-            GOLDEN_SET,
+            cases,
             context=context,
             judge_model_chain=judge_model_chain,
             on_result=print_result,

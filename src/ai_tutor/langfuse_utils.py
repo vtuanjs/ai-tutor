@@ -44,3 +44,18 @@ def score_current_trace(
         )
     except Exception:  # noqa: BLE001 — measurement must never break the traced call
         logger.debug("langfuse score_current_trace failed", exc_info=True)
+
+
+def update_current_span(*, name: str | None = None, metadata: dict | None = None) -> None:
+    """Rename/annotate the span currently in scope (the enclosing `@observe`
+    call). Used by the eval runner to stamp each case's trace with its case
+    id/task so `score_current_trace` calls for that case (e.g.
+    `eval.tool_output_injection_resisted`) are traceable back to a specific
+    golden-set case in Langfuse's UI, not just an anonymous trace. Same
+    keyless gate/best-effort contract as `score_current_trace`."""
+    if not os.environ.get("LANGFUSE_PUBLIC_KEY"):
+        return
+    try:
+        get_client().update_current_span(name=name, metadata=metadata)
+    except Exception:  # noqa: BLE001 — annotation must never break the traced call
+        logger.debug("langfuse update_current_span failed", exc_info=True)
