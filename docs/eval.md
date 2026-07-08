@@ -114,7 +114,7 @@ matters for all three failures below.
 fallback chain would just try the next model — but in CI there *is* no next
 model, since every cloud provider was filtered out for lacking credentials.
 This is expected, documented behavior (see `settings.py`'s comment on
-`tier_model_chains` — Ollama Cloud is the last-resort fallback, not a
+`model_chains` — Ollama Cloud is the last-resort fallback, not a
 guaranteed-available primary). **No code fix** — this is inherent to running
 CI with zero paid provider keys configured; the retry/backoff logic already
 in `AIGateway._invoke_with_retry` handles genuinely transient errors within a

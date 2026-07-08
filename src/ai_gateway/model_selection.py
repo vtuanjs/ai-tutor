@@ -6,6 +6,7 @@ from typing import Sequence
 
 from ai_gateway.client_factory import has_credentials
 from ai_gateway.errors import GatewayError
+from ai_gateway.model_tier import ModelChainName
 from ai_gateway.models import (
     MODEL_CAPABILITIES,
     MODEL_CONTEXT_WINDOW,
@@ -104,7 +105,7 @@ def candidate_models(
     prompt_tokens: int | None = None,
     max_tokens: int | None = None,
 ) -> list[str]:
-    chain = list(model_chain or settings.default_model_chain)
+    chain = list(model_chain or settings.model_chains[ModelChainName.DEFAULT])
     available = [m for m in chain if has_credentials(settings, parse_model_id(m)[0])]
     if not available:
         raise GatewayError(f"No model in chain {chain} has credentials configured; check .env")

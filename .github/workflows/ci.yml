@@ -66,13 +66,23 @@ jobs:
       # used the weak 20b model rather than matching STANDARD's floor in
       # src/ai_gateway/settings.py (no genuinely weak model in a non-light
       # chain) — fixed here too.
-      DEFAULT_MODEL_CHAIN: >-
-        ["ollama:qwen3-coder:480b-cloud", "anyapi:anthropic/claude-haiku-4.5",
+      # Renamed from four separate env vars (DEFAULT_MODEL_CHAIN,
+      # TIER_MODEL_CHAINS, ROUTER_MODEL_CHAIN, plus the unset
+      # ESCALATION_MODEL_CHAIN) to the single MODEL_CHAINS dict
+      # Settings.model_chains now reads, merged per-key over the Python
+      # defaults (Settings._merge_model_chains) rather than replacing the
+      # whole dict — so omitting a chain here (escalation, deliberately, as
+      # before) keeps its Python default instead of losing it, and a typo'd
+      # key raises a ValidationError at startup instead of being silently
+      # ignored the way a stale top-level field name (extra="ignore") bit the
+      # router chain once already, when it was renamed from the stale
+      # GROUP_TOOL_MODEL_CHAIN without updating this file.
+      MODEL_CHAINS: >-
+        {"default": ["ollama:qwen3-coder:480b-cloud", "anyapi:anthropic/claude-haiku-4.5",
         "anyapi:google/gemini-2.5-flash", "anyapi:google/gemma-4-26b-a4b-it:free",
         "groq:llama-3.3-70b-versatile", "hyperbolic:meta-llama/Llama-3.3-70B-Instruct",
-        "alibaba:qwen-plus", "github:openai/gpt-4o"]
-      TIER_MODEL_CHAINS: >-
-        {"light": ["ollama:gpt-oss:20b-cloud", "anyapi:anthropic/claude-haiku-4.5",
+        "alibaba:qwen-plus", "github:openai/gpt-4o"],
+        "light": ["ollama:gpt-oss:20b-cloud", "anyapi:anthropic/claude-haiku-4.5",
         "anyapi:google/gemini-2.5-flash", "anyapi:google/gemma-4-26b-a4b-it:free",
         "groq:llama-3.1-8b-instant", "hyperbolic:meta-llama/Llama-3.1-8B-Instruct",
         "alibaba:qwen-turbo", "github:openai/gpt-4o-mini"],
@@ -83,18 +93,11 @@ jobs:
         "heavy": ["ollama:qwen3-coder:480b-cloud", "anyapi:anthropic/claude-sonnet-5",
         "anyapi:google/gemini-2.5-pro", "anyapi:google/gemma-4-26b-a4b-it:free",
         "groq:openai/gpt-oss-120b", "hyperbolic:deepseek-ai/DeepSeek-V3",
-        "alibaba:qwen-max", "github:openai/gpt-4o"]}
-      # Renamed from the stale GROUP_TOOL_MODEL_CHAIN — Settings has no field
-      # by that name (the "group" -> "domain" terminology refactor renamed it
-      # to router_model_chain / ROUTER_MODEL_CHAIN), so this env var was
-      # silently ignored by pydantic-settings (extra="ignore") and every CI
-      # run fell through to the Python default in src/ai_gateway/settings.py
-      # instead — which is the only reason routing kept working in CI at all.
-      ROUTER_MODEL_CHAIN: >-
-        ["ollama:qwen3-coder:480b-cloud", "anyapi:google/gemini-2.5-flash",
+        "alibaba:qwen-max", "github:openai/gpt-4o"],
+        "router": ["ollama:qwen3-coder:480b-cloud", "anyapi:google/gemini-2.5-flash",
         "anyapi:google/gemma-4-26b-a4b-it:free", "groq:llama-3.1-8b-instant",
         "hyperbolic:meta-llama/Llama-3.1-8B-Instruct", "alibaba:qwen-turbo",
-        "github:openai/gpt-4o-mini"]
+        "github:openai/gpt-4o-mini"]}
       # Embeddings run in-process via the `huggingface` extra (installed
       # below) — no server to reach — so the default embedding chain is left
       # enabled here. Postgres is started below, so the Layer-2 tool catalog

@@ -5,14 +5,14 @@ description: Add or change an LLM provider or model in the gateway's fallback ch
 
 # Add / change a provider or model
 
-All routing is config + two enums. Never type a raw `"provider:model"` string outside enum-composed settings defaults (`ai_gateway/settings.py`, e.g. `default_model_chain`/`tier_model_chains`/`escalation_model_chain`).
+All routing is config + two enums. Never type a raw `"provider:model"` string outside enum-composed settings defaults (`ai_gateway/settings.py`'s `model_chains`, keyed by `ModelChainName` — `light`/`standard`/`heavy`/`escalation`/`router`/`default`, the single dict every fallback chain in the gateway is declared in).
 
 ## Add a model (existing provider)
 
 1. Add it to the `Model` enum (`src/ai_gateway/models.py`). Note: OpenAI models are routed through OpenRouter, so their ids are vendor slugs (`Model.GPT_4O = "openai/gpt-4o"`).
 2. Declare its tool/vision support in `MODEL_CAPABILITIES` (`src/ai_gateway/models.py`) if it deviates from the defaults: tool-calling is assumed supported unless the model's capability set omits `ModelCapability.TOOLS` (tiny local models); vision is assumed unsupported unless the set includes `ModelCapability.VISION` — image-bearing calls skip models that don't declare it.
 3. Add a pricing entry to `MODEL_PRICING_USD_PER_MILLION` (`src/ai_gateway/pricing.py`), else traces report cost `None`.
-4. Place it in chains: `Settings.tier_model_chains` (which tier fits its strength/cost?) and/or `default_model_chain` (`src/ai_gateway/settings.py`). First entry = primary.
+4. Place it in chains: `Settings.model_chains` (`src/ai_gateway/settings.py`) — pick the `ModelChainName` key(s) that fit its strength/cost (`light`/`standard`/`heavy`, and/or `escalation`/`router`/`default`). First entry = primary.
 
 ## Add a provider
 
@@ -25,7 +25,7 @@ All routing is config + two enums. Never type a raw `"provider:model"` string ou
 ## Retune task routing (no code change — say so instead of editing)
 
 - Task strength: `TASK_WEIGHTS='{"solution": "heavy"}'`
-- Tier chains: `TIER_MODEL_CHAINS='{"heavy": ["openai:openai/gpt-4o"]}'` (OpenAI ids are OpenRouter vendor slugs)
+- Any chain (tier or bespoke): `MODEL_CHAINS='{"heavy": ["openai:openai/gpt-4o"]}'` (OpenAI ids are OpenRouter vendor slugs) — overriding one key replaces just that chain, the rest keep their defaults
 - Bespoke per-task chain: `TASK_MODEL_CHAINS='{"hint": ["ollama:qwen3:4b"]}'`
 - Escalation threshold: `WEIGHT_ESCALATION_TOKEN_THRESHOLD=1000`
 

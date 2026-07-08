@@ -12,7 +12,7 @@ from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from ai_gateway.guardrails import GuardrailName
-from ai_gateway.model_tier import ModelTier
+from ai_gateway.model_tier import ModelChainName, ModelTier
 from ai_gateway.models import estimate_tokens
 from ai_gateway.settings import get_settings as get_gateway_settings
 from ai_gateway.weight_resolver import escalate_for_input_size
@@ -70,15 +70,15 @@ class TutorSettings(BaseSettings):
     #
     # ESCALATION and ROUTER need bespoke chains rather than a shared tier, but
     # the concrete "<provider>:<model>" ids they name live in the gateway
-    # (`Settings.escalation_model_chain` / `Settings.router_model_chain`,
-    # alongside the other flat chains there) so no feature-layer file
-    # references a Model/Provider name — see the architecture rule "feature
-    # libraries must not know model names at all". This dict just maps the
-    # owning TaskType onto each; a TASK_MODEL_CHAINS env override still wins.
+    # (`Settings.model_chains`, keyed by `ModelChainName.ESCALATION`/`.ROUTER`
+    # alongside every other chain there) so no feature-layer file references
+    # a Model/Provider name — see the architecture rule "feature libraries
+    # must not know model names at all". This dict just maps the owning
+    # TaskType onto each; a TASK_MODEL_CHAINS env override still wins.
     task_model_chains: dict[TaskType, list[str]] = Field(
         default_factory=lambda: {
-            TaskType.ESCALATION: get_gateway_settings().escalation_model_chain,
-            TaskType.ROUTER: get_gateway_settings().router_model_chain,
+            TaskType.ESCALATION: get_gateway_settings().model_chains[ModelChainName.ESCALATION],
+            TaskType.ROUTER: get_gateway_settings().model_chains[ModelChainName.ROUTER],
         }
     )
 
@@ -190,7 +190,10 @@ class TutorSettings(BaseSettings):
         tier = escalate_for_input_size(
             tier, estimate_tokens(input_chars), self.weight_escalation_token_threshold
         )
-        return get_gateway_settings().tier_model_chains.get(tier)
+        # `tier` (a ModelTier) hashes/compares equal to the ModelChainName
+        # member of the same name (both are plain-str enums) — see
+        # ModelChainName's docstring — so it looks itself up directly.
+        return get_gateway_settings().model_chains.get(tier)
 
     def tools_for(self, task: TaskType) -> list[str]:
         return self.task_tools.get(task, [])

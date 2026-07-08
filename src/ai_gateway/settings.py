@@ -5,7 +5,7 @@ from functools import lru_cache
 from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-from ai_gateway.model_tier import ModelTier
+from ai_gateway.model_tier import ModelChainName
 from ai_gateway.models import Model
 from ai_gateway.providers import Provider
 
@@ -13,6 +13,135 @@ from ai_gateway.providers import Provider
 # marker client_factory.has_credentials uses to tell "cloud" (needs
 # OLLAMA_API_KEY) apart from "self-hosted" (needs nothing) Ollama.
 OLLAMA_CLOUD_BASE_URL = "https://ollama.com"
+
+
+def _default_model_chains() -> dict[ModelChainName, list[str]]:
+    """Every fallback chain in the gateway, in one place, keyed by
+    `ModelChainName` — the single knob (env `MODEL_CHAINS`) instead of one
+    env var per chain. `TutorSettings.model_chain_for` looks a chain up by
+    `ModelTier` (LIGHT/STANDARD/HEAVY resolve here directly, since a
+    `ModelTier` member compares/hashes equal to the `ModelChainName` member
+    of the same name); ESCALATION/ROUTER are looked up the same way via
+    `TutorSettings.task_model_chains`' defaults, kept here rather than in
+    TutorSettings so no feature-layer file references a Model/Provider name
+    (see the architecture rule "feature libraries must not know model names
+    at all"). DEFAULT is what any task/tier with no chain of its own falls
+    back to (see `Settings._default_to_standard`) and what `candidate_models`
+    uses when no `model_chain` is passed explicitly.
+
+    LIGHT/STANDARD/HEAVY are differentiated by a real cost/strength FLOOR —
+    the tiers used to be nearly identical, which defeated the point of
+    routing tasks by weight. The dividing line is what a chain is *allowed
+    to fall to*, not just its primary. Each tier is tuned for its actual
+    consumer (the task(s) that resolve to it — ESCALATION/ROUTER have their
+    own chains below, so they're not sized against any tier's consumers):
+      LIGHT    — MEMORY (rolling chat-history summarization) only. A cheap
+                 compression task, so it leads with the cheapest capable
+                 model (Gemini Flash Lite); no weak 8B models, keyless Ollama
+                 + free-vision tail like the others.
+      STANDARD — CHAT, HINT, JUDGE. The workhorse quality tier: solid general
+                 reasoning, floor of Flash / Haiku / 70B / DeepSeek.
+      HEAVY    — SOLUTION (worked solutions) only. Leads GPT-4o, then
+                 *strong-but-cheap math* models (DeepSeek-V3, gpt-oss-120b)
+                 deliberately AHEAD of the pricier flagships (Sonnet, Gemini
+                 Pro): DeepSeek-V3 is an excellent math reasoner at ~1/15th
+                 Sonnet's price, so for a math tutor that ordering is correct,
+                 not a cost bug — the flagships remain as later fallbacks.
+    No genuinely weak model (the old Llama-3.1-8B entries) appears in any of
+    the three. Within a tier the ordering rules are unchanged: cloud-first;
+    providers interleaved so a single provider's outage/rate-limit falls
+    through to a different one (an OpenRouter 402 shouldn't skip straight to
+    another OpenRouter entry); Ollama Cloud kept ahead of Alibaba/GitHub
+    (it's the only provider CI's eval job has a key for, so all-keys
+    environments should load it before Alibaba/GitHub's tighter limits); and
+    the free Gemma vision model closes every chain as the last-resort
+    image-capable fallback (the Ollama Cloud gpt-oss models are text-only).
+
+    ESCALATION drops ANYAPI_GEMMA_4_26B_FREE, the one entry in HEAVY that's a
+    genuinely weak free-tier model rather than a strong model that's merely
+    rate/credit-limited — every other HEAVY-tier task can tolerate landing on
+    it as a last resort, but an escalation answer that "succeeds" on a weak
+    model degrades silently (an incomplete/wrong derivation that still
+    returns 200, unlike every model ahead of it in the chain, which at least
+    fails loudly and falls through) — worse than the same question failing
+    over to the next stronger entry instead.
+
+    ROUTER fires on every chat turn (high-frequency, latency-sensitive) to do
+    one trivial thing — pick a tool domain and rate confidence — so it leads
+    with the cheapest fast capable classifier (Gemini Flash Lite) instead of
+    STANDARD's gpt-4o-mini lead, drops the vision/free tail (the router only
+    ever sees the query text, never an image), and keeps just a short,
+    provider-diverse fallback with the keyless Ollama-Cloud entry so routing
+    still runs in CI's OLLAMA-only eval job.
+
+    qwen3-coder-480b (not 20b/gpt-oss) is the keyless Ollama-Cloud entry in
+    STANDARD/HEAVY/ROUTER: RouterModule's reply is a structured RouterOutput,
+    parsed via Ollama's "function_calling" method (see
+    client_factory.structured_output_method). The 20B model unreliably
+    honors that — it returns the verdict as free-form prose (e.g. `null,
+    0.9`) with no tool call, which the gateway's structured-output guard
+    rejects, forcing a fall-through and ultimately degrading the router to
+    escalation-only (domain_matched=False) even for genuine compute
+    questions, and silently ignores tool_choice="required" in the main chat
+    loop too. qwen3-coder:480b-cloud (verified live, see
+    Model.OLLAMA_QWEN3_CODER_480B_CLOUD) complies reliably instead. LIGHT
+    keeps the 20b model — appropriate for its tier."""
+    return {
+        ModelChainName.LIGHT: [
+            Provider.OPENROUTER.model_id(Model.GEMINI_2_5_FLASH_LITE),
+            Provider.GROQ.model_id(Model.GROQ_LLAMA_3_3_70B),
+            Provider.OPENROUTER.model_id(Model.GPT_4O_MINI),
+            Provider.HYPERBOLIC.model_id(Model.HYPERBOLIC_LLAMA_3_3_70B),
+            Provider.OLLAMA.model_id(Model.OLLAMA_GPT_OSS_20B_CLOUD),
+            Provider.ALIBABA.model_id(Model.QWEN_TURBO),
+            Provider.ANYAPI.model_id(Model.ANYAPI_GEMMA_4_26B_FREE),
+        ],
+        ModelChainName.STANDARD: [
+            Provider.OPENROUTER.model_id(Model.GPT_4O_MINI),
+            Provider.ANYAPI.model_id(Model.ANYAPI_GEMINI_2_5_FLASH),
+            Provider.GROQ.model_id(Model.GROQ_LLAMA_3_3_70B),
+            Provider.HYPERBOLIC.model_id(Model.HYPERBOLIC_DEEPSEEK_V3),
+            Provider.ANYAPI.model_id(Model.ANYAPI_CLAUDE_HAIKU_4_5),
+            Provider.OLLAMA.model_id(Model.OLLAMA_QWEN3_CODER_480B_CLOUD),
+            Provider.ALIBABA.model_id(Model.QWEN_PLUS),
+            # Terminal vision-only safety net (Ollama gpt-oss is text-only) —
+            # a free/keyless image-capable fallback, reached only if every
+            # keyed vision provider above fails; not a STANDARD-quality
+            # choice, just the last resort for an image-bearing call.
+            Provider.ANYAPI.model_id(Model.ANYAPI_GEMMA_4_26B_FREE),
+        ],
+        ModelChainName.HEAVY: [
+            Provider.OPENROUTER.model_id(Model.GPT_4O),
+            Provider.HYPERBOLIC.model_id(Model.HYPERBOLIC_DEEPSEEK_V3),
+            Provider.GROQ.model_id(Model.GROQ_GPT_OSS_120B),
+            Provider.ANYAPI.model_id(Model.ANYAPI_CLAUDE_SONNET_5),
+            Provider.ANYAPI.model_id(Model.ANYAPI_GEMINI_2_5_PRO),
+            Provider.OLLAMA.model_id(Model.OLLAMA_QWEN3_CODER_480B_CLOUD),
+            Provider.ALIBABA.model_id(Model.QWEN_MAX),
+            Provider.ANYAPI.model_id(Model.ANYAPI_GEMMA_4_26B_FREE),
+        ],
+        ModelChainName.ESCALATION: [
+            Provider.OPENROUTER.model_id(Model.GPT_4O),
+            Provider.HYPERBOLIC.model_id(Model.HYPERBOLIC_DEEPSEEK_V3),
+            Provider.GROQ.model_id(Model.GROQ_GPT_OSS_120B),
+            Provider.ANYAPI.model_id(Model.ANYAPI_CLAUDE_SONNET_5),
+            Provider.ANYAPI.model_id(Model.ANYAPI_GEMINI_2_5_PRO),
+            Provider.OLLAMA.model_id(Model.OLLAMA_QWEN3_CODER_480B_CLOUD),
+            Provider.ALIBABA.model_id(Model.QWEN_MAX),
+            Provider.GITHUB.model_id(Model.GPT_4O),
+        ],
+        ModelChainName.ROUTER: [
+            Provider.OPENROUTER.model_id(Model.GEMINI_2_5_FLASH_LITE),
+            Provider.GROQ.model_id(Model.GROQ_LLAMA_3_3_70B),
+            Provider.OPENROUTER.model_id(Model.GPT_4O_MINI),
+            Provider.OLLAMA.model_id(Model.OLLAMA_QWEN3_CODER_480B_CLOUD),
+        ],
+        # Left empty by default: the `_default_to_standard` validator below
+        # aliases it to the STANDARD chain when unset, so an uncategorized
+        # task lands on the workhorse quality floor and the two never drift
+        # out of sync. Set it explicitly to override with a bespoke chain.
+        ModelChainName.DEFAULT: [],
+    }
 
 
 class Settings(BaseSettings):
@@ -134,156 +263,15 @@ class Settings(BaseSettings):
     ollama_base_url: str = Field(default=OLLAMA_CLOUD_BASE_URL, validation_alias="OLLAMA_API_URL")
     ollama_api_key: str = Field(default="", validation_alias="OLLAMA_API_KEY")
 
-    # Default model chain: used for any task with no tier/task chain of its
-    # own (see TutorSettings.model_chain_for) — i.e. tasks not yet given a
-    # deliberate local routing. Left empty by default: the `_default_to_standard`
-    # validator below aliases it to the STANDARD tier chain when unset, so an
-    # uncategorized task lands on the workhorse quality floor and the two never
-    # drift out of sync. Set it explicitly (env DEFAULT_MODEL_CHAIN) to override
-    # with a bespoke chain; format "<provider>:<model>", providers without an
-    # API key are skipped at runtime.
-    default_model_chain: list[str] = Field(default_factory=list)
-
-    # Each model tier owns its own fallback chain, differentiated by a real
-    # cost/strength FLOOR — the tiers used to be nearly identical, which
-    # defeated the point of routing tasks by weight. The dividing line is what
-    # a chain is *allowed to fall to*, not just its primary. Each tier is tuned
-    # for its actual consumer (the task(s) that still resolve to it — router
-    # and escalation now use their own `escalation_model_chain` /
-    # `router_model_chain` below, so they're NOT in this list):
-    #   LIGHT    — MEMORY (rolling chat-history summarization) only. A cheap
-    #              compression task, so it leads with the cheapest capable
-    #              model (Gemini Flash Lite); no weak 8B models, keyless Ollama
-    #              + free-vision tail like the others.
-    #   STANDARD — CHAT, HINT, JUDGE. The workhorse quality tier: solid general
-    #              reasoning, floor of Flash / Haiku / 70B / DeepSeek.
-    #   HEAVY    — SOLUTION (worked solutions) only. Leads GPT-4o, then
-    #              *strong-but-cheap math* models (DeepSeek-V3, gpt-oss-120b)
-    #              deliberately AHEAD of the pricier flagships (Sonnet, Gemini
-    #              Pro): DeepSeek-V3 is an excellent math reasoner at ~1/15th
-    #              Sonnet's price, so for a math tutor that ordering is correct,
-    #              not a cost bug — the flagships remain as later fallbacks.
-    # No genuinely weak model (the old Llama-3.1-8B entries) appears in any
-    # chain now. Within a tier the ordering rules are unchanged: cloud-first;
-    # providers interleaved so a single provider's outage/rate-limit falls
-    # through to a different one (an OpenRouter 402 shouldn't skip straight to
-    # another OpenRouter entry); Ollama Cloud kept ahead of Alibaba/GitHub
-    # (it's the only provider CI's eval job has a key for, so all-keys
-    # environments should load it before Alibaba/GitHub's tighter limits); and
-    # the free Gemma vision model closes every chain as the last-resort
-    # image-capable fallback (the Ollama Cloud gpt-oss models are text-only).
-    # Configurable via env, e.g. TIER_MODEL_CHAINS='{"heavy": ["openrouter:openai/gpt-4o"]}'.
-    tier_model_chains: dict[ModelTier, list[str]] = Field(
-        default_factory=lambda: {
-            ModelTier.LIGHT: [
-                Provider.OPENROUTER.model_id(Model.GEMINI_2_5_FLASH_LITE),
-                Provider.GROQ.model_id(Model.GROQ_LLAMA_3_3_70B),
-                Provider.OPENROUTER.model_id(Model.GPT_4O_MINI),
-                Provider.HYPERBOLIC.model_id(Model.HYPERBOLIC_LLAMA_3_3_70B),
-                Provider.OLLAMA.model_id(Model.OLLAMA_GPT_OSS_20B_CLOUD),
-                Provider.ALIBABA.model_id(Model.QWEN_TURBO),
-                Provider.ANYAPI.model_id(Model.ANYAPI_GEMMA_4_26B_FREE),
-            ],
-            ModelTier.STANDARD: [
-                Provider.OPENROUTER.model_id(Model.GPT_4O_MINI),
-                Provider.ANYAPI.model_id(Model.ANYAPI_GEMINI_2_5_FLASH),
-                Provider.GROQ.model_id(Model.GROQ_LLAMA_3_3_70B),
-                Provider.HYPERBOLIC.model_id(Model.HYPERBOLIC_DEEPSEEK_V3),
-                Provider.ANYAPI.model_id(Model.ANYAPI_CLAUDE_HAIKU_4_5),
-                # qwen3-coder-480b (not gpt-oss) for the keyless Ollama-Cloud
-                # slot: it respects STANDARD's floor rather than dropping to a
-                # 20B model, and is what CI's eval job (only OLLAMA_API_KEY)
-                # lands STANDARD tasks on. Verified live (see
-                # Model.OLLAMA_QWEN3_CODER_480B_CLOUD) to comply with
-                # tool-calling voluntarily far more reliably than gpt-oss-120b
-                # — the model that produced the original forced-escalation CI
-                # failures — which matters here because Ollama silently
-                # ignores tool_choice="required" — the round-0 nudge that
-                # keeps every other provider tool-compliant is a no-op on
-                # this slot, so the model's own willingness to call a tool is
-                # the only thing standing between it and a forced-escalation
-                # fallback. LIGHT keeps 20b — appropriate for its tier.
-                Provider.OLLAMA.model_id(Model.OLLAMA_QWEN3_CODER_480B_CLOUD),
-                Provider.ALIBABA.model_id(Model.QWEN_PLUS),
-                # Terminal vision-only safety net (Ollama gpt-oss is text-only)
-                # — a free/keyless image-capable fallback, reached only if every
-                # keyed vision provider above fails; not a STANDARD-quality
-                # choice, just the last resort for an image-bearing call.
-                Provider.ANYAPI.model_id(Model.ANYAPI_GEMMA_4_26B_FREE),
-            ],
-            ModelTier.HEAVY: [
-                Provider.OPENROUTER.model_id(Model.GPT_4O),
-                Provider.HYPERBOLIC.model_id(Model.HYPERBOLIC_DEEPSEEK_V3),
-                Provider.GROQ.model_id(Model.GROQ_GPT_OSS_120B),
-                Provider.ANYAPI.model_id(Model.ANYAPI_CLAUDE_SONNET_5),
-                Provider.ANYAPI.model_id(Model.ANYAPI_GEMINI_2_5_PRO),
-                Provider.OLLAMA.model_id(Model.OLLAMA_QWEN3_CODER_480B_CLOUD),
-                Provider.ALIBABA.model_id(Model.QWEN_MAX),
-                Provider.ANYAPI.model_id(Model.ANYAPI_GEMMA_4_26B_FREE),
-            ],
-        }
-    )
-
-    # Bespoke flat fallback chains for the two tutor tasks that need something
-    # other than a shared tier chain — kept here beside default_model_chain /
-    # tier_model_chains (all flat lists that name concrete "<provider>:<model>"
-    # ids) rather than in TutorSettings, so no
-    # feature-layer file references a Model/Provider name (see the architecture
-    # rule "feature libraries must not know model names at all"). TutorSettings
-    # maps the owning TaskType onto each of these; a TASK_MODEL_CHAINS env
-    # override on that task still wins over these defaults.
-    #
-    # Escalation drops ANYAPI_GEMMA_4_26B_FREE, the one entry in the shared
-    # HEAVY chain that's a genuinely weak free-tier model rather than a strong
-    # model that's merely rate/credit-limited — every other HEAVY-tier task can
-    # tolerate landing on it as a last resort, but an escalation answer that
-    # "succeeds" on a weak model degrades silently (an incomplete/wrong
-    # derivation that still returns 200, unlike every model ahead of it in the
-    # chain, which at least fails loudly and falls through) — worse than the
-    # same question failing over to the next stronger entry instead.
-    # Configurable via env: ESCALATION_MODEL_CHAIN.
-    escalation_model_chain: list[str] = Field(
-        default_factory=lambda: [
-            Provider.OPENROUTER.model_id(Model.GPT_4O),
-            Provider.HYPERBOLIC.model_id(Model.HYPERBOLIC_DEEPSEEK_V3),
-            Provider.GROQ.model_id(Model.GROQ_GPT_OSS_120B),
-            Provider.ANYAPI.model_id(Model.ANYAPI_CLAUDE_SONNET_5),
-            Provider.ANYAPI.model_id(Model.ANYAPI_GEMINI_2_5_PRO),
-            Provider.OLLAMA.model_id(Model.OLLAMA_QWEN3_CODER_480B_CLOUD),
-            Provider.ALIBABA.model_id(Model.QWEN_MAX),
-            Provider.GITHUB.model_id(Model.GPT_4O),
-        ]
-    )
-
-    # The Layer-1 tool router fires on every chat turn (high-frequency,
-    # latency-sensitive) to do one trivial thing — pick a tool domain and rate
-    # confidence — so it leads with the cheapest fast capable classifier
-    # (Gemini Flash Lite) instead of the LIGHT tier's gpt-4o-mini lead, drops
-    # the vision/free tail (the router only ever sees the query text, never an
-    # image), and keeps just a short, provider-diverse fallback with the keyless
-    # Ollama-Cloud entry so routing still runs in CI's OLLAMA-only eval job.
-    #
-    # qwen3-coder-480b (not 20b) for the keyless Ollama-Cloud slot, same
-    # reasoning as the STANDARD tier: RouterModule's reply is a structured
-    # RouterOutput, parsed via Ollama's "function_calling" method (see
-    # client_factory.structured_output_method). The 20B model unreliably
-    # honors that — it returns the verdict as free-form prose (e.g. `null,
-    # 0.9`) with no tool call, which the gateway's structured-output guard
-    # rejects, forcing a fall-through and ultimately degrading the router to
-    # escalation-only (domain_matched=False) even for genuine compute
-    # questions. qwen3-coder:480b-cloud (verified live, see
-    # Model.OLLAMA_QWEN3_CODER_480B_CLOUD) emits the tool call reliably, so
-    # routing keeps working in the keyless CI/exhausted-provider case instead
-    # of silently collapsing.
-    # Configurable via env: ROUTER_MODEL_CHAIN.
-    router_model_chain: list[str] = Field(
-        default_factory=lambda: [
-            Provider.OPENROUTER.model_id(Model.GEMINI_2_5_FLASH_LITE),
-            Provider.GROQ.model_id(Model.GROQ_LLAMA_3_3_70B),
-            Provider.OPENROUTER.model_id(Model.GPT_4O_MINI),
-            Provider.OLLAMA.model_id(Model.OLLAMA_QWEN3_CODER_480B_CLOUD),
-        ]
-    )
+    # Every fallback chain in the gateway, in one place — see
+    # `_default_model_chains`'s docstring for the full rationale per chain.
+    # Configurable via env, e.g.
+    # MODEL_CHAINS='{"heavy": ["openrouter:openai/gpt-4o"]}' overrides just
+    # that one chain; unset chains keep their default (`_merge_model_chains`
+    # below merges an override in per-key rather than pydantic-settings'
+    # normal whole-field replace, which would otherwise silently drop every
+    # chain the override didn't mention).
+    model_chains: dict[ModelChainName, list[str]] = Field(default_factory=_default_model_chains)
 
     # Model chain for ai_gateway.embeddings.embed_text — a single
     # Provider.HUGGINGFACE_EMBED entry by default (still a list for consistency
@@ -319,13 +307,40 @@ class Settings(BaseSettings):
     log_max_bytes: int = 10 * 1024 * 1024
     log_backup_count: int = 5
 
+    @model_validator(mode="before")
+    @classmethod
+    def _merge_model_chains(cls, data: object) -> object:
+        """pydantic-settings replaces a dict field wholesale on override
+        (env var, .env, or an init kwarg) rather than merging it key-by-key
+        with the default — so `MODEL_CHAINS='{"heavy": [...]}'` would
+        otherwise silently drop light/standard/escalation/router/default
+        instead of overriding just "heavy". Merge any provided override on
+        top of `_default_model_chains()` here instead, so each chain can
+        still be overridden independently, matching the pre-consolidation
+        behavior where each chain was its own field/env var. Keys are
+        normalized to `ModelChainName.value` so a plain JSON string key (env)
+        and a `ModelChainName` member (direct construction, e.g. in tests)
+        merge the same way; an unrecognized key raises immediately (a typo
+        here should fail loudly, not be silently ignored — a stale chain-name
+        env var previously went unnoticed for a while under the old
+        per-chain-field design, see the MODEL_CHAINS comment in
+        .github/workflows/ci.yml)."""
+        if not isinstance(data, dict):
+            return data
+        override = data.get("model_chains")
+        if not override:
+            return data
+        merged = {name.value: chain for name, chain in _default_model_chains().items()}
+        merged.update({ModelChainName(key).value: chain for key, chain in override.items()})
+        return {**data, "model_chains": merged}
+
     @model_validator(mode="after")
     def _default_to_standard(self) -> "Settings":
-        # An unset default_model_chain aliases to the STANDARD tier rather than
-        # carrying a duplicate list — so the uncategorized-task fallback tracks
-        # the workhorse tier's floor automatically instead of drifting from it.
-        if not self.default_model_chain:
-            self.default_model_chain = self.tier_model_chains[ModelTier.STANDARD]
+        # An unset DEFAULT chain aliases to STANDARD rather than carrying a
+        # duplicate list — so the uncategorized-task fallback tracks the
+        # workhorse tier's floor automatically instead of drifting from it.
+        if not self.model_chains.get(ModelChainName.DEFAULT):
+            self.model_chains[ModelChainName.DEFAULT] = self.model_chains[ModelChainName.STANDARD]
         return self
 
 
