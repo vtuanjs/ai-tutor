@@ -38,8 +38,11 @@ can ACTUALLY handle the request on their own. Give HIGH confidence for a
 direct, in-domain task (evaluate an expression, convert units, compute a
 mean). Give LOW confidence when the problem is hard, unusual, or multi-step
 in a way a single domain's basic tools won't cleanly cover — a proof, a
-closed-form derivation, a combinatorial recurrence, or a question spanning
-several domains — even if one candidate looks superficially closest. A low
+closed-form derivation, a combinatorial recurrence, a request for a named
+advanced method (matrix exponentiation, generating functions, induction,
+...), or a question spanning several domains — even if one candidate looks
+superficially closest, and even if part of the request (like one intermediate
+numeric value) could be ground out with the domain's basic tools. A low
 score means no tool domain is a good fit for this request (an escalation path
 built for exactly those hard cases is always available separately), so err
 low when unsure rather than forcing a routine tool onto a problem it can't

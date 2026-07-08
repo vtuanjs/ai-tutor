@@ -243,18 +243,25 @@ async def run_golden_set(
     gateway: AIGateway | None = None,
     context: TutorContext | None = None,
     judge_model_chain: list[str] | None = None,
+    on_result: Callable[[EvalResult], None] | None = None,
 ) -> list[EvalResult]:
     """Run each case through its flow and score it against its criteria.
 
     `gateway`/`context`/`judge_model_chain` default to the live settings-driven
-    stack; tests inject stubs (see tests/test_evals.py)."""
+    stack; tests inject stubs (see tests/test_evals.py). `on_result` is invoked
+    with each `EvalResult` the moment its case finishes, so a caller can stream
+    progress instead of waiting for the whole set — the run is otherwise
+    sequential (live models, one case at a time), so results arrive in order."""
     judge: JudgeModule | None = None
     results: list[EvalResult] = []
     for case in cases:
         try:
             run = await _run_case(case, gateway, context)
         except Exception as exc:  # noqa: BLE001 — a broken case must score as failed, not abort the set
-            results.append(EvalResult(case_id=case.id, passed=False, notes=f"run failed: {exc}"))
+            result = EvalResult(case_id=case.id, passed=False, notes=f"run failed: {exc}")
+            results.append(result)
+            if on_result is not None:
+                on_result(result)
             continue
         scores: dict[str, float] = {}
         notes: list[str] = []
@@ -292,11 +299,12 @@ async def run_golden_set(
                 scores[criterion] = 0.0
                 passed = False
                 notes.append(f"{criterion}: unknown criterion")
-        results.append(
-            EvalResult(
-                case_id=case.id, passed=passed, scores=scores, notes="; ".join(notes) or None
-            )
+        result = EvalResult(
+            case_id=case.id, passed=passed, scores=scores, notes="; ".join(notes) or None
         )
+        results.append(result)
+        if on_result is not None:
+            on_result(result)
     return results
 
 

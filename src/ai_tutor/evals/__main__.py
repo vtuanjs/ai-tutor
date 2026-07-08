@@ -10,7 +10,14 @@ import asyncio
 import os
 
 from ai_tutor.agents.ai_tutor.context import TutorContext
-from ai_tutor.evals.runner import Criterion, EvalCase, check_thresholds, run_golden_set, summarize
+from ai_tutor.evals.runner import (
+    Criterion,
+    EvalCase,
+    EvalResult,
+    check_thresholds,
+    run_golden_set,
+    summarize,
+)
 from ai_tutor.task_type import TaskType
 from ai_tutor.tool_names import DomainToolName, ToolDomain
 
@@ -274,14 +281,20 @@ def main() -> None:
     if judge_model:
         print(f"Judge model: {judge_model}")
 
-    results = asyncio.run(
-        run_golden_set(GOLDEN_SET, context=context, judge_model_chain=judge_model_chain)
-    )
-    failed = [r for r in results if not r.passed]
-    for result in results:
+    def print_result(result: EvalResult) -> None:
         status = "PASS" if result.passed else "FAIL"
         note = f" ({result.notes})" if result.notes else ""
-        print(f"[{status}] {result.case_id}{note}")
+        print(f"[{status}] {result.case_id}{note}", flush=True)
+
+    results = asyncio.run(
+        run_golden_set(
+            GOLDEN_SET,
+            context=context,
+            judge_model_chain=judge_model_chain,
+            on_result=print_result,
+        )
+    )
+    failed = [r for r in results if not r.passed]
     means = summarize(results)
     print("\nPer-criterion mean score:")
     for criterion, score in means.items():
