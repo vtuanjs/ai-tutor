@@ -17,7 +17,7 @@ Design decisions: `docs/adr/` — provider ordering, tool routing, escalation, p
 
 ## What this is
 
-Multi-agent AI tutor backend on **LangGraph**, fronted by a **multi-provider AI gateway** (circuit breaker + fallback chains). Every task is cloud-first: OpenRouter → Hyperbolic → Groq → Cerebras → AnyAPI → Ollama Cloud → Alibaba → GitHub Models. Providers with no key are skipped; with only `OLLAMA_API_KEY`, every chain falls through to an Ollama Cloud free-tier model. ([ADR 0001](docs/adr/0001-provider-fallback-ordering.md).)
+Multi-agent AI tutor backend on **LangGraph**, fronted by a **multi-provider AI gateway** (circuit breaker + fallback chains). Every task is cloud-first: OpenRouter → Hyperbolic → Groq → Cerebras → SambaNova → AnyAPI → Ollama Cloud → Alibaba → GitHub Models. Providers with no key are skipped; with only `OLLAMA_API_KEY`, every chain falls through to an Ollama Cloud free-tier model. ([ADR 0001](docs/adr/0001-provider-fallback-ordering.md).)
 
 ## Commands
 

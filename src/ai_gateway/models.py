@@ -112,6 +112,20 @@ class Model(str, Enum):
     # live (image_tokens field in usage) — see MODEL_CAPABILITIES.
     CEREBRAS_GEMMA_4_31B = "gemma-4-31b"
 
+    # SambaNova Cloud (https://cloud.sambanova.ai) — wafer-scale RDU-inference
+    # host, OpenAI-wire-format (see Provider.SAMBANOVA). Production-tier model
+    # ids from https://docs.sambanova.ai/docs/en/models/sambacloud-models;
+    # text-only (no vision), tool-calling assumed supported — both match
+    # MODEL_CAPABILITIES' defaults, so no explicit entry needed (unverified
+    # live against this repo's own key, unlike Cerebras above — no key was
+    # available while adding this provider). SambaNova's own catalog also
+    # lists "gpt-oss-120b" as an identical wire id to Cerebras' entry above —
+    # reuse Model.CEREBRAS_GPT_OSS_120B for that one rather than a colliding
+    # second enum member of the same value (Provider.SAMBANOVA.model_id(...)
+    # still composes the correct "sambanova:gpt-oss-120b" id).
+    SAMBANOVA_DEEPSEEK_V3_1 = "DeepSeek-V3.1"
+    SAMBANOVA_LLAMA_3_3_70B = "Meta-Llama-3.3-70B-Instruct"
+
     def __str__(self) -> str:
         return self.value
 
@@ -185,6 +199,8 @@ MODEL_CONTEXT_WINDOW: dict[Model, int] = {
     Model.CEREBRAS_GPT_OSS_120B: 131_072,
     Model.CEREBRAS_ZAI_GLM_4_7: 128_000,
     Model.CEREBRAS_GEMMA_4_31B: 128_000,
+    Model.SAMBANOVA_DEEPSEEK_V3_1: 128_000,
+    Model.SAMBANOVA_LLAMA_3_3_70B: 128_000,
 }
 
 
@@ -240,4 +256,6 @@ MODEL_MAX_COMPLETION_TOKENS: dict[Model, int] = {
     Model.CEREBRAS_GPT_OSS_120B: 8_192,
     Model.CEREBRAS_ZAI_GLM_4_7: 8_192,
     Model.CEREBRAS_GEMMA_4_31B: 8_192,
+    Model.SAMBANOVA_DEEPSEEK_V3_1: 8_192,
+    Model.SAMBANOVA_LLAMA_3_3_70B: 8_192,
 }

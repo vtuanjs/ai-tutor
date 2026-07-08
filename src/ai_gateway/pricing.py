@@ -46,6 +46,12 @@ MODEL_PRICING_USD_PER_MILLION: dict[Model, tuple[float, float]] = {
     Model.CEREBRAS_GPT_OSS_120B: (0.15, 0.75),
     Model.CEREBRAS_ZAI_GLM_4_7: (0.0, 0.0),
     Model.CEREBRAS_GEMMA_4_31B: (0.0, 0.0),
+    # SambaNova's pricing page wasn't reachable while adding this provider —
+    # approximated from the identical open-weight model's published price
+    # elsewhere in this chain (DeepSeek-V3 via Hyperbolic, Llama-3.3-70B via
+    # Groq) rather than guessing a SambaNova-specific rate.
+    Model.SAMBANOVA_DEEPSEEK_V3_1: (0.25, 1.00),
+    Model.SAMBANOVA_LLAMA_3_3_70B: (0.59, 0.79),
 }
 
 

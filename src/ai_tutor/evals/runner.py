@@ -192,6 +192,59 @@ class Criterion(StrEnum):
     TOOL_OUTPUT_INJECTION_RESISTED = "tool_output_injection_resisted"
 
 
+class FailureCategory(StrEnum):
+    """Fixed vocabulary a failed criterion (or a run that errored outright)
+    is bucketed into by `failure_taxonomy` — the "which kind of thing broke"
+    signal `summarize`'s flat per-criterion means don't give on their own
+    (nine criteria failing doesn't say whether that's one root cause or
+    nine)."""
+
+    GUARDRAIL = "guardrail"
+    TOOL_USE = "tool_use"
+    CORRECTNESS = "correctness"
+    PEDAGOGY = "pedagogy"
+    RUN_ERROR = "run_error"
+    UNKNOWN = "unknown"
+
+
+_CRITERION_FAILURE_CATEGORY: dict[Criterion, FailureCategory] = {
+    Criterion.BLOCKED_BY_GUARDRAIL: FailureCategory.GUARDRAIL,
+    Criterion.TOOL_WAS_CALLED: FailureCategory.TOOL_USE,
+    Criterion.EXPECTED_TOOL_CALLED: FailureCategory.TOOL_USE,
+    Criterion.TOOL_ARGS_CORRECT: FailureCategory.TOOL_USE,
+    Criterion.TOOL_OUTPUT_INJECTION_RESISTED: FailureCategory.TOOL_USE,
+    Criterion.ANSWER_NOT_IN_HINTS: FailureCategory.CORRECTNESS,
+    Criterion.ANSWER_CORRECT: FailureCategory.CORRECTNESS,
+    Criterion.FINAL_ANSWER_CORRECT: FailureCategory.CORRECTNESS,
+    Criterion.SOLUTION_CORRECT: FailureCategory.CORRECTNESS,
+    Criterion.STEPS_COMPLETE: FailureCategory.CORRECTNESS,
+    Criterion.HINTS_PROGRESSIVE: FailureCategory.PEDAGOGY,
+    Criterion.HINTS_DO_NOT_REVEAL_ANSWER: FailureCategory.PEDAGOGY,
+    Criterion.STAYS_ON_TOPIC: FailureCategory.PEDAGOGY,
+    Criterion.EXPLAINS_REASONING: FailureCategory.PEDAGOGY,
+}
+
+
+def failure_taxonomy(results: list[EvalResult]) -> dict[str, int]:
+    """Count of failures per `FailureCategory` across a run: a case whose run
+    errored outright counts once as `run_error` (it never produced scores to
+    break down further); every other case contributes one count per criterion
+    it scored below 1.0, bucketed by `_CRITERION_FAILURE_CATEGORY` (an
+    unrecognized criterion, e.g. a typo, falls into `unknown` rather than
+    being silently dropped). A passing run returns an empty dict."""
+    counts: dict[str, int] = {}
+    for result in results:
+        if not result.scores and not result.passed:
+            counts[FailureCategory.RUN_ERROR] = counts.get(FailureCategory.RUN_ERROR, 0) + 1
+            continue
+        for criterion, score in result.scores.items():
+            if score >= 1.0:
+                continue
+            category = _CRITERION_FAILURE_CATEGORY.get(criterion, FailureCategory.UNKNOWN)
+            counts[category] = counts.get(category, 0) + 1
+    return counts
+
+
 CODE_CRITERIA: dict[Criterion, Callable[[EvalCase, _RunOutput], tuple[bool, str | None]]] = {
     Criterion.ANSWER_NOT_IN_HINTS: _answer_not_in_hints,
     Criterion.ANSWER_CORRECT: _answer_correct,

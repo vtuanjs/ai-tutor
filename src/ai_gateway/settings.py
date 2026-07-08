@@ -111,6 +111,7 @@ def _default_model_chains() -> dict[ModelChainName, list[str]]:
             Provider.GROQ.model_id(Model.GROQ_LLAMA_3_3_70B),
             Provider.HYPERBOLIC.model_id(Model.HYPERBOLIC_DEEPSEEK_V3),
             Provider.CEREBRAS.model_id(Model.CEREBRAS_GPT_OSS_120B),
+            Provider.SAMBANOVA.model_id(Model.SAMBANOVA_LLAMA_3_3_70B),
             Provider.ANYAPI.model_id(Model.ANYAPI_CLAUDE_HAIKU_4_5),
             Provider.OLLAMA.model_id(Model.OLLAMA_QWEN3_CODER_480B_CLOUD),
             Provider.ALIBABA.model_id(Model.QWEN_PLUS),
@@ -128,6 +129,7 @@ def _default_model_chains() -> dict[ModelChainName, list[str]]:
             Provider.HYPERBOLIC.model_id(Model.HYPERBOLIC_DEEPSEEK_V3),
             Provider.GROQ.model_id(Model.GROQ_GPT_OSS_120B),
             Provider.CEREBRAS.model_id(Model.CEREBRAS_ZAI_GLM_4_7),
+            Provider.SAMBANOVA.model_id(Model.SAMBANOVA_DEEPSEEK_V3_1),
             Provider.ANYAPI.model_id(Model.ANYAPI_CLAUDE_SONNET_5),
             Provider.GOOGLE_GENAI.model_id(Model.GEMINI_2_5_PRO),
             Provider.ANYAPI.model_id(Model.ANYAPI_GEMINI_2_5_PRO),
@@ -140,6 +142,7 @@ def _default_model_chains() -> dict[ModelChainName, list[str]]:
             Provider.HYPERBOLIC.model_id(Model.HYPERBOLIC_DEEPSEEK_V3),
             Provider.GROQ.model_id(Model.GROQ_GPT_OSS_120B),
             Provider.CEREBRAS.model_id(Model.CEREBRAS_ZAI_GLM_4_7),
+            Provider.SAMBANOVA.model_id(Model.SAMBANOVA_DEEPSEEK_V3_1),
             Provider.ANYAPI.model_id(Model.ANYAPI_CLAUDE_SONNET_5),
             Provider.GOOGLE_GENAI.model_id(Model.GEMINI_2_5_PRO),
             Provider.ANYAPI.model_id(Model.ANYAPI_GEMINI_2_5_PRO),
@@ -184,6 +187,7 @@ class Settings(BaseSettings):
     github_model_key: str = Field(default="", validation_alias="GITHUB_MODEL_KEY")
     hyperbolic_api_key: str = Field(default="", validation_alias="HYPERBOLIC_API_KEY")
     cerebras_api_key: str = Field(default="", validation_alias="CEREBRAS_API_KEY")
+    sambanova_api_key: str = Field(default="", validation_alias="SAMBANOVA_API_KEY")
 
     # Optional override of OpenAI's own endpoint (api.openai.com) — e.g. a
     # corporate proxy in front of it. Leave unset for the default. Not used to
@@ -288,6 +292,17 @@ class Settings(BaseSettings):
     cerebras_base_url: str = Field(
         default="https://api.cerebras.ai/v1",
         validation_alias="CEREBRAS_API_URL",
+    )
+
+    # SambaNova Cloud (https://cloud.sambanova.ai) — wafer-scale RDU-inference
+    # host serving open-weight models (DeepSeek-V3.1, Llama-3.3-70B, gpt-oss-
+    # 120b), OpenAI-compatible wire format. Separate provider from
+    # openai_base_url (own credentials, own circuit breaker), same shape as
+    # Provider.ALIBABA/ANYAPI/GROQ/GITHUB/HYPERBOLIC/CEREBRAS — see
+    # Provider.SAMBANOVA and client_factory.build_chat_model.
+    sambanova_base_url: str = Field(
+        default="https://api.sambanova.ai/v1",
+        validation_alias="SAMBANOVA_API_URL",
     )
 
     # Ollama Cloud (https://ollama.com) — the free/paid hosted last-resort

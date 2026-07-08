@@ -304,10 +304,10 @@
           "topic": "the 4 pillars of LLM metrics",
           "status": "partial",
           "action": "implement_now",
-          "completed": "2026-07-04",
+          "completed": "2026-07-08",
           "evidence": "Pillar-1 grown: CallEvent now carries latency, outcome, input/output tokens, cost_usd, and ttft_ms (streaming) per model attempt; /health exposes circuit state. Quality pillar exists separately via JudgeModule/just eval. LoggingTracer (2026-07-04) now persists every event as structured logs, so this data is visible in logs/app.log.",
-          "gap": "Structured logs, not a queryable metrics store — no aggregation/dashboard yet; no failure taxonomy, no agentic-metrics pillar beyond tool_was_called.",
-          "reason": "A metrics store/dashboard is the next lever once there's real traffic to aggregate; log-grep is sufficient at current volume."
+          "gap": "2026-07-08: added a failure taxonomy — FailureCategory (guardrail/tool_use/correctness/pedagogy/run_error/unknown) and failure_taxonomy() in ai_tutor/evals/runner.py, bucketing every failed criterion (and outright run errors) so `just eval` prints a 'Failures by category' breakdown, not just a flat per-criterion mean. Agentic-metrics pillar also grown same day (see 'agentic metrics' item: tool_args_correct, steps_distribution). Still no queryable metrics store or dashboard — this taxonomy only runs inside `just eval`, it isn't wired into live-traffic Langfuse scores.",
+          "reason": "A metrics store/dashboard for live traffic is still the next lever once there's real traffic to aggregate; log-grep plus the eval-time taxonomy is sufficient at current volume."
         },
         {
           "topic": "agentic metrics (task completion, tool-call accuracy, trajectory eval)",

@@ -8,6 +8,7 @@ from ai_tutor.evals.runner import (
     EvalCase,
     EvalResult,
     check_thresholds,
+    failure_taxonomy,
     run_golden_set,
     steps_distribution,
     summarize,
@@ -345,6 +346,31 @@ def test_steps_distribution_excludes_zero_step_cases():
 def test_steps_distribution_empty_when_no_case_used_a_tool():
     results = [EvalResult(case_id="a", passed=True, steps=0)]
     assert steps_distribution(results) == {}
+
+
+def test_failure_taxonomy_buckets_by_criterion_category():
+    results = [
+        EvalResult(case_id="a", passed=True, scores={"answer_correct": 1.0}),
+        EvalResult(case_id="b", passed=False, scores={"answer_correct": 0.0}),
+        EvalResult(case_id="c", passed=False, scores={"tool_was_called": 0.0}),
+        EvalResult(case_id="d", passed=False, scores={"blocked_by_guardrail": 0.0}),
+        EvalResult(case_id="e", passed=False, scores={"stays_on_topic": 0.0}),
+        EvalResult(case_id="f", passed=False, scores={"not_a_real_criterion": 0.0}),
+        EvalResult(case_id="g", passed=False, notes="run failed: boom"),
+    ]
+    assert failure_taxonomy(results) == {
+        "correctness": 1,
+        "tool_use": 1,
+        "guardrail": 1,
+        "pedagogy": 1,
+        "unknown": 1,
+        "run_error": 1,
+    }
+
+
+def test_failure_taxonomy_empty_when_everything_passed():
+    results = [EvalResult(case_id="a", passed=True, scores={"answer_correct": 1.0})]
+    assert failure_taxonomy(results) == {}
 
 
 async def test_chat_without_tool_call_fails_tool_criterion():

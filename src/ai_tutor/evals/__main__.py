@@ -15,6 +15,7 @@ from ai_tutor.evals.runner import (
     EvalCase,
     EvalResult,
     check_thresholds,
+    failure_taxonomy,
     run_golden_set,
     steps_distribution,
     summarize,
@@ -328,6 +329,10 @@ def main() -> None:
             f"\nSteps per tool-using task: mean={steps['mean']:.1f} "
             f"median={steps['median']:.1f} max={int(steps['max'])} (n={int(steps['count'])})"
         )
+    if taxonomy := failure_taxonomy(results):
+        print("\nFailures by category:")
+        for category, count in sorted(taxonomy.items(), key=lambda kv: -kv[1]):
+            print(f"  {category}: {count}")
     print(f"\n{len(results) - len(failed)}/{len(results)} passed")
 
     threshold_violations = check_thresholds(means, CRITERION_THRESHOLDS)
