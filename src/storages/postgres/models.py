@@ -414,11 +414,10 @@ class FewShotExample(SQLModel, table=True):
     per question, embedded on `question` — same embed-authored-content-then-
     retrieve pattern as the 2-layer tool router's catalogs (`AiTool`/
     `AiToolExemplar`), applied to few-shot examples instead of tool
-    selection. `DEFAULT_HINT_PROMPT`/`DEFAULT_SOLUTION_PROMPT` already carry
-    a couple of examples baked directly into the prompt text as a fixed
-    baseline; this table is the *dynamic* layer on top — the nearest-
-    matching example(s) to the actual question, injected alongside the
-    static ones rather than replacing them.
+    selection. `DEFAULT_HINT_PROMPT`/`DEFAULT_SOLUTION_PROMPT` carry no
+    examples of their own — this table is the sole source, so keeping it
+    synced (`just sync-examples`) and covering every domain matters more
+    than it would if this were merely supplementary.
 
     One row per question, not per task: `hint_output`/`solution_output` are
     independent nullable JSON payloads (`HintOutput`/`SolutionOutput.

@@ -1,12 +1,15 @@
 """Retrieves the nearest-matching worked example(s) for a student's actual
 question from the few-shot example bank (`storages.postgres.
 FewShotExample`, kept in sync by `ai_tutor.examples.catalog.sync_examples`)
-and formats them for prompt injection — the dynamic counterpart to the
-static examples baked into `DEFAULT_HINT_PROMPT`/`DEFAULT_SOLUTION_PROMPT`.
+and formats them for prompt injection — the sole source of examples in
+`DEFAULT_HINT_PROMPT`/`DEFAULT_SOLUTION_PROMPT`, which carry none of their
+own.
 
 Best-effort throughout, same degrade-gracefully rule as the 2-layer tool
 router and `ai_gateway.cache.SemanticCache`: an embedding/DB failure means
-"no examples this call," never a broken hint/solution reply.
+"no examples this call," never a broken hint/solution reply — but unlike
+those callers, there's no static fallback behind this one, so a retrieval
+miss really does mean the model gets zero examples that call.
 """
 
 import logging

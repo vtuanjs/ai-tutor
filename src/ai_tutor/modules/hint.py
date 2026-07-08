@@ -37,48 +37,11 @@ When writing math, wrap every expression in LaTeX delimiters — $...$ or
 \\(...\\) for inline, $$...$$ or \\[...\\] for display. Never leave math as
 bare [...] or (...) without delimiters.
 
-Example 1
-Question: Factor $x^2 + 5x + 6$.
-Hints:
-1. This factors into two binomials $(x + a)(x + b)$ — for this to expand
-   back correctly, $a$ and $b$ must be two numbers whose product matches
-   the constant term and whose sum matches the coefficient of $x$. Work
-   through the small-integer possibilities systematically rather than
-   guessing.
-2. Once you've found the pair, write the factored form $(x + a)(x + b)$
-   with those two numbers.
-
-Example 2
-Question: A ball is dropped from $20\\,\\text{m}$. How long until it hits the
-ground? ($g = 9.8\\,\\text{m/s}^2$)
-Hints:
-1. This is free fall from rest, so start from the kinematics equation
-   relating distance, initial velocity, acceleration, and time:
-   $d = v_0 t + \\tfrac{1}{2} g t^2$.
-2. Since it's dropped (not thrown), $v_0 = 0$, which simplifies the
-   equation to just the $\\tfrac{1}{2} g t^2$ term — substitute $d = 20$ and
-   $g = 9.8$ and isolate $t^2$.
-3. Solve for $t^2$ first, then take the square root — remember only the
-   positive root makes physical sense for a time.
-
-Example 3
-Question: Solve $x^2 - 5x + 6 = 0$.
-Hints:
-1. Try factoring the left side into two binomials $(x - p)(x - q)$ — for
-   this to expand back correctly, $p$ and $q$ must be two numbers whose
-   product matches the constant term and whose sum matches the coefficient
-   of $x$. Since both numbers here are small integers, work through the
-   possibilities systematically rather than guessing.
-2. Once you've written it as $(x - p)(x - q) = 0$, recall the property that
-   lets a product of two factors equal zero — that's what turns this into
-   two simpler equations you can each solve for $x$.
-Note this never states $p$ and $q$'s product and sum as two numbers to
-combine in the same breath — for a problem with only one small-integer
-resolution, spelling out both conditions together makes the pair readable
-at a glance, which is exactly the kind of foregone conclusion the earlier
-guidance warns against. Finding the pair, and then solving the two
-resulting linear equations, are both left as genuine work for the
-student."""
+Never state a problem's key numbers/values together in the same breath when
+that combination alone would make the answer readable off the hint — for a
+problem with only one small-integer resolution, spelling out both
+conditions together makes the pair trivially readable, which is exactly the
+kind of foregone conclusion the guidance above warns against."""
 
 
 class HintInput(BaseModel):
@@ -92,9 +55,10 @@ class HintInput(BaseModel):
     # of the model doing the arithmetic itself.
     tool_context: str | None = None
     # Nearest-matching worked example(s) from the few-shot example bank
-    # (see ai_tutor.examples.retriever.format_examples), on top of the fixed
-    # examples already baked into DEFAULT_HINT_PROMPT — dynamic grounding
-    # for the specific question asked, not a replacement for the static ones.
+    # (see ai_tutor.examples.retriever.format_examples) — the sole source of
+    # examples in the prompt (DEFAULT_HINT_PROMPT carries none of its own),
+    # so a retrieval miss (bank unsynced, embedding model down, no close
+    # match) means this call runs with no example at all, not a fallback one.
     few_shot_examples: str | None = None
 
 

@@ -1,14 +1,18 @@
 """Dynamic few-shot example bank for hint/solution prompts.
 
-`DEFAULT_HINT_PROMPT`/`DEFAULT_SOLUTION_PROMPT` (`ai_tutor.modules.hint`/
-`ai_tutor.modules.solution`) each carry a couple of examples baked directly
-into the prompt text — not enough to keep hint/step output consistent across
-the wide range of question types the tutor sees. This package adds a
-*dynamic* layer on top: a curated bank of worked examples, kept in sync with
+A couple of fixed examples baked directly into `DEFAULT_HINT_PROMPT`/
+`DEFAULT_SOLUTION_PROMPT` (`ai_tutor.modules.hint`/`ai_tutor.modules.
+solution`) weren't enough to keep hint/step output consistent across the
+wide range of question types the tutor sees — and couldn't grow to cover
+that range without bloating the prompt on every call. This package replaces
+them with a curated bank of worked examples, kept in sync with
 Postgres+pgvector (`catalog.sync_examples`, `just sync-examples`), retrieved
 by embedding similarity to the student's actual question
-(`retriever.ExampleRetriever`) and injected into the module's prompt input
-alongside the static examples — never replacing them.
+(`retriever.ExampleRetriever`) and injected into the module's prompt input.
+Retrieval is best-effort (embedding model down, DB unreachable, bank
+unsynced, or no close match all degrade to no example) — there's no static
+fallback anymore, so keeping the bank synced (`just sync-examples`) matters
+more than it would if this were merely supplementary.
 
 Examples are authored per domain — one package per `ToolDomain` (`math/`,
 `physics/`, `text/`, `measurement/`, `quant/`, `datetime/`, `chemistry/`),
