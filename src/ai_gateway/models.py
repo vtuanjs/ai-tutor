@@ -96,6 +96,22 @@ class Model(str, Enum):
     HYPERBOLIC_LLAMA_3_3_70B = "meta-llama/Llama-3.3-70B-Instruct"
     HYPERBOLIC_DEEPSEEK_V3 = "deepseek-ai/DeepSeek-V3"
 
+    # Cerebras (https://cerebras.ai) — wafer-scale-inference host, OpenAI-wire-
+    # format (see Provider.CEREBRAS). Free-tier keys are tightly rate-limited
+    # (verified live: 5 req/min, 30k tokens/min), so these are placed as
+    # mid-chain fallbacks, never a primary. All three confirmed live against
+    # GET https://api.cerebras.ai/v1/models with this repo's own
+    # CEREBRAS_API_KEY — that endpoint is the full catalog for this key, no
+    # other Cerebras chat model is reachable without a dedicated-endpoint
+    # contract. Tool-calling and `response_format: json_schema` both verified
+    # live on every model below (no client_factory.structured_output_method
+    # override needed, unlike Ollama/Groq/Alibaba).
+    CEREBRAS_GPT_OSS_120B = "gpt-oss-120b"
+    CEREBRAS_ZAI_GLM_4_7 = "zai-glm-4.7"
+    # Preview model; the only Cerebras model that declared vision support
+    # live (image_tokens field in usage) — see MODEL_CAPABILITIES.
+    CEREBRAS_GEMMA_4_31B = "gemma-4-31b"
+
     def __str__(self) -> str:
         return self.value
 
@@ -126,6 +142,7 @@ MODEL_CAPABILITIES: dict[Model, frozenset[ModelCapability]] = {
     Model.ANYAPI_GEMINI_2_5_FLASH: frozenset({ModelCapability.TOOLS, ModelCapability.VISION}),
     Model.ANYAPI_GEMINI_2_5_PRO: frozenset({ModelCapability.TOOLS, ModelCapability.VISION}),
     Model.ANYAPI_GEMMA_4_26B_FREE: frozenset({ModelCapability.TOOLS, ModelCapability.VISION}),
+    Model.CEREBRAS_GEMMA_4_31B: frozenset({ModelCapability.TOOLS, ModelCapability.VISION}),
 }
 
 # Rough estimate (English text averages ~4 chars/token) used only to filter
@@ -165,6 +182,9 @@ MODEL_CONTEXT_WINDOW: dict[Model, int] = {
     Model.HYPERBOLIC_LLAMA_3_1_8B: 131_072,
     Model.HYPERBOLIC_LLAMA_3_3_70B: 131_072,
     Model.HYPERBOLIC_DEEPSEEK_V3: 131_072,
+    Model.CEREBRAS_GPT_OSS_120B: 131_072,
+    Model.CEREBRAS_ZAI_GLM_4_7: 128_000,
+    Model.CEREBRAS_GEMMA_4_31B: 128_000,
 }
 
 
@@ -217,4 +237,7 @@ MODEL_MAX_COMPLETION_TOKENS: dict[Model, int] = {
     Model.HYPERBOLIC_LLAMA_3_1_8B: 8_192,
     Model.HYPERBOLIC_LLAMA_3_3_70B: 8_192,
     Model.HYPERBOLIC_DEEPSEEK_V3: 8_192,
+    Model.CEREBRAS_GPT_OSS_120B: 8_192,
+    Model.CEREBRAS_ZAI_GLM_4_7: 8_192,
+    Model.CEREBRAS_GEMMA_4_31B: 8_192,
 }

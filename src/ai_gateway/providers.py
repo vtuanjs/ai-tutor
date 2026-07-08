@@ -23,6 +23,7 @@ class Provider(str, Enum):
     GROQ = "groq"
     GITHUB = "github"
     HYPERBOLIC = "hyperbolic"
+    CEREBRAS = "cerebras"
     # Embeddings run in-process via sentence-transformers (langchain-huggingface),
     # dedicated to ai_gateway.embeddings.embed_text — no external server or API
     # key, unlike every chat provider above. The model weights download from the

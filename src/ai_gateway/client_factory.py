@@ -27,6 +27,7 @@ PROVIDER_KEY_FIELDS = {
     Provider.OLLAMA: "ollama_api_key",
     Provider.GITHUB: "github_model_key",
     Provider.HYPERBOLIC: "hyperbolic_api_key",
+    Provider.CEREBRAS: "cerebras_api_key",
 }
 
 # Providers that speak the OpenAI wire format with no native LangChain
@@ -39,6 +40,7 @@ OPENAI_WIRE_BASE_URL_FIELDS = {
     Provider.GROQ: "groq_base_url",
     Provider.GITHUB: "github_base_url",
     Provider.HYPERBOLIC: "hyperbolic_base_url",
+    Provider.CEREBRAS: "cerebras_base_url",
 }
 
 

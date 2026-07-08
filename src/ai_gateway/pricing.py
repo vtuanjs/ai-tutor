@@ -36,6 +36,16 @@ MODEL_PRICING_USD_PER_MILLION: dict[Model, tuple[float, float]] = {
     Model.HYPERBOLIC_LLAMA_3_1_8B: (0.10, 0.10),
     Model.HYPERBOLIC_LLAMA_3_3_70B: (0.40, 0.40),
     Model.HYPERBOLIC_DEEPSEEK_V3: (0.25, 1.00),
+    # Cerebras doesn't publish a per-model token-pricing table (Developer tier
+    # is pay-per-token, but rates aren't in its API/docs) — gpt-oss-120b
+    # approximated from Groq's published price for the identical open-weight
+    # model (GROQ_GPT_OSS_120B); the two preview-only models (zai-glm-4.7,
+    # gemma-4-31b) aren't billed separately yet, so priced free like this
+    # repo's other preview/free-tier entries (e.g. ANYAPI_GEMMA_4_26B_FREE)
+    # until Cerebras publishes standalone rates.
+    Model.CEREBRAS_GPT_OSS_120B: (0.15, 0.75),
+    Model.CEREBRAS_ZAI_GLM_4_7: (0.0, 0.0),
+    Model.CEREBRAS_GEMMA_4_31B: (0.0, 0.0),
 }
 
 

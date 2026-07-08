@@ -48,7 +48,15 @@ def _default_model_chains() -> dict[ModelChainName, list[str]]:
                  Sonnet's price, so for a math tutor that ordering is correct,
                  not a cost bug — the flagships remain as later fallbacks.
     No genuinely weak model (the old Llama-3.1-8B entries) appears in any of
-    the three. Within a tier the ordering rules are unchanged: cloud-first;
+    the three. Each Gemini slot also gets a native Provider.GOOGLE_GENAI entry
+    (Model.GEMINI_2_5_FLASH in STANDARD, Model.GEMINI_2_5_PRO in HEAVY/
+    ESCALATION) placed directly ahead of its ANYAPI_GEMINI_2_5_* counterpart —
+    a direct Google AI Studio call skips AnyAPI's aggregator markup/hop, same
+    "native provider wins when keyed, aggregator is the fallback" precedent as
+    Cerebras/Groq/Hyperbolic vs. AnyAPI elsewhere in these chains. With no
+    GOOGLE_API_KEY, has_credentials skips it and the chain behaves exactly as
+    before (falls straight to AnyAPI's Gemini slug). Within a tier the
+    ordering rules are unchanged: cloud-first;
     providers interleaved so a single provider's outage/rate-limit falls
     through to a different one (an OpenRouter 402 shouldn't skip straight to
     another OpenRouter entry); Ollama Cloud kept ahead of Alibaba/GitHub
@@ -98,12 +106,17 @@ def _default_model_chains() -> dict[ModelChainName, list[str]]:
         ],
         ModelChainName.STANDARD: [
             Provider.OPENROUTER.model_id(Model.GPT_4O_MINI),
+            Provider.GOOGLE_GENAI.model_id(Model.GEMINI_2_5_FLASH),
             Provider.ANYAPI.model_id(Model.ANYAPI_GEMINI_2_5_FLASH),
             Provider.GROQ.model_id(Model.GROQ_LLAMA_3_3_70B),
             Provider.HYPERBOLIC.model_id(Model.HYPERBOLIC_DEEPSEEK_V3),
+            Provider.CEREBRAS.model_id(Model.CEREBRAS_GPT_OSS_120B),
             Provider.ANYAPI.model_id(Model.ANYAPI_CLAUDE_HAIKU_4_5),
             Provider.OLLAMA.model_id(Model.OLLAMA_QWEN3_CODER_480B_CLOUD),
             Provider.ALIBABA.model_id(Model.QWEN_PLUS),
+            # A second, keyed vision fallback (Cerebras' only vision-capable
+            # model) ahead of the terminal free/keyless one below.
+            Provider.CEREBRAS.model_id(Model.CEREBRAS_GEMMA_4_31B),
             # Terminal vision-only safety net (Ollama gpt-oss is text-only) —
             # a free/keyless image-capable fallback, reached only if every
             # keyed vision provider above fails; not a STANDARD-quality
@@ -114,7 +127,9 @@ def _default_model_chains() -> dict[ModelChainName, list[str]]:
             Provider.OPENROUTER.model_id(Model.GPT_4O),
             Provider.HYPERBOLIC.model_id(Model.HYPERBOLIC_DEEPSEEK_V3),
             Provider.GROQ.model_id(Model.GROQ_GPT_OSS_120B),
+            Provider.CEREBRAS.model_id(Model.CEREBRAS_ZAI_GLM_4_7),
             Provider.ANYAPI.model_id(Model.ANYAPI_CLAUDE_SONNET_5),
+            Provider.GOOGLE_GENAI.model_id(Model.GEMINI_2_5_PRO),
             Provider.ANYAPI.model_id(Model.ANYAPI_GEMINI_2_5_PRO),
             Provider.OLLAMA.model_id(Model.OLLAMA_QWEN3_CODER_480B_CLOUD),
             Provider.ALIBABA.model_id(Model.QWEN_MAX),
@@ -124,7 +139,9 @@ def _default_model_chains() -> dict[ModelChainName, list[str]]:
             Provider.OPENROUTER.model_id(Model.GPT_4O),
             Provider.HYPERBOLIC.model_id(Model.HYPERBOLIC_DEEPSEEK_V3),
             Provider.GROQ.model_id(Model.GROQ_GPT_OSS_120B),
+            Provider.CEREBRAS.model_id(Model.CEREBRAS_ZAI_GLM_4_7),
             Provider.ANYAPI.model_id(Model.ANYAPI_CLAUDE_SONNET_5),
+            Provider.GOOGLE_GENAI.model_id(Model.GEMINI_2_5_PRO),
             Provider.ANYAPI.model_id(Model.ANYAPI_GEMINI_2_5_PRO),
             Provider.OLLAMA.model_id(Model.OLLAMA_QWEN3_CODER_480B_CLOUD),
             Provider.ALIBABA.model_id(Model.QWEN_MAX),
@@ -154,12 +171,19 @@ class Settings(BaseSettings):
     # Provider API keys. Only providers with a key set are registered in the gateway.
     openai_api_key: str = ""
     anthropic_api_key: str = ""
+    # Native Google AI Studio key (Provider.GOOGLE_GENAI, langchain-google-genai)
+    # — talks to Gemini directly instead of through the AnyAPI aggregator.
+    # Placed ahead of the ANYAPI_GEMINI_2_5_FLASH/PRO entries in
+    # STANDARD/HEAVY/ESCALATION when set (see _default_model_chains); with no
+    # key, has_credentials skips it and those chains fall through to AnyAPI's
+    # Gemini slugs as before.
     google_api_key: str = ""
     alibaba_api_key: str = ""
     anyapi_api_key: str = ""
     groq_api_key: str = ""
     github_model_key: str = Field(default="", validation_alias="GITHUB_MODEL_KEY")
     hyperbolic_api_key: str = Field(default="", validation_alias="HYPERBOLIC_API_KEY")
+    cerebras_api_key: str = Field(default="", validation_alias="CEREBRAS_API_KEY")
 
     # Optional override of OpenAI's own endpoint (api.openai.com) — e.g. a
     # corporate proxy in front of it. Leave unset for the default. Not used to
@@ -251,6 +275,19 @@ class Settings(BaseSettings):
     hyperbolic_base_url: str = Field(
         default="https://api.hyperbolic.xyz/v1",
         validation_alias="HYPERBOLIC_API_URL",
+    )
+
+    # Cerebras (https://cerebras.ai) — wafer-scale-inference host serving
+    # open-weight models (gpt-oss-120b, GLM, Gemma) at very low latency,
+    # OpenAI-compatible wire format. Separate provider from openai_base_url
+    # (own credentials, own circuit breaker), same shape as
+    # Provider.ALIBABA/ANYAPI/GROQ/GITHUB/HYPERBOLIC — see Provider.CEREBRAS
+    # and client_factory.build_chat_model. Free-tier keys are tightly
+    # rate-limited (5 req/min, 30k tokens/min, verified live) — placed as a
+    # mid-chain fallback below, not a primary.
+    cerebras_base_url: str = Field(
+        default="https://api.cerebras.ai/v1",
+        validation_alias="CEREBRAS_API_URL",
     )
 
     # Ollama Cloud (https://ollama.com) — the free/paid hosted last-resort
