@@ -224,16 +224,32 @@ class TutorFlow:
             # free to compose its reply from the result — forcing again would
             # loop it into calling tools until the round budget runs out.
             force_tool = selection.domain_matched and round_num == 0
+            # Round 0 always buffers: `force_tool`'s nudge can still fail
+            # (Ollama ignores tool_choice) and trigger `_force_escalation`
+            # below, which discards this call's reply entirely — streaming it
+            # first would show the client text that then vanishes. Rounds
+            # after an escalation call also buffer, so
+            # `_repair_if_escalation_dropped` can still swap a paraphrased
+            # reply for the tool's verbatim text before anything is shown.
+            # Every other round after 0 — a domain tool ran and the model is
+            # composing its answer from the result — streams for real TTFT.
+            escalation_ran = any(
+                isinstance(message, ToolMessage) and message.name == DomainToolName.ESCALATION
+                for message in produced
+            )
             try:
-                reply = await self.gateway.chat(
-                    messages,
-                    model_chain=self.context.chat_model_chain,
-                    temperature=self.context.chat_temperature,
-                    tools=tools,
-                    tool_choice=_FORCE_TOOL_CHOICE if force_tool else None,
-                    max_tokens=self.context.chat_max_tokens,
-                    config=config,
-                )
+                if round_num > 0 and not escalation_ran:
+                    reply = await self._stream_round(messages, tools, config=config)
+                else:
+                    reply = await self.gateway.chat(
+                        messages,
+                        model_chain=self.context.chat_model_chain,
+                        temperature=self.context.chat_temperature,
+                        tools=tools,
+                        tool_choice=_FORCE_TOOL_CHOICE if force_tool else None,
+                        max_tokens=self.context.chat_max_tokens,
+                        config=config,
+                    )
             except GatewayError:
                 # No tool-capable model available (e.g. keyless local dev on
                 # a tiny Ollama model) — degrade to plain chat.
@@ -297,11 +313,15 @@ class TutorFlow:
             self.context.chat_model_chain,
         )
         emit_status(StatusStage.ANSWERING)
-        if produced:
-            # A tool call already ran this turn, so `_repair_if_escalation_dropped`
-            # below might still swap this reply out for the tool's raw text —
-            # buffer the full response as usual rather than streaming tokens
-            # the client could see replaced a moment later.
+        escalation_ran = any(
+            isinstance(message, ToolMessage) and message.name == DomainToolName.ESCALATION
+            for message in produced
+        )
+        if escalation_ran:
+            # `_repair_if_escalation_dropped` below might still swap this
+            # reply out for the tool's raw text — buffer the full response
+            # rather than streaming tokens the client could see replaced a
+            # moment later.
             try:
                 reply = await self.gateway.chat(
                     messages,
@@ -314,27 +334,59 @@ class TutorFlow:
                 logger.warning("Final post-tool-loop gateway call failed; no model available")
                 raise
         else:
-            # No tool ran this turn (or none were available), so nothing
-            # downstream can rewrite this reply — safe to stream real tokens
-            # to the client via emit_token instead of generating the full
-            # text first and chunking it after (see api/service.py's
-            # stream_chat_events).
+            # No escalation ran this turn (whether or not a different domain
+            # tool did, or none ran at all), so `_repair_if_escalation_dropped`
+            # is a no-op below — safe to stream real tokens to the client via
+            # emit_token instead of generating the full text first and
+            # chunking it after (see api/service.py's stream_chat_events).
             chunks: list[str] = []
             try:
-                async for token in self.gateway.stream(
+                async for chunk in self.gateway.stream(
                     messages,
                     model_chain=self.context.chat_model_chain,
                     temperature=self.context.chat_temperature,
                     max_tokens=self.context.chat_max_tokens,
                     config=config,
                 ):
-                    chunks.append(token)
-                    emit_token(token)
+                    if chunk.text:
+                        chunks.append(chunk.text)
+                        emit_token(chunk.text)
             except GatewayError:
                 logger.warning("Final post-tool-loop gateway call failed; no model available")
                 raise
             reply = AIMessage(content="".join(chunks))
         return [*produced, self._repair_if_escalation_dropped(produced, reply)]
+
+    async def _stream_round(
+        self,
+        messages: list,
+        tools: list[BaseTool],
+        *,
+        config: dict | None,
+    ) -> AIMessage:
+        """Stream a tool-loop round's model call, relaying text live via
+        `emit_token`, and reconstruct the accumulated tool-call requests (if
+        any) from the trailing `StreamChunk` `AIGateway.stream(tools=...)`
+        yields once the provider stream ends (see `StreamChunk`'s docstring).
+        Returned as a plain `AIMessage` so callers can treat it exactly like
+        a buffered `gateway.chat(tools=...)` result."""
+        chunks: list[str] = []
+        tool_calls: list[dict] = []
+        async for chunk in self.gateway.stream(
+            messages,
+            model_chain=self.context.chat_model_chain,
+            temperature=self.context.chat_temperature,
+            tools=tools,
+            tool_choice=None,
+            max_tokens=self.context.chat_max_tokens,
+            config=config,
+        ):
+            if chunk.text:
+                chunks.append(chunk.text)
+                emit_token(chunk.text)
+            if chunk.tool_calls is not None:
+                tool_calls = chunk.tool_calls
+        return AIMessage(content="".join(chunks), tool_calls=tool_calls)
 
     async def _force_escalation(
         self, query: str, tools_by_name: dict[str, BaseTool]

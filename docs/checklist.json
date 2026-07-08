@@ -409,12 +409,11 @@
         },
         {
           "topic": "streaming & TTFT vs TTLT",
-          "status": "partial",
-          "action": "implement_now",
-          "completed": "2026-07-04",
-          "evidence": "AIGateway.stream() now emits CallEvents with ttft_ms (first chunk) and latency_ms (last chunk) per attempt, tracer-wired like chat().",
-          "gap": "2026-07-08: TutorFlow.chat_reply now calls AIGateway.stream() + emit_token for the final reply when no tool ran this turn, and api/service.py relays those token events directly instead of chunking after the fact \u2014 real TTFT is measurable on that path. The tool-loop path still can't stream (stream() has no tools= param; the loop needs structured tool_calls to decide), so most turns that route through a domain tool still generate the full reply first.",
-          "reason": "SSE token streaming end-to-end already exists (POST /tutor/chat/stream, web UI renders it); status events (thinking/delegating/answering) cover perceived latency in the meantime."
+          "status": "have",
+          "action": "done",
+          "completed": "2026-07-08",
+          "evidence": "AIGateway.stream() now accepts tools=/tool_choice= (gateway.py) and yields StreamChunk(text=..., tool_calls=...): text deltas as they arrive plus one trailing chunk once the provider stream ends, reconstructed from LangChain's AIMessageChunk.tool_call_chunks accumulation (see StreamChunk's docstring) \u2014 the tools= param the previous gap named. TutorFlow.chat_reply's tool-loop (agents/ai_tutor/flows/tutor_flow.py) now streams every round after round 0 via the new _stream_round helper, plus the round-budget-exhausted tail, as long as escalation_tools_agent hasn't run yet this turn (an escalation_ran check over `produced`) \u2014 round 0 and any round after escalation still buffer via gateway.chat(), since _force_escalation can discard round 0's reply entirely and _repair_if_escalation_dropped can still swap a paraphrased post-escalation reply for the tool's verbatim text; streaming either would show the client text that then gets replaced. This covers the common 'domain tool ran, model composes the answer' turn \u2014 the majority case the previous gap called out. Tests: test_gateway.py (StreamChunk shape, tool_calls accumulation, tool_choice forwarding, no-tools contract unchanged), test_tool_loop.py (streams when no escalation ran, buffers when it did, chains into another tool call from a streamed round).",
+          "gap": "Round 0 and any escalation-touched round still buffer by design (see evidence). No eval-measured before/after TTFT comparison yet."
         },
         {
           "topic": "model routing (small model first)",
@@ -580,14 +579,14 @@
     "counts": {
       "total_items": 74,
       "by_status": {
-        "have": 22,
-        "partial": 17,
+        "have": 23,
+        "partial": 16,
         "missing": 29,
         "knowledge": 6
       },
       "by_action": {
-        "done": 25,
-        "implement_now": 11,
+        "done": 26,
+        "implement_now": 10,
         "delay": 33,
         "not_applicable": 5
       }
@@ -613,9 +612,10 @@
       "Model chain configuration consolidated into one Settings.model_chains dict keyed by ModelChainName, replacing bespoke per-tier fields \u2014 routing-is-config now has a single declaration point (2026-07-08)",
       "PII redaction closed for hint/solution: TutorFlow._apply_text_guardrails (replacing the old block-only _is_blocked_by_guardrails) rewrites question/student_attempt with PII placeholders before they reach the model or a Langfuse trace, matching what chat's history rewrite already did; tests in test_tool_loop.py (2026-07-08)",
       "Cost per request now lands on the Langfuse trace, not just structured logs: ai_gateway.tracing.LangfuseCostTracer scores cost_usd (NUMERIC, comment=model_id) on every successful attempt; get_gateway() fans events out to it alongside LoggingTracer via the new CompositeTracer, so a sub-tracer failure can't break the call path or the other tracer; tests in test_gateway_hooks.py (2026-07-08)",
-      "cost_usd is now visible without a manual Langfuse UI click: ai_tutor/observability/langfuse_monitoring.py declares a cost_usd score config + an 'Estimated cost (USD) over time' dashboard widget (sum aggregation), applied by `just langfuse-bootstrap` alongside the existing router_degraded/tool_compliance ones; drift-guarded against ai_gateway.tracing's emitter in test_langfuse_monitoring.py (2026-07-08)"
+      "cost_usd is now visible without a manual Langfuse UI click: ai_tutor/observability/langfuse_monitoring.py declares a cost_usd score config + an 'Estimated cost (USD) over time' dashboard widget (sum aggregation), applied by `just langfuse-bootstrap` alongside the existing router_degraded/tool_compliance ones; drift-guarded against ai_gateway.tracing's emitter in test_langfuse_monitoring.py (2026-07-08)",
+      "Tool-loop streaming: AIGateway.stream() grew tools=/tool_choice= and a StreamChunk return type (text deltas plus a trailing tool_calls marker reconstructed from AIMessageChunk.tool_call_chunks accumulation); TutorFlow.chat_reply's tool loop now streams the common 'domain tool ran, model composes the answer' turn via a new _stream_round helper, buffering only round 0 and any round after escalation ran (where a forced/repaired reply could still discard what was shown); tests in test_gateway.py, test_tool_loop.py (2026-07-08)"
     ],
-    "biggest_gap": "Most turns still route through a domain tool, and the tool-loop path can't stream (AIGateway.stream() has no tools= param), so production TTFT is only measured on the no-tool-called reply path. (Previously: cost_usd scored onto Langfuse traces but had no dashboard widget \u2014 closed 2026-07-08, see 'cost per request math'. Before that: hint/solution sent unredacted PII to the model/trace \u2014 fixed 2026-07-08, see 'data privacy & compliance'.)",
+    "biggest_gap": "No eval-measured before/after TTFT comparison for the newly-streamed tool-loop path (see 'streaming & TTFT vs TTLT'); per-task max_tokens values are still untuned (all None) pending a `just eval` cost/quality pass (see 'token budgeting'). (Previously: the tool-loop path couldn't stream at all \u2014 closed 2026-07-08. Before that: cost_usd scored onto Langfuse traces but had no dashboard widget \u2014 closed 2026-07-08, see 'cost per request math'.)",
     "recommended_order": [
       "1. DONE 2026-07-04 \u2014 eval runner + LLM-as-judge + 15-case golden set (`just eval`, tests in test_evals.py)",
       "2. DONE 2026-07-04 \u2014 token usage + cost per request + TTFT/TTLT in CallEvent (ai_gateway/pricing.py, gateway.py chat()/stream(); tests in test_gateway_hooks.py)",
@@ -633,7 +633,8 @@
       "14. DONE 2026-07-08 \u2014 data privacy: hint/solution now redact PII before the model/trace sees it. TutorFlow._apply_text_guardrails replaces the old block-only _is_blocked_by_guardrails and returns rewritten question/student_attempt, which generate_hints/generate_solution use for the module call and tool-context gathering instead of raw state; tests in test_tool_loop.py.",
       "15. DONE 2026-07-08 \u2014 cost per request now scores onto the Langfuse trace: ai_gateway.tracing.LangfuseCostTracer (new GatewayTracer impl) + CompositeTracer (fan-out, sub-tracer failure isolation); get_gateway() wires CompositeTracer([LoggingTracer(), LangfuseCostTracer()]); tests in test_gateway_hooks.py.",
       "16. DONE 2026-07-08 \u2014 cost_usd score config + 'Estimated cost (USD) over time' dashboard widget added to ai_tutor/observability/langfuse_monitoring.py (applied by `just langfuse-bootstrap`), mirroring router_degraded/tool_compliance; drift-guarded against ai_gateway.tracing._COST_SCORE in test_langfuse_monitoring.py.",
-      "Next candidates: stream the tool-loop path once AIGateway.stream() grows a tools= param; tune the untuned per-task max_tokens values via `just eval`; a retention/data-classification policy for the Langfuse project itself; pin the new cost widget onto a dashboard + wire a spend alert (manual UI steps `just langfuse-bootstrap` prints but can't automate).",
+      "17. DONE 2026-07-08 \u2014 tool-loop streaming: AIGateway.stream(tools=..., tool_choice=...) yields StreamChunk with a trailing tool_calls marker (gateway.py, tests in test_gateway.py); TutorFlow._stream_round streams every tool-loop round after round 0 (and the round-budget-exhausted tail) once escalation hasn't run this turn, buffering only where a forced/repaired reply could still discard what was already shown to the client (tests in test_tool_loop.py).",
+      "Next candidates: tune the untuned per-task max_tokens values via `just eval`; measure the actual TTFT delta the new tool-loop streaming produces; a retention/data-classification policy for the Langfuse project itself; pin the cost widget onto a dashboard + wire a spend alert (manual UI steps `just langfuse-bootstrap` prints but can't automate).",
       "Defer as a block: all of RAG (section 3) until a course-material corpus is a product decision; all traffic-dependent ops (A/B, drift, canary, feedback, incident playbook) until real users; all fine-tuning (section 9) until volume + eval infrastructure exist"
     ]
   }

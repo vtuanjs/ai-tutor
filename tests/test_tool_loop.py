@@ -2,7 +2,7 @@
 
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 
-from ai_gateway import GatewayError
+from ai_gateway import GatewayError, StreamChunk
 from ai_tutor.agents.ai_tutor.context import TutorContext
 from ai_tutor.agents.ai_tutor.flows.tutor_flow import TutorFlow
 from ai_tutor.agents.ai_tutor.state import RoutingCommand, TutorState
@@ -32,9 +32,12 @@ class ScriptedGateway:
         reply = self.replies.pop(0)
         if isinstance(reply, Exception):
             raise reply
-        words = reply.content.split(" ")
+        words = reply.content.split(" ") if reply.content else []
         for i, word in enumerate(words):
-            yield word if i == len(words) - 1 else word + " "
+            text = word if i == len(words) - 1 else word + " "
+            yield StreamChunk(text=text)
+        if kwargs.get("tools") is not None:
+            yield StreamChunk(tool_calls=getattr(reply, "tool_calls", None) or [])
 
 
 def make_flow(gateway, tool_names=("calculate", "solve_equation")):
@@ -64,6 +67,28 @@ async def test_tool_call_is_executed_and_fed_back():
     assert replies[2].content == "The answer is 20."
     # Second gateway call saw the tool observation in its message list.
     assert any(isinstance(m, ToolMessage) for m in gateway.calls[1]["messages"])
+    # No escalation ran, so the composing round streams for real TTFT.
+    assert gateway.calls[1]["stream"] is True
+
+
+async def test_streamed_round_can_request_another_tool_call():
+    # A streamed round (round_num > 0) must still be able to chain into
+    # another tool call, reconstructed from the accumulated StreamChunks —
+    # not just settle on a final answer.
+    gateway = ScriptedGateway(
+        [
+            tool_call_message(call_id="call_1"),
+            tool_call_message(args={"expression": "1 + 1"}, call_id="call_2"),
+            AIMessage(content="done"),
+        ]
+    )
+    replies = await make_flow(gateway).chat_reply()
+
+    assert replies[-1].content == "done"
+    assert len(gateway.calls) == 3
+    assert "stream" not in gateway.calls[0]
+    assert gateway.calls[1]["stream"] is True
+    assert gateway.calls[2]["stream"] is True
 
 
 def _force_selection(flow, *, domain_matched, tool_names=("calculate",)):
@@ -360,7 +385,11 @@ async def test_final_answer_with_no_tool_calls_this_turn_streams_real_tokens(mon
     assert gateway.calls[-1]["stream"] is True
 
 
-async def test_final_answer_after_a_tool_call_this_turn_does_not_stream(monkeypatch):
+async def test_final_answer_after_a_tool_call_this_turn_streams_when_no_escalation_ran(monkeypatch):
+    # A non-escalation domain tool ran this turn — `_repair_if_escalation_dropped`
+    # is a no-op for it, so both the mid-loop round (round_num > 0) and the
+    # round-budget-exhausted tail are free to stream the composed answer for
+    # real TTFT instead of buffering it.
     emitted = []
     monkeypatch.setattr(
         "ai_tutor.agents.ai_tutor.flows.tutor_flow.emit_token", lambda token: emitted.append(token)
@@ -372,6 +401,55 @@ async def test_final_answer_after_a_tool_call_this_turn_does_not_stream(monkeypa
     replies = await make_flow(gateway).chat_reply()
 
     assert replies[-1].content == "final"
+    assert emitted == ["final"]
+    assert gateway.calls[-1]["stream"] is True
+    assert "tools" not in gateway.calls[-1]
+
+
+async def test_final_answer_after_escalation_this_turn_does_not_stream(monkeypatch):
+    # Once escalation has run this turn, `_repair_if_escalation_dropped` might
+    # still swap the composed reply for the tool's raw text — every round
+    # from that point on (including the round-budget-exhausted tail) must
+    # buffer instead of streaming tokens the client could see replaced.
+    from ai_tutor.tools import resolve_tools
+    from ai_tutor.tools.domain_agent import make_domain_tool
+    from ai_tutor.tools.router import ToolSelection
+
+    class _FakeEscalationAgent:
+        async def run(self, query):
+            return f"ESCALATED[{query}]\n\n{STABILITY_NOTE}"
+
+    fake_escalation = make_domain_tool(
+        DomainToolName.ESCALATION.value, "escalation", _FakeEscalationAgent()
+    )
+    emitted = []
+    monkeypatch.setattr(
+        "ai_tutor.agents.ai_tutor.flows.tutor_flow.emit_token", lambda token: emitted.append(token)
+    )
+    gateway = ScriptedGateway(
+        [
+            tool_call_message(
+                name=DomainToolName.ESCALATION.value,
+                args={"query": "solve for x"},
+                call_id=f"call_{i}",
+            )
+            for i in range(MAX_TOOL_ROUNDS)
+        ]
+        + [AIMessage(content=f"final {STABILITY_NOTE}")]
+    )
+    flow = make_flow(gateway)
+    selection = ToolSelection(
+        tools=[*resolve_tools(["calculate"]), fake_escalation], domain_matched=False
+    )
+
+    async def _select(**_kwargs):
+        return selection
+
+    flow.tool_router.select_tools = _select
+
+    replies = await flow.chat_reply()
+
+    assert replies[-1].content == f"final {STABILITY_NOTE}"
     assert emitted == []
     assert "stream" not in gateway.calls[-1]
 

@@ -21,11 +21,12 @@ on the fallback/retry/circuit-breaker orchestration itself.
 import asyncio
 import logging
 import time
+from dataclasses import dataclass
 from functools import lru_cache
 from typing import Any, AsyncIterator, Sequence
 
 from langchain_core.language_models.chat_models import BaseChatModel
-from langchain_core.messages import AIMessage, BaseMessage
+from langchain_core.messages import AIMessage, AIMessageChunk, BaseMessage
 from pydantic import BaseModel
 
 from ai_gateway.cache import KVCache
@@ -55,6 +56,25 @@ from pkg.utils import exponential_backoff_delay, is_transient, parse_model_id
 from storages.providers import get_chat_cache_store, get_circuit_breaker_store
 
 logger = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True)
+class StreamChunk:
+    """One item from `AIGateway.stream()`.
+
+    `text` carries a content delta as it arrives (mirrors the plain-`str`
+    shape `stream()` used to yield directly). When `tools` is passed to
+    `stream()`, one extra `StreamChunk` is yielded after the underlying
+    provider stream completes, with `text=None` and `tool_calls` set to
+    whatever the accumulated chunks resolved to (`[]` if the model answered
+    in plain text without calling one) — the only way a caller can learn
+    about tool calls, since a streamed provider response only exposes them
+    once every `tool_call_chunks` delta has been merged. Without `tools`,
+    `stream()` never yields a `tool_calls` marker at all.
+    """
+
+    text: str | None = None
+    tool_calls: list[dict[str, Any]] | None = None
 
 
 def _with_gateway_provider_metadata(invoke_kwargs: dict[str, Any], provider: str) -> dict[str, Any]:
@@ -230,10 +250,12 @@ class AIGateway:
         *,
         model_chain: Sequence[str] | None = None,
         temperature: float = 0.0,
+        tools: Sequence[Any] | None = None,
+        tool_choice: str | None = None,
         max_tokens: int | None = None,
         **invoke_kwargs: Any,
-    ) -> AsyncIterator[str]:
-        """Stream text chunks. Falls back to the next model only if the
+    ) -> AsyncIterator[StreamChunk]:
+        """Stream `StreamChunk`s. Falls back to the next model only if the
         current one fails before emitting its first token — after that, a
         mid-stream error propagates (the client already saw partial output).
 
@@ -245,12 +267,22 @@ class AIGateway:
         caps output length, same as `chat()` (clamped per model, same reason),
         and also narrows the chain to models whose context window fits the
         estimated prompt — see `chat()`.
+
+        With `tools`, the chain is first narrowed to tool-capable models (same
+        as `chat()`) and each client is bound to those tools before invocation;
+        `tool_choice` is forwarded to `bind_tools` the same way. Provider
+        `astream` chunks carrying a partial tool call arrive as
+        `tool_call_chunks`, which LangChain's `AIMessageChunk.__add__` merges
+        across the whole stream — accumulated here and, once the stream ends,
+        surfaced as one trailing `StreamChunk(tool_calls=...)` (see
+        `StreamChunk`'s docstring). Without `tools` that marker is never
+        yielded, matching the pre-tools contract.
         """
         chars = prompt_chars(messages)
         candidates = candidate_models(
             self._settings,
             model_chain,
-            require_tools=False,
+            require_tools=bool(tools),
             prompt_tokens=estimate_tokens(chars),
             max_tokens=max_tokens,
         )
@@ -269,24 +301,30 @@ class AIGateway:
                 )
                 continue
 
-            client = self._client(
+            client: Any = self._client(
                 model_id,
                 temperature,
                 max_tokens=clamp_max_tokens(model_id, max_tokens, self._settings),
             )
+            if tools:
+                client = client.bind_tools(
+                    tools, **({"tool_choice": tool_choice} if tool_choice else {})
+                )
             cached_messages = apply_prompt_caching(messages, parse_provider(provider))
             start = time.monotonic()
             ttft_ms: float | None = None
             emitted = False
+            accumulated: AIMessageChunk | None = None
             try:
                 call_kwargs = _with_gateway_provider_metadata(invoke_kwargs, provider)
                 async for chunk in client.astream(cached_messages, **call_kwargs):
+                    accumulated = chunk if accumulated is None else accumulated + chunk
                     text = chunk.text
                     if text:
                         if not emitted:
                             ttft_ms = (time.monotonic() - start) * 1000
                         emitted = True
-                        yield text
+                        yield StreamChunk(text=text)
             except Exception as exc:  # noqa: BLE001
                 await breaker.record_failure()
                 self._tracer.on_attempt(
@@ -318,6 +356,8 @@ class AIGateway:
                 )
             )
             self._tracer.on_call_end(succeeded=True, attempts=len(attempts) + 1)
+            if tools:
+                yield StreamChunk(tool_calls=accumulated.tool_calls if accumulated else [])
             return
 
         self._tracer.on_call_end(succeeded=False, attempts=len(attempts))

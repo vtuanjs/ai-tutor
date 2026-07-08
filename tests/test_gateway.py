@@ -32,6 +32,7 @@ class FakeClient:
         exc: Exception | None = None,
         usage_metadata: dict | None = None,
         stream_chunks: list[str] | None = None,
+        stream_tool_call_chunks: list[dict] | None = None,
         schema_reply: BaseModel | None = None,
         returns_none: bool = False,
     ):
@@ -40,6 +41,7 @@ class FakeClient:
         self.exc = exc or RateLimitError("429")
         self.usage_metadata = usage_metadata
         self.stream_chunks = stream_chunks
+        self.stream_tool_call_chunks = stream_tool_call_chunks
         self.schema_reply = schema_reply
         self.returns_none = returns_none
         self.calls = 0
@@ -67,6 +69,8 @@ class FakeClient:
             raise self.exc
         for chunk in self.stream_chunks or [self.reply]:
             yield AIMessageChunk(content=chunk)
+        for tool_call_chunk in self.stream_tool_call_chunks or []:
+            yield AIMessageChunk(content="", tool_call_chunks=[tool_call_chunk])
 
     def with_structured_output(self, schema, **kwargs):
         self.structured_output_method = kwargs.get("method")
@@ -615,7 +619,7 @@ async def test_anthropic_stream_marks_system_prompt_cacheable():
 
     chunks = [c async for c in gateway.stream(messages, model_chain=["anthropic:claude-haiku-4-5"])]
 
-    assert chunks == ["hi"]
+    assert [c.text for c in chunks] == ["hi"]
     assert client.last_messages[0].content == [
         {"type": "text", "text": "you are a tutor", "cache_control": {"type": "ephemeral"}}
     ]
@@ -635,3 +639,59 @@ async def test_tool_choice_omitted_when_not_requested():
     gateway = make_gateway({"openai:gpt-4o-mini": client})
     await gateway.chat("hi", model_chain=["openai:gpt-4o-mini"], tools=[object()])
     assert client.bound_tool_choice is None
+
+
+async def test_stream_with_tools_yields_trailing_tool_calls_chunk():
+    client = FakeClient(
+        stream_chunks=[""],
+        stream_tool_call_chunks=[
+            {"name": "add", "args": '{"a": 1, "b": 2}', "id": "call_1", "index": 0}
+        ],
+    )
+    gateway = make_gateway({"openai:gpt-4o-mini": client})
+
+    chunks = [
+        c async for c in gateway.stream("hi", model_chain=["openai:gpt-4o-mini"], tools=[object()])
+    ]
+
+    assert chunks[-1].text is None
+    assert chunks[-1].tool_calls == [
+        {"name": "add", "args": {"a": 1, "b": 2}, "id": "call_1", "type": "tool_call"}
+    ]
+    assert client.bound_tool_choice is None
+
+
+async def test_stream_with_tools_and_no_tool_calls_yields_empty_trailing_chunk():
+    client = FakeClient(stream_chunks=["plain answer"])
+    gateway = make_gateway({"openai:gpt-4o-mini": client})
+
+    chunks = [
+        c async for c in gateway.stream("hi", model_chain=["openai:gpt-4o-mini"], tools=[object()])
+    ]
+
+    assert [c.text for c in chunks if c.text] == ["plain answer"]
+    assert chunks[-1].tool_calls == []
+
+
+async def test_stream_without_tools_never_yields_tool_calls_marker():
+    client = FakeClient(stream_chunks=["hi"])
+    gateway = make_gateway({"openai:gpt-4o-mini": client})
+
+    chunks = [c async for c in gateway.stream("hi", model_chain=["openai:gpt-4o-mini"])]
+
+    assert all(c.tool_calls is None for c in chunks)
+
+
+async def test_stream_tool_choice_is_forwarded_to_bind_tools():
+    client = FakeClient(stream_chunks=["ok"])
+    gateway = make_gateway({"openai:gpt-4o-mini": client})
+    _ = [
+        c
+        async for c in gateway.stream(
+            "hi",
+            model_chain=["openai:gpt-4o-mini"],
+            tools=[object()],
+            tool_choice="required",
+        )
+    ]
+    assert client.bound_tool_choice == "required"

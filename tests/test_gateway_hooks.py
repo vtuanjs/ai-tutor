@@ -187,7 +187,7 @@ async def test_stream_records_ttft_and_latency():
 
     chunks = [chunk async for chunk in gateway.stream("hi", model_chain=["openai:gpt-4o-mini"])]
 
-    assert chunks == ["hel", "lo"]
+    assert [c.text for c in chunks] == ["hel", "lo"]
     outcomes = [e[0] for e in tracer.events]
     assert outcomes == ["start", "success", "end"]
     event = tracer.attempt_events[-1]
@@ -216,7 +216,7 @@ async def test_stream_falls_back_before_first_token():
         )
     ]
 
-    assert chunks == ["ok"]
+    assert [c.text for c in chunks] == ["ok"]
     outcomes = [e[0] for e in tracer.events]
     assert outcomes == ["start", "failure", "success", "end"]
 
