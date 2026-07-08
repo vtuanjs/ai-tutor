@@ -121,10 +121,10 @@
           "topic": "prompt versioning & regression testing",
           "status": "partial",
           "action": "implement_now",
-          "completed": "2026-07-04",
-          "evidence": "Prompts in git, code-reviewed; regression suite (`just eval`) now runs in CI post-merge/nightly (.github/workflows/ci.yml), gated on per-criterion thresholds — a prompt-quality regression on main is caught automatically, not just when someone remembers to run `just eval` by hand.",
-          "gap": "No prompt-version tag logged per request (so a live regression can't be pinned to which prompt edit caused it); CI eval only exercises local Ollama, not the cloud models most users actually get.",
-          "reason": "Prompt-version tagging is a tracing-layer addition (stamp the resolved TutorContext prompt text's hash onto each CallEvent/Langfuse trace) — natural next increment once trace content itself is queryable."
+          "completed": "2026-07-08",
+          "evidence": "Prompts in git, code-reviewed; regression suite (`just eval`) now runs in CI post-merge/nightly (.github/workflows/ci.yml), gated on per-criterion thresholds — a prompt-quality regression on main is caught automatically, not just when someone remembers to run `just eval` by hand. 2026-07-08: each generate_hints/generate_solution/chat_reply call now emits a 'prompt_version' Langfuse score (CATEGORICAL, pkg.utils.short_hash of the resolved TutorContext.<task>_system_prompt actually used, ai_tutor.agents.ai_tutor.flows.tutor_flow) — same keyless-gated, judge-free pattern as tool_compliance/cost_usd. Registered in ai_tutor.observability.langfuse_monitoring (score config + a 'Prompt versions active' dashboard widget, just langfuse-bootstrap); name drift-guarded in tests/test_langfuse_monitoring.py. A live quality dip can now be filtered/split by which prompt-text hash was active.",
+          "gap": "CI eval only exercises local Ollama, not the cloud models most users actually get — the prompt-version score has no CI signal to attach to yet, only live traffic. The hash also only covers the task's system prompt, not tool-context/notice text injected into the same call.",
+          "reason": "Wiring a cloud-provider secret into the CI eval job is the natural next step — the prompt-version score alone can't replace exercising the actual cloud-first path pre-merge."
         }
       ]
     },
@@ -315,8 +315,8 @@
           "action": "implement_now",
           "completed": "2026-07-04",
           "evidence": "Tool loop logs every round; golden set scores tool usage per case. New 'expected_tool_called' criterion (ai_tutor/evals/runner.py: EvalCase.expected_tool, _RunOutput.tools_called from ToolMessage.name) checks WHICH tool ran, not just that some tool did — the 4 chat cases in evals/__main__.py now assert their specific group tool (math/datetime/measurement/quant_tools_agent) alongside 'tool_was_called'; both gated in CRITERION_THRESHOLDS. Tests in test_evals.py.",
-          "gap": "2026-07-08: added tool_args_correct criterion (EvalCase.expected_tool_args, evals/runner.py) checking the actual tool-call arguments, not just the tool name/domain. Still no steps-per-task distribution metric.",
-          "reason": "Args-accuracy and steps-per-task are natural next increments once tracing captures full tool-call trajectories, not just names."
+          "gap": "2026-07-08: added tool_args_correct criterion (EvalCase.expected_tool_args, evals/runner.py) checking the actual tool-call arguments, not just the tool name/domain. 2026-07-08: added a steps-per-task metric — EvalResult.steps (number of distinct tool-call rounds in a chat trajectory, from _run_case/_RunOutput) and steps_distribution() (mean/median/max over cases that used at least one tool round, zero-step cases excluded since a hint/solution case or a no-tool chat answer isn't a 1-round trajectory), printed by `just eval` after the per-criterion means. Tests in test_evals.py.",
+          "reason": "Trajectory-length is now measured; still no per-round latency/cost breakdown or a loop-detector signal (same tool + same args repeated) to pair with it."
         }
       ]
     },

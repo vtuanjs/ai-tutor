@@ -1,5 +1,6 @@
 """Small, dependency-free helpers shared across packages in this repo."""
 
+import hashlib
 import math
 import os
 import re
@@ -83,6 +84,13 @@ def uuid7() -> str:
     byte8 = 0x80 | (rand[2] & 0x3F)
     uuid_bytes = ts_bytes + bytes([byte6, rand[1], byte8]) + rand[3:10]
     return uuid.UUID(bytes=uuid_bytes).hex
+
+
+def short_hash(text: str) -> str:
+    """First 12 hex chars of `text`'s SHA-256 — short enough to use as a
+    Langfuse score value/tag, stable across runs, collision-safe enough to
+    tell two prompt versions apart without storing the prompt text itself."""
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()[:12]
 
 
 def _luhn_valid(digits: str) -> bool:

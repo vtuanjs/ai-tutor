@@ -9,6 +9,7 @@ from ai_tutor.evals.runner import (
     EvalResult,
     check_thresholds,
     run_golden_set,
+    steps_distribution,
     summarize,
 )
 from ai_tutor.modules.base import ModuleConfig
@@ -299,6 +300,51 @@ async def test_tool_args_correct_requires_expected_tool_args_on_the_case():
     result = await run_one(case, ScriptedGateway([AIMessage(content="plain")]))
     assert not result.passed
     assert "requires expected_tool_args" in result.notes
+
+
+async def test_chat_case_records_steps_per_tool_round():
+    case = EvalCase(
+        id="chat-two-rounds",
+        task=TaskType.CHAT,
+        question="What is sqrt(3^2 + 4^2)?",
+        expected_answer="5",
+        criteria=["tool_was_called"],
+    )
+    # Two tool-call rounds (a follow-up tool call after the first result)
+    # ahead of the final plain-text reply — steps counts rounds, not calls.
+    gateway = ScriptedGateway(
+        [
+            tool_call_message(args={"expression": "3^2 + 4^2"}),
+            tool_call_message(args={"expression": "sqrt(25)"}, call_id="call_2"),
+            AIMessage(content="The answer is 5."),
+        ]
+    )
+    result = await run_one(case, gateway, context=TutorContext(chat_tool_names=["calculate"]))
+    assert result.passed
+    assert result.steps == 2
+
+
+async def test_hint_case_has_zero_steps():
+    gateway = ScriptedGateway(
+        [_NO_TOOL_NEEDED, HintOutput(hints=["Think about factoring.", "What sums to 5?"])]
+    )
+    result = await run_one(hint_case(["answer_not_in_hints"]), gateway)
+    assert result.steps == 0
+
+
+def test_steps_distribution_excludes_zero_step_cases():
+    results = [
+        EvalResult(case_id="a", passed=True, steps=1),
+        EvalResult(case_id="b", passed=True, steps=3),
+        EvalResult(case_id="c", passed=True, steps=0),  # no tool round — excluded
+    ]
+    dist = steps_distribution(results)
+    assert dist == {"count": 2.0, "mean": 2.0, "median": 2.0, "max": 3.0}
+
+
+def test_steps_distribution_empty_when_no_case_used_a_tool():
+    results = [EvalResult(case_id="a", passed=True, steps=0)]
+    assert steps_distribution(results) == {}
 
 
 async def test_chat_without_tool_call_fails_tool_criterion():

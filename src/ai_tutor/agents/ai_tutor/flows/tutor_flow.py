@@ -20,7 +20,7 @@ from ai_tutor.agents.ai_tutor.state import TutorState
 from ai_tutor.status import StatusStage, emit_status, emit_token
 from ai_gateway import AIGateway, GatewayError, get_gateway
 from ai_gateway.guardrails import resolve_guardrails
-from pkg.utils import uuid7
+from pkg.utils import short_hash, uuid7
 from ai_tutor.modules.base import ModuleConfig
 from ai_tutor.modules.hint import HintInput, HintModule, HintOutput
 from ai_tutor.modules.solution import SolutionInput, SolutionModule, SolutionOutput
@@ -52,6 +52,12 @@ _FORCE_TOOL_CHOICE = "required"
 # doesn't bloat the score payload.
 _TOOL_COMPLIANCE_SCORE = "tool_compliance"
 _SCORE_COMMENT_MAX_CHARS = 200
+# A short hash of the resolved system prompt actually used this call — tags
+# the trace with which prompt edit was live, so a live quality regression can
+# be pinned to a specific prompt version instead of just "sometime between
+# these two deploys." Categorical (not numeric): it's an identifier, not a
+# quantity to average.
+_PROMPT_VERSION_SCORE = "prompt_version"
 
 # Domain tools (e.g. "math_tools_agent") delegate to a sub-agent; every other
 # granted tool executes directly. Distinguishes "delegating" from
@@ -72,6 +78,11 @@ class TutorFlow:
 
     @observe(name="generate_hints")
     async def generate_hints(self, *, config: dict | None = None) -> HintOutput:
+        score_current_trace(
+            name=_PROMPT_VERSION_SCORE,
+            value=short_hash(self.context.hint_system_prompt),
+            data_type="CATEGORICAL",
+        )
         question = self.state.question or ""
         blocked, (question, student_attempt) = await self._apply_text_guardrails(
             [question, self.state.student_attempt], self.context.hint_guardrail_names
@@ -109,6 +120,11 @@ class TutorFlow:
 
     @observe(name="generate_solution")
     async def generate_solution(self, *, config: dict | None = None) -> SolutionOutput:
+        score_current_trace(
+            name=_PROMPT_VERSION_SCORE,
+            value=short_hash(self.context.solution_system_prompt),
+            data_type="CATEGORICAL",
+        )
         question = self.state.question or ""
         blocked, (question,) = await self._apply_text_guardrails(
             [question], self.context.solution_guardrail_names
@@ -157,6 +173,11 @@ class TutorFlow:
         (tool-call requests, tool results, final reply) so the graph can
         persist the full trajectory on the thread.
         """
+        score_current_trace(
+            name=_PROMPT_VERSION_SCORE,
+            value=short_hash(self.context.chat_system_prompt),
+            data_type="CATEGORICAL",
+        )
         history = list(self.state.messages)
         # "orchestrating" covers the guardrail preamble here. The two real,
         # potentially-slow async steps that follow each emit their own status:

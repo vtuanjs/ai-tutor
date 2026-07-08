@@ -16,6 +16,7 @@ from ai_tutor.evals.runner import (
     EvalResult,
     check_thresholds,
     run_golden_set,
+    steps_distribution,
     summarize,
 )
 from ai_tutor.task_type import TaskType
@@ -322,6 +323,11 @@ def main() -> None:
     print("\nPer-criterion mean score:")
     for criterion, score in means.items():
         print(f"  {criterion}: {score:.2f}")
+    if steps := steps_distribution(results):
+        print(
+            f"\nSteps per tool-using task: mean={steps['mean']:.1f} "
+            f"median={steps['median']:.1f} max={int(steps['max'])} (n={int(steps['count'])})"
+        )
     print(f"\n{len(results) - len(failed)}/{len(results)} passed")
 
     threshold_violations = check_thresholds(means, CRITERION_THRESHOLDS)

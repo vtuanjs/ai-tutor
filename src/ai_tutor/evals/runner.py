@@ -67,6 +67,11 @@ class EvalResult(BaseModel):
     passed: bool
     scores: dict[str, float] = Field(default_factory=dict)
     notes: str | None = None
+    # Number of tool-call rounds the chat trajectory took (0 for hint/solution
+    # cases, or a chat case that answered without any tool round) — the
+    # agentic-metrics signal 'expected_tool_called' alone doesn't capture:
+    # WHICH tool ran vs. HOW MANY rounds the trajectory needed to get there.
+    steps: int = 0
 
 
 class _RunOutput(BaseModel):
@@ -83,6 +88,10 @@ class _RunOutput(BaseModel):
     # the name — see 'tool_args_correct', which needs the args a
     # 'expected_tool'-name match alone can't check).
     tool_calls: list[dict] = Field(default_factory=list)
+    # Number of distinct tool-call rounds in the trajectory (an AIMessage
+    # with tool_calls counts as one round, however many calls it makes) —
+    # 0 for hint/solution and for a chat case that never called a tool.
+    steps: int = 0
 
 
 def _normalize(text: str) -> str:
@@ -263,10 +272,12 @@ async def _run_case(
         return _RunOutput(text=text, final_answer=solution.final_answer)
     replies = await flow.chat_reply(config=config)
     final = str(replies[-1].content) if replies else ""
+    tool_call_rounds = [
+        message for message in replies if isinstance(message, AIMessage) and message.tool_calls
+    ]
     tool_calls = [
         {"name": call["name"], "args": call["args"]}
-        for message in replies
-        if isinstance(message, AIMessage)
+        for message in tool_call_rounds
         for call in message.tool_calls
     ]
     tools_called = [call["name"] for call in tool_calls]
@@ -276,6 +287,7 @@ async def _run_case(
         tool_called=bool(tools_called),
         tools_called=tools_called,
         tool_calls=tool_calls,
+        steps=len(tool_call_rounds),
     )
 
 
@@ -351,7 +363,11 @@ async def run_golden_set(
                 passed = False
                 notes.append(f"{criterion}: unknown criterion")
         result = EvalResult(
-            case_id=case.id, passed=passed, scores=scores, notes="; ".join(notes) or None
+            case_id=case.id,
+            passed=passed,
+            scores=scores,
+            notes="; ".join(notes) or None,
+            steps=run.steps,
         )
         results.append(result)
         if on_result is not None:
@@ -367,6 +383,20 @@ def summarize(results: list[EvalResult]) -> dict[str, float]:
         for criterion, score in result.scores.items():
             totals.setdefault(criterion, []).append(score)
     return {criterion: sum(scores) / len(scores) for criterion, scores in sorted(totals.items())}
+
+
+def steps_distribution(results: list[EvalResult]) -> dict[str, float]:
+    """Mean/median/max tool-loop rounds across cases whose trajectory called
+    at least one tool (steps=0 is excluded — it means no loop ran, not a
+    1-round trajectory, so averaging it in would understate real trajectory
+    length). Empty dict if no case in the set used a tool at all."""
+    steps = sorted(r.steps for r in results if r.steps > 0)
+    if not steps:
+        return {}
+    n = len(steps)
+    mid = n // 2
+    median = float(steps[mid]) if n % 2 else (steps[mid - 1] + steps[mid]) / 2
+    return {"count": float(n), "mean": sum(steps) / n, "median": median, "max": float(steps[-1])}
 
 
 def check_thresholds(means: dict[str, float], thresholds: dict[Criterion, float]) -> list[str]:

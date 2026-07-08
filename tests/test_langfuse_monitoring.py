@@ -47,6 +47,10 @@ def test_score_names_match_emitters():
 
     assert lm.COST_SCORE == _COST_SCORE
 
+    from ai_tutor.agents.ai_tutor.flows.tutor_flow import _PROMPT_VERSION_SCORE
+
+    assert lm.PROMPT_VERSION_SCORE == _PROMPT_VERSION_SCORE
+
 
 def test_router_degraded_causes_match_enum():
     # Category labels must be exactly the emitted cause values, in enum order.

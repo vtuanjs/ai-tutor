@@ -44,6 +44,7 @@ logger = logging.getLogger(__name__)
 ROUTER_DEGRADED_SCORE = "router_degraded"
 TOOL_COMPLIANCE_SCORE = "tool_compliance"
 COST_SCORE = "cost_usd"
+PROMPT_VERSION_SCORE = "prompt_version"
 # Cause labels, in `RouterDegradedCause` declaration order (the guard test pins
 # this to the enum). Their numeric category values are the index — arbitrary,
 # since the emitted categorical score carries the label as its value.
@@ -165,6 +166,18 @@ SCORE_CONFIGS: tuple[ScoreConfigSpec, ...] = (
             "synced to provider billing."
         ),
     ),
+    ScoreConfigSpec(
+        name=PROMPT_VERSION_SCORE,
+        data_type="CATEGORICAL",
+        description=(
+            "First 12 hex chars of a SHA-256 of the resolved system prompt text "
+            "(pkg.utils.short_hash) actually used by one chat/hint/solution call "
+            "(ai_tutor.agents.ai_tutor.flows.tutor_flow). No fixed category list — "
+            "the value is a content hash, so it changes whenever the prompt text "
+            "does. Lets a live quality regression be pinned to which prompt "
+            "edit was active, instead of just a deploy time window."
+        ),
+    ),
 )
 
 WIDGETS: tuple[WidgetSpec, ...] = (
@@ -213,6 +226,22 @@ WIDGETS: tuple[WidgetSpec, ...] = (
         metrics=(WidgetMetric(measure="value", agg="sum"),),
         filters=(WidgetFilter(column="name", operator="=", value=COST_SCORE, type="string"),),
         chart_type="LINE_TIME_SERIES",
+    ),
+    WidgetSpec(
+        name="Prompt versions active — by hash over time",
+        description=(
+            "Count of prompt_version scores over time, split by hash value. Each "
+            "distinct bar is a distinct prompt-text version live in production; "
+            "a new bar appearing lines up a regression with the prompt edit that "
+            "introduced it."
+        ),
+        view="scores-categorical",
+        dimensions=("stringValue",),
+        metrics=(WidgetMetric(measure="count", agg="count"),),
+        filters=(
+            WidgetFilter(column="name", operator="=", value=PROMPT_VERSION_SCORE, type="string"),
+        ),
+        chart_type="BAR_TIME_SERIES",
     ),
 )
 
