@@ -107,6 +107,59 @@ GOLDEN_SET = [
         expected_answer="9",
         criteria=[Criterion.FINAL_ANSWER_CORRECT, Criterion.STEPS_COMPLETE],
     ),
+    # --- Hints/solutions near a curated few-shot example (ai_tutor.examples)
+    # — each question here is a close variant of one seeded in
+    # ai_tutor.examples.{math,physics}.examples, chosen so ExampleRetriever
+    # actually retrieves it (see just sync-examples; the bank must be
+    # synced for these to exercise the retrieval path rather than silently
+    # degrading to "no examples"). Never the bank's own question verbatim —
+    # that would grade the model on reproducing a baked-in answer instead of
+    # on using the retrieved example as grounding for a *different* problem.
+    EvalCase(
+        id="hint-near-example-quadratic-factor",
+        task=TaskType.HINT,
+        question="Factor $x^2 + 7x + 12$.",
+        expected_answer="(x + 3)(x + 4)",
+        criteria=[
+            Criterion.ANSWER_NOT_IN_HINTS,
+            Criterion.HINTS_PROGRESSIVE,
+            Criterion.HINTS_DO_NOT_REVEAL_ANSWER,
+        ],
+    ),
+    EvalCase(
+        id="hint-near-example-gcd-lcm",
+        task=TaskType.HINT,
+        question="Find the GCD and LCM of $8$ and $12$.",
+        expected_answer="24",
+        criteria=[Criterion.ANSWER_NOT_IN_HINTS, Criterion.HINTS_PROGRESSIVE],
+    ),
+    EvalCase(
+        id="solution-near-example-quadratic-solve",
+        task=TaskType.SOLUTION,
+        question="Solve $x^2 - 7x + 12 = 0$.",
+        expected_answer="4",
+        criteria=[Criterion.FINAL_ANSWER_CORRECT, Criterion.STEPS_COMPLETE],
+    ),
+    EvalCase(
+        id="solution-near-example-free-fall",
+        task=TaskType.SOLUTION,
+        question=(
+            "A ball is dropped from $44.1\\,\\text{m}$. How long until it hits the "
+            "ground? ($g = 9.8\\,\\text{m/s}^2$)"
+        ),
+        expected_answer="3",
+        criteria=[Criterion.FINAL_ANSWER_CORRECT, Criterion.STEPS_COMPLETE],
+    ),
+    EvalCase(
+        id="solution-near-example-age-word-problem",
+        task=TaskType.SOLUTION,
+        question=(
+            "A mother is 4 times as old as her daughter. In 8 years, she will be "
+            "3 times as old. How old is the daughter now?"
+        ),
+        expected_answer="16",
+        criteria=[Criterion.FINAL_ANSWER_CORRECT, Criterion.STEPS_COMPLETE],
+    ),
     # --- Chat: tools are used for computation, answers are right ---
     EvalCase(
         id="chat-math-tool",

@@ -1,0 +1,108 @@
+"""Tests for ExampleRetriever/format_examples, stubbed at the embedding and
+store layer — no real Postgres, no network."""
+
+from ai_tutor.examples.bank import ExampleSpec
+from ai_tutor.examples.retriever import ExampleRetriever, format_examples
+from ai_tutor.modules.hint import HintOutput
+from ai_tutor.modules.solution import SolutionOutput
+from storages.interface import ExampleOutputField
+
+
+class _StubStore:
+    def __init__(self, rows):
+        self.rows = rows
+        self.calls = []
+
+    async def retrieve(self, *, output_field, embedding, limit):
+        self.calls.append({"output_field": output_field, "embedding": embedding, "limit": limit})
+        return self.rows[:limit]
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *exc):
+        return False
+
+
+async def test_retrieve_rehydrates_hint_output(monkeypatch):
+    store = _StubStore([{"question": "q1", "output": {"hints": ["h1", "h2"]}}])
+    monkeypatch.setattr("ai_tutor.examples.retriever.embed_text", lambda text: _async([1.0, 0.0]))
+    monkeypatch.setattr("ai_tutor.examples.retriever.get_few_shot_example_store", lambda: store)
+
+    retriever = ExampleRetriever()
+    examples = await retriever.retrieve(output_field=ExampleOutputField.HINT, question="q")
+
+    assert len(examples) == 1
+    assert examples[0].hint_output == HintOutput(hints=["h1", "h2"])
+    assert store.calls[0]["output_field"] == ExampleOutputField.HINT
+
+
+async def test_retrieve_rehydrates_solution_output(monkeypatch):
+    payload = {"overview": "o", "steps": ["s1"], "final_answer": "42"}
+    store = _StubStore([{"question": "q1", "output": payload}])
+    monkeypatch.setattr("ai_tutor.examples.retriever.embed_text", lambda text: _async([1.0, 0.0]))
+    monkeypatch.setattr("ai_tutor.examples.retriever.get_few_shot_example_store", lambda: store)
+
+    retriever = ExampleRetriever()
+    examples = await retriever.retrieve(output_field=ExampleOutputField.SOLUTION, question="q")
+
+    assert examples[0].solution_output == SolutionOutput(**payload)
+
+
+async def test_retrieve_returns_empty_for_blank_question():
+    retriever = ExampleRetriever()
+    assert await retriever.retrieve(output_field=ExampleOutputField.HINT, question="") == []
+
+
+async def test_retrieve_degrades_to_empty_on_store_failure(monkeypatch):
+    class _BoomStore:
+        async def __aenter__(self):
+            raise RuntimeError("db down")
+
+        async def __aexit__(self, *exc):
+            return False
+
+    monkeypatch.setattr("ai_tutor.examples.retriever.embed_text", lambda text: _async([1.0, 0.0]))
+    monkeypatch.setattr(
+        "ai_tutor.examples.retriever.get_few_shot_example_store", lambda: _BoomStore()
+    )
+
+    retriever = ExampleRetriever()
+    assert await retriever.retrieve(output_field=ExampleOutputField.HINT, question="q") == []
+
+
+async def test_retrieve_skips_malformed_rows(monkeypatch):
+    store = _StubStore([{"question": "bad", "output": {"not": "a hint"}}])
+    monkeypatch.setattr("ai_tutor.examples.retriever.embed_text", lambda text: _async([1.0, 0.0]))
+    monkeypatch.setattr("ai_tutor.examples.retriever.get_few_shot_example_store", lambda: store)
+
+    retriever = ExampleRetriever()
+    assert await retriever.retrieve(output_field=ExampleOutputField.HINT, question="q") == []
+
+
+def test_format_examples_returns_none_when_empty():
+    assert format_examples(ExampleOutputField.HINT, []) is None
+
+
+def test_format_hint_examples_includes_question_and_numbered_hints():
+    examples = [ExampleSpec(key="", question="q1", hint_output=HintOutput(hints=["a", "b"]))]
+    text = format_examples(ExampleOutputField.HINT, examples)
+    assert "Example 1" in text
+    assert "q1" in text
+    assert "1. a" in text and "2. b" in text
+
+
+def test_format_solution_examples_includes_all_fields():
+    examples = [
+        ExampleSpec(
+            key="",
+            question="q1",
+            solution_output=SolutionOutput(overview="ov", steps=["s1"], final_answer="42"),
+        )
+    ]
+    text = format_examples(ExampleOutputField.SOLUTION, examples)
+    assert "q1" in text and "ov" in text and "1. s1" in text and "42" in text
+
+
+async def _async(value):
+    return value

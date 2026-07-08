@@ -568,6 +568,102 @@ async def test_generate_solution_still_runs_escalation_only_round_when_no_domain
     assert [t.name for t in gateway.calls[0]["tools"]] == [DomainToolName.ESCALATION.value]
 
 
+class _FakeExampleRetriever:
+    """Stubs TutorFlow.example_retriever so a test can assert the retrieved
+    few-shot examples reach the module call, without a real embedding
+    model/DB — same stubbing spirit as `_force_selection` for the tool
+    router."""
+
+    def __init__(self, examples):
+        self.examples = examples
+        self.calls = []
+
+    async def retrieve(self, *, output_field, question, limit=2):
+        self.calls.append({"output_field": output_field, "question": question})
+        return self.examples
+
+
+async def test_generate_hints_passes_few_shot_examples_to_module():
+    from ai_tutor.examples.bank import ExampleSpec
+    from ai_tutor.modules.hint import HintOutput
+    from storages.interface import ExampleOutputField
+
+    gateway = ScriptedGateway(
+        [
+            AIMessage(content="no tool needed"),
+            HintOutput(hints=["a real hint"]),
+        ]
+    )
+    state = TutorState(routing_command=RoutingCommand.HINT, question="2+2")
+    flow = TutorFlow(state, TutorContext(), gateway=gateway)
+    fake_retriever = _FakeExampleRetriever(
+        [ExampleSpec(key="k", question="similar q", hint_output=HintOutput(hints=["h1"]))]
+    )
+    flow.example_retriever = fake_retriever
+
+    await flow.generate_hints()
+
+    assert fake_retriever.calls == [{"output_field": ExampleOutputField.HINT, "question": "2+2"}]
+    final_call_content = gateway.calls[-1]["messages"][-1].content
+    assert "Similar worked examples" in final_call_content
+    assert "similar q" in final_call_content
+    assert "h1" in final_call_content
+
+
+async def test_generate_solution_passes_few_shot_examples_to_module():
+    from ai_tutor.examples.bank import ExampleSpec
+    from ai_tutor.modules.solution import SolutionOutput
+    from storages.interface import ExampleOutputField
+
+    gateway = ScriptedGateway(
+        [
+            AIMessage(content="no tool needed"),
+            SolutionOutput(overview="o", steps=["s1"], final_answer="42"),
+        ]
+    )
+    state = TutorState(routing_command=RoutingCommand.SOLUTION, question="2+2")
+    flow = TutorFlow(state, TutorContext(), gateway=gateway)
+    fake_retriever = _FakeExampleRetriever(
+        [
+            ExampleSpec(
+                key="k",
+                question="similar q",
+                solution_output=SolutionOutput(overview="ov", steps=["step1"], final_answer="7"),
+            )
+        ]
+    )
+    flow.example_retriever = fake_retriever
+
+    await flow.generate_solution()
+
+    assert fake_retriever.calls == [
+        {"output_field": ExampleOutputField.SOLUTION, "question": "2+2"}
+    ]
+    final_call_content = gateway.calls[-1]["messages"][-1].content
+    assert "Similar worked examples" in final_call_content
+    assert "similar q" in final_call_content
+    assert "step1" in final_call_content
+
+
+async def test_generate_hints_omits_examples_section_when_none_retrieved():
+    from ai_tutor.modules.hint import HintOutput
+
+    gateway = ScriptedGateway(
+        [
+            AIMessage(content="no tool needed"),
+            HintOutput(hints=["a real hint"]),
+        ]
+    )
+    state = TutorState(routing_command=RoutingCommand.HINT, question="2+2")
+    flow = TutorFlow(state, TutorContext(), gateway=gateway)
+    flow.example_retriever = _FakeExampleRetriever([])
+
+    await flow.generate_hints()
+
+    final_call_content = gateway.calls[-1]["messages"][-1].content
+    assert "Similar worked examples" not in final_call_content
+
+
 async def test_generate_hints_uses_tool_result_when_tools_granted():
     from ai_tutor.modules.hint import HintOutput
 

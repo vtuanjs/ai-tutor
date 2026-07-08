@@ -18,6 +18,7 @@ from storages.interface import (
     CircuitBreakerStore,
     EmbeddingCacheStore,
     EscalationStore,
+    FewShotExampleStore,
     ObjectStore,
     RefreshTokenStore,
     ToolCatalogStore,
@@ -29,6 +30,7 @@ from storages.postgres import (
     PostgresChatThreadStore,
     PostgresEmbeddingCacheStore,
     PostgresEscalationStore,
+    PostgresFewShotExampleStore,
     PostgresRefreshTokenStore,
     PostgresToolCatalogStore,
     PostgresToolDomainCatalogStore,
@@ -143,6 +145,19 @@ async def get_tool_domain_catalog_store() -> AsyncIterator[ToolDomainCatalogStor
     `get_tool_catalog_store`."""
     async with new_session_factory()() as session:
         yield PostgresToolDomainCatalogStore(session)
+
+
+@asynccontextmanager
+async def get_few_shot_example_store() -> AsyncIterator[FewShotExampleStore]:
+    """`FewShotExampleStore` for `ai_tutor.examples.retriever.ExampleRetriever`
+    and the `just sync-examples` bank sync — same shape and reasoning as
+    `get_tool_catalog_store`: both callers (a hint/solution flow call, and a
+    CLI sync job) run with no ambient request-scoped session to hang a
+    `Depends(get_session)` off of. Callers treat a failure (DB unconfigured/
+    unreachable) as "no examples available" and fall back, same best-effort
+    spirit as the embedding cache."""
+    async with new_session_factory()() as session:
+        yield PostgresFewShotExampleStore(session)
 
 
 def get_embedding_cache_store() -> EmbeddingCacheStore:

@@ -39,6 +39,11 @@ class SolutionInput(BaseModel):
     # physics_tools_agent — so the worked solution can build on a verified
     # number instead of the model doing the arithmetic itself.
     tool_context: str | None = None
+    # Nearest-matching worked example(s) from the few-shot example bank
+    # (see ai_tutor.examples.retriever.format_examples), on top of the fixed
+    # example already baked into DEFAULT_SOLUTION_PROMPT — dynamic grounding
+    # for the specific question asked, not a replacement for the static one.
+    few_shot_examples: str | None = None
 
 
 class SolutionOutput(BaseModel):
@@ -58,6 +63,8 @@ class SolutionModule(BaseModule[SolutionInput, SolutionOutput]):
             text += (
                 f"\n\nVerified tool results (rely on these, don't recompute):\n{data.tool_context}"
             )
+        if data.few_shot_examples:
+            text += f"\n\n{data.few_shot_examples}"
         if not data.image_url:
             return text
         return [

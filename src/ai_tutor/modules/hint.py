@@ -91,6 +91,11 @@ class HintInput(BaseModel):
     # math_tools_agent — so the hint can build on a verified number instead
     # of the model doing the arithmetic itself.
     tool_context: str | None = None
+    # Nearest-matching worked example(s) from the few-shot example bank
+    # (see ai_tutor.examples.retriever.format_examples), on top of the fixed
+    # examples already baked into DEFAULT_HINT_PROMPT — dynamic grounding
+    # for the specific question asked, not a replacement for the static ones.
+    few_shot_examples: str | None = None
 
 
 _HINT_TEXT_KEYS = ("text", "hint", "content", "value")
@@ -137,6 +142,8 @@ class HintModule(BaseModule[HintInput, HintOutput]):
             parts.append(
                 f"Verified tool results (rely on these, don't recompute):\n{data.tool_context}"
             )
+        if data.few_shot_examples:
+            parts.append(data.few_shot_examples)
         text = "\n\n".join(parts)
         if not data.image_url:
             return text

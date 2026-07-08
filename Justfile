@@ -168,6 +168,18 @@ sync-tools force="false":
         uv run python -m ai_tutor.tools.catalog \
         {{ if force =~ "true" { "--force" } else { "" } }}
 
+# Rebuild the few-shot example bank (few_shot_examples) from the in-code
+# curated examples (ai_tutor.examples.bank.EXAMPLES) — embeds each example's
+# question and upserts, pruning removed examples. Skips re-embedding any
+# example whose content hash (question + hint/solution output) is unchanged
+# since the last sync; force="true" rebuilds all. Needs Postgres
+# (just up + db-migrate) + embeddings, same offline-model rationale as
+# sync-tools.
+sync-examples force="false":
+    HF_HUB_OFFLINE="${HF_HUB_OFFLINE:-1}" \
+        uv run python -m ai_tutor.examples.catalog \
+        {{ if force =~ "true" { "--force" } else { "" } }}
+
 # List escalations with no tool covering them yet (ai_tutor.tools.escalation.admin).
 list-escalations tool_domain="" limit="50":
     uv run python -m ai_tutor.tools.escalation.admin list \

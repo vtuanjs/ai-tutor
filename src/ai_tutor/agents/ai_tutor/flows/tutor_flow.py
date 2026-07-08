@@ -15,6 +15,7 @@ from langfuse import observe
 
 from ai_tutor.agents.ai_tutor.context import TutorContext
 from ai_tutor.agents.ai_tutor.memory import condense_history
+from ai_tutor.examples.retriever import ExampleRetriever, format_examples
 from ai_tutor.langfuse_utils import score_current_trace
 from ai_tutor.agents.ai_tutor.state import TutorState
 from ai_tutor.status import StatusStage, emit_status, emit_token
@@ -29,6 +30,7 @@ from ai_tutor.tool_names import DomainToolName
 from ai_tutor.tools import DOMAIN_TOOLS, TOOL_REGISTRY, resolve_tools
 from ai_tutor.tools.escalation.agent import STABILITY_NOTE
 from ai_tutor.tools.router import ToolRouter, ToolSelection
+from storages.interface import ExampleOutputField
 
 logger = logging.getLogger(__name__)
 
@@ -75,6 +77,10 @@ class TutorFlow:
         # this flow's gateway so its Layer-1 router call rides the same
         # fallback chain (and the same stub in tests).
         self.tool_router = ToolRouter(gateway=self.gateway)
+        # Dynamic few-shot example retrieval for hint/solution (see
+        # ai_tutor.examples) — on top of the static examples already baked
+        # into their prompts.
+        self.example_retriever = ExampleRetriever()
 
     @observe(name="generate_hints")
     async def generate_hints(self, *, config: dict | None = None) -> HintOutput:
@@ -99,6 +105,9 @@ class TutorFlow:
             max_tokens=self.context.hint_max_tokens,
             config=config,
         )
+        examples = await self.example_retriever.retrieve(
+            output_field=ExampleOutputField.HINT, question=question or ""
+        )
         module = HintModule(
             ModuleConfig(
                 model_chain=self.context.hint_model_chain,
@@ -114,6 +123,7 @@ class TutorFlow:
                 student_attempt=student_attempt,
                 image_url=self.state.question_image_url,
                 tool_context=tool_context,
+                few_shot_examples=format_examples(ExampleOutputField.HINT, examples),
             ),
             config=config,
         )
@@ -142,6 +152,9 @@ class TutorFlow:
             max_tokens=self.context.solution_max_tokens,
             config=config,
         )
+        examples = await self.example_retriever.retrieve(
+            output_field=ExampleOutputField.SOLUTION, question=question
+        )
         module = SolutionModule(
             ModuleConfig(
                 model_chain=self.context.solution_model_chain,
@@ -158,6 +171,7 @@ class TutorFlow:
                 question=question,
                 image_url=self.state.question_image_url,
                 tool_context=tool_context,
+                few_shot_examples=format_examples(ExampleOutputField.SOLUTION, examples),
             ),
             config=config,
         )

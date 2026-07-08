@@ -15,6 +15,7 @@ from storages.postgres.models import (
     DEFAULT_PENDING_ESCALATION_LIMIT,
     ChatThreadOwner,
     EscalationStatus,
+    ExampleOutputField,
     RefreshToken,
     ToolEscalation,
     UploadedFile,
@@ -277,6 +278,52 @@ class ToolDomainCatalogStore(Protocol):
         """Delete catalog rows whose `domain_id` is not in `keep_domain_ids`
         (domains removed from the code), along with their orphaned exemplars.
         Returns the number of domain rows deleted."""
+        ...
+
+
+class FewShotExampleStore(Protocol):
+    """Contract for the dynamic few-shot example bank
+    (`storages.postgres.FewShotExample`): `retrieve` runs an embedding-ranked
+    lookup over questions that have a non-null `output_field`, returning the
+    top-`limit` nearest examples; `upsert`/`prune` keep the bank in sync with
+    the in-code `ai_tutor.examples.bank.EXAMPLES` (called by
+    `ai_tutor.examples.catalog.sync_examples`, the `just sync-examples` ops
+    step — same shape as `just sync-tools`). One row per question: a
+    question with only a `hint_output` is invisible to a `SOLUTION` retrieve
+    and vice versa. Backed by Postgres+pgvector — see
+    `storages.postgres.PostgresFewShotExampleStore`."""
+
+    async def retrieve(
+        self, *, output_field: ExampleOutputField, embedding: list[float] | None, limit: int
+    ) -> list[dict[str, Any]]:
+        """`[{"question": str, "output": dict}, ...]` ranked by cosine
+        similarity of `question` to `embedding`, restricted to rows where
+        `output_field` is non-null. `[]` when `embedding` is `None` (no query
+        embedding available — the caller degrades to "no examples") or
+        nothing matches."""
+        ...
+
+    async def get_content_hashes(self) -> dict[str, str]:
+        """`{key: content_hash}` for every banked example — the last-synced
+        content hash, which `sync_examples` compares against the in-code hash
+        to skip unchanged examples. A key absent from the map has never been
+        synced."""
+        ...
+
+    async def upsert(
+        self,
+        *,
+        key: str,
+        question: str,
+        hint_output: dict[str, Any] | None,
+        solution_output: dict[str, Any] | None,
+        embedding: list[float] | None,
+        content_hash: str = "",
+    ) -> None: ...
+
+    async def prune(self, keep_keys: Sequence[str]) -> int:
+        """Delete bank rows whose `key` is not in `keep_keys` (examples
+        removed from the code). Returns the number of rows deleted."""
         ...
 
 

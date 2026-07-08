@@ -394,3 +394,76 @@ class AiToolExemplar(SQLModel, table=True):
     )
     created_at: datetime = Field(default_factory=naive_utcnow)
     updated_at: datetime = Field(default_factory=naive_utcnow)
+
+
+class ExampleOutputField(StrEnum):
+    """Which output column of `FewShotExample` a caller wants to retrieve
+    against — a question row may have either, both, or (in a future Chat
+    caller) neither yet. A fixed vocabulary referenced by both
+    `storages.interface.FewShotExampleStore` and
+    `ai_tutor.examples.retriever.ExampleRetriever`, so it's an enum rather
+    than a raw `"hint_output"`/`"solution_output"` string repeated at both
+    call sites."""
+
+    HINT = "hint_output"
+    SOLUTION = "solution_output"
+
+
+class FewShotExample(SQLModel, table=True):
+    """Curated worked example for dynamic few-shot prompt injection: one row
+    per question, embedded on `question` — same embed-authored-content-then-
+    retrieve pattern as the 2-layer tool router's catalogs (`AiTool`/
+    `AiToolExemplar`), applied to few-shot examples instead of tool
+    selection. `DEFAULT_HINT_PROMPT`/`DEFAULT_SOLUTION_PROMPT` already carry
+    a couple of examples baked directly into the prompt text as a fixed
+    baseline; this table is the *dynamic* layer on top — the nearest-
+    matching example(s) to the actual question, injected alongside the
+    static ones rather than replacing them.
+
+    One row per question, not per task: `hint_output`/`solution_output` are
+    independent nullable JSON payloads (`HintOutput`/`SolutionOutput.
+    model_dump()`) — a question may have either or both, so a caller
+    retrieves whichever column it needs (`ai_tutor.examples.retriever`
+    filters to rows where that column is non-null) rather than the table
+    having a `task` discriminator and one row per task duplicating the same
+    question. This also means a future caller (e.g. Chat, once its own
+    reply is structured) can retrieve from this same table and ground on
+    `solution_output` with no schema change here.
+
+    `key` is the in-code identifier from `ai_tutor.examples.bank`, unique
+    table-wide, so a sync can upsert/prune by identity rather than by
+    content. Kept in sync by `ai_tutor.examples.catalog.sync_examples`
+    (`just sync-examples`), the same ops-step shape as `just sync-tools`.
+    `embedding` nullable and skipped-if-null on retrieve, same best-effort
+    rule as `PostgresSemanticCacheStore`/`AiToolExemplar`."""
+
+    __tablename__ = "few_shot_examples"
+    __table_args__ = (
+        Index(
+            "ix_few_shot_examples_embedding",
+            "embedding",
+            postgresql_using="hnsw",
+            postgresql_ops={"embedding": "vector_cosine_ops"},
+        ),
+    )
+
+    id: str = Field(default_factory=uuid7, primary_key=True)
+    key: str = Field(unique=True, index=True)
+    question: str
+    # `none_as_null=True`: SQLAlchemy's JSON type otherwise persists a Python
+    # `None` as the JSON literal `null` (a non-NULL value at the SQL level),
+    # not SQL `NULL` — which would make `retrieve`'s `column.is_not(None)`
+    # filter a no-op and leak a question with no hint example into HINT
+    # retrieval (and vice versa for SOLUTION).
+    hint_output: dict | None = Field(
+        default=None, sa_column=Column(JSON(none_as_null=True), nullable=True)
+    )
+    solution_output: dict | None = Field(
+        default=None, sa_column=Column(JSON(none_as_null=True), nullable=True)
+    )
+    embedding: list[float] | None = Field(
+        default=None, sa_column=Column(EmbeddingType, nullable=True)
+    )
+    content_hash: str = Field(default="")
+    created_at: datetime = Field(default_factory=naive_utcnow)
+    updated_at: datetime = Field(default_factory=naive_utcnow)

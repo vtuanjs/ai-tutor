@@ -25,6 +25,8 @@ from storages.postgres.models import (
     AiToolDomainExemplar,
     ChatThreadOwner,
     EscalationStatus,
+    ExampleOutputField,
+    FewShotExample,
     RefreshToken,
     SemanticCacheEntry,
     ToolEscalation,
@@ -720,5 +722,113 @@ class PostgresToolDomainCatalogStore:
                 await self._session.delete(row)
                 orphaned += 1
         if deleted or orphaned:
+            await self._session.commit()
+        return deleted
+
+
+class PostgresFewShotExampleStore:
+    """`storages.interface.FewShotExampleStore` over the `few_shot_examples`
+    table. Takes an injected session like the other `Postgres*Store` classes
+    here; the self-session-opening wrapper the flow/sync path talks to is
+    `storages.providers.get_few_shot_example_store` (an async context
+    manager, same reasoning as `get_tool_catalog_store`)."""
+
+    def __init__(self, session: AsyncSession) -> None:
+        self._session = session
+
+    async def retrieve(
+        self, *, output_field: ExampleOutputField, embedding: list[float] | None, limit: int
+    ) -> list[dict[str, Any]]:
+        # No query embedding (embedding model unavailable) → can't rank, so
+        # degrade to "no examples" rather than an arbitrary unranked slice.
+        if embedding is None:
+            return []
+        dialect = self._session.bind.dialect.name if self._session.bind is not None else ""
+        if dialect == "postgresql":
+            return await self._retrieve_pgvector(
+                output_field=output_field, embedding=embedding, limit=limit
+            )
+        return await self._retrieve_in_python(
+            output_field=output_field, embedding=embedding, limit=limit
+        )
+
+    async def _retrieve_pgvector(
+        self, *, output_field: ExampleOutputField, embedding: list[float], limit: int
+    ) -> list[dict[str, Any]]:
+        column = getattr(FewShotExample, output_field.value)
+        dist = FewShotExample.embedding.cosine_distance(embedding).label("dist")
+        result = await self._session.exec(
+            sa.select(FewShotExample.question, column, dist)
+            .where(column.is_not(None), FewShotExample.embedding.is_not(None))
+            .order_by(dist)
+            .limit(limit)
+        )
+        return [
+            {"question": row.question, "output": getattr(row, output_field.value)}
+            for row in result.all()
+        ]
+
+    async def _retrieve_in_python(
+        self, *, output_field: ExampleOutputField, embedding: list[float], limit: int
+    ) -> list[dict[str, Any]]:
+        result = await self._session.exec(select(FewShotExample))
+        scored: list[tuple[float, FewShotExample]] = []
+        for row in result.all():
+            output = getattr(row, output_field.value)
+            if output is None or row.embedding is None:
+                continue
+            scored.append((cosine_similarity(embedding, row.embedding), row))
+        scored.sort(key=lambda pair: pair[0], reverse=True)
+        return [
+            {"question": row.question, "output": getattr(row, output_field.value)}
+            for _, row in scored[:limit]
+        ]
+
+    async def get_content_hashes(self) -> dict[str, str]:
+        result = await self._session.exec(select(FewShotExample))
+        return {row.key: row.content_hash for row in result.all()}
+
+    async def upsert(
+        self,
+        *,
+        key: str,
+        question: str,
+        hint_output: dict[str, Any] | None,
+        solution_output: dict[str, Any] | None,
+        embedding: list[float] | None,
+        content_hash: str = "",
+    ) -> None:
+        result = await self._session.exec(select(FewShotExample).where(FewShotExample.key == key))
+        row = result.first()
+        if row is None:
+            self._session.add(
+                FewShotExample(
+                    key=key,
+                    question=question,
+                    hint_output=hint_output,
+                    solution_output=solution_output,
+                    embedding=embedding,
+                    content_hash=content_hash,
+                )
+            )
+        else:
+            row.question = question
+            row.hint_output = hint_output
+            row.solution_output = solution_output
+            row.embedding = embedding
+            row.content_hash = content_hash
+            row.updated_at = naive_utcnow()
+            self._session.add(row)
+        await self._session.commit()
+
+    async def prune(self, keep_keys: Sequence[str]) -> int:
+        keep = set(keep_keys)
+        result = await self._session.exec(select(FewShotExample))
+        deleted = 0
+        for row in result.all():
+            if row.key not in keep:
+                await self._session.delete(row)
+                deleted += 1
+        if deleted:
             await self._session.commit()
         return deleted
