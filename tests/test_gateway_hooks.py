@@ -11,7 +11,7 @@ from ai_gateway.cache import SemanticCache
 from ai_gateway.gateway import get_gateway
 from ai_gateway.models import Model
 from ai_gateway.providers import Provider
-from ai_gateway.tracing import LoggingTracer, NullTracer
+from ai_gateway.tracing import CompositeTracer, LangfuseCostTracer, LoggingTracer, NullTracer
 
 from tests.test_gateway import FakeClient, make_gateway
 
@@ -235,7 +235,10 @@ async def test_default_stubs_are_behavior_neutral():
 async def test_get_gateway_wires_logging_tracer():
     get_gateway.cache_clear()
     try:
-        assert isinstance(get_gateway()._tracer, LoggingTracer)
+        tracer = get_gateway()._tracer
+        assert isinstance(tracer, CompositeTracer)
+        assert any(isinstance(t, LoggingTracer) for t in tracer._tracers)
+        assert any(isinstance(t, LangfuseCostTracer) for t in tracer._tracers)
     finally:
         get_gateway.cache_clear()
 
@@ -319,3 +322,114 @@ async def test_logging_tracer_redacts_pii_from_error(caplog):
     attempt = next(e for e in events if e["event"] == "attempt")
     assert "a@x.com" not in attempt["error"]
     assert "<EMAIL_1>" in attempt["error"]
+
+
+async def test_langfuse_cost_tracer_is_keyless_no_op(monkeypatch):
+    monkeypatch.delenv("LANGFUSE_PUBLIC_KEY", raising=False)
+    calls = []
+    monkeypatch.setattr("langfuse.get_client", lambda: calls.append(1))
+
+    tracer = LangfuseCostTracer()
+    gateway = make_gateway({"openai:gpt-4o-mini": FakeClient(reply="ok")})
+    gateway._tracer = tracer
+
+    await gateway.chat("hi", model_chain=["openai:gpt-4o-mini"])
+
+    assert calls == []
+
+
+async def test_langfuse_cost_tracer_scores_cost_when_configured(monkeypatch):
+    monkeypatch.setenv("LANGFUSE_PUBLIC_KEY", "pk-test")
+    scores = []
+
+    class FakeClient_:
+        def score_current_trace(self, **kwargs):
+            scores.append(kwargs)
+
+    monkeypatch.setattr("langfuse.get_client", lambda: FakeClient_())
+
+    tracer = LangfuseCostTracer()
+    usage = {"input_tokens": 1_000_000, "output_tokens": 1_000_000, "total_tokens": 2_000_000}
+    model_id = Provider.OPENAI.model_id(Model.GPT_4O_MINI)
+    gateway = make_gateway({model_id: FakeClient(reply="hi", usage_metadata=usage)})
+    gateway._tracer = tracer
+
+    await gateway.chat("hi", model_chain=[model_id])
+
+    assert len(scores) == 1
+    assert scores[0]["name"] == "cost_usd"
+    assert scores[0]["value"] == pytest.approx(0.75)
+    assert scores[0]["data_type"] == "NUMERIC"
+    assert scores[0]["comment"] == model_id
+
+
+async def test_langfuse_cost_tracer_skips_when_cost_is_none(monkeypatch):
+    monkeypatch.setenv("LANGFUSE_PUBLIC_KEY", "pk-test")
+    scores = []
+    monkeypatch.setattr(
+        "langfuse.get_client",
+        lambda: type("C", (), {"score_current_trace": lambda self, **kw: scores.append(kw)})(),
+    )
+
+    tracer = LangfuseCostTracer()
+    gateway = make_gateway({"openai:gpt-4o-mini": FakeClient(reply="hi")})
+    gateway._tracer = tracer
+
+    await gateway.chat("hi", model_chain=["openai:gpt-4o-mini"])
+
+    assert scores == []
+
+
+async def test_langfuse_cost_tracer_failure_is_swallowed(monkeypatch):
+    monkeypatch.setenv("LANGFUSE_PUBLIC_KEY", "pk-test")
+
+    def _boom():
+        raise RuntimeError("langfuse down")
+
+    monkeypatch.setattr("langfuse.get_client", _boom)
+
+    tracer = LangfuseCostTracer()
+    usage = {"input_tokens": 100, "output_tokens": 100, "total_tokens": 200}
+    model_id = Provider.OPENAI.model_id(Model.GPT_4O_MINI)
+    gateway = make_gateway({model_id: FakeClient(reply="hi", usage_metadata=usage)})
+    gateway._tracer = tracer
+
+    result = await gateway.chat("hi", model_chain=[model_id])
+    assert result.content == "hi"
+
+
+async def test_composite_tracer_fans_out_to_all_sub_tracers():
+    a, b = RecordingTracer(), RecordingTracer()
+    tracer = CompositeTracer([a, b])
+    gateway = make_gateway({"openai:gpt-4o-mini": FakeClient(reply="ok")})
+    gateway._tracer = tracer
+
+    await gateway.chat("hi", model_chain=["openai:gpt-4o-mini"])
+
+    assert [e[0] for e in a.events] == ["start", "success", "end"]
+    assert [e[0] for e in b.events] == ["start", "success", "end"]
+
+
+async def test_composite_tracer_isolates_a_failing_sub_tracer():
+    class BrokenTracer:
+        def on_call_start(self, *a, **k):
+            raise RuntimeError("boom")
+
+        def on_attempt(self, *a, **k):
+            raise RuntimeError("boom")
+
+        def on_call_end(self, *a, **k):
+            raise RuntimeError("boom")
+
+        def on_cache_hit(self, *a, **k):
+            raise RuntimeError("boom")
+
+    healthy = RecordingTracer()
+    tracer = CompositeTracer([BrokenTracer(), healthy])
+    gateway = make_gateway({"openai:gpt-4o-mini": FakeClient(reply="ok")})
+    gateway._tracer = tracer
+
+    result = await gateway.chat("hi", model_chain=["openai:gpt-4o-mini"])
+
+    assert result.content == "ok"
+    assert [e[0] for e in healthy.events] == ["start", "success", "end"]

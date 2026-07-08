@@ -37,10 +37,13 @@ cover.
 
 import json
 import logging
+import os
 from dataclasses import dataclass
 from typing import Protocol
 
 from pkg.utils import redact_pii
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -129,3 +132,83 @@ class LoggingTracer:
 
     def on_cache_hit(self, model_chain: list[str]) -> None:
         _tracing_logger.info(json.dumps({"event": "cache_hit", "model_chain": model_chain}))
+
+
+_COST_SCORE = "cost_usd"
+
+
+class LangfuseCostTracer:
+    """Attaches each successful attempt's `cost_usd` as a deterministic,
+    judge-free NUMERIC score on the Langfuse trace currently in scope (the
+    enclosing `@observe`/LangChain-callback span from `ai_tutor.langfuse_utils
+    .langfuse_callbacks()` / `TutorFlow`'s `@observe` decorators) — the same
+    "compute it once, for free, no model cost" pattern as
+    `tool_compliance`/`router_degraded` (`ai_tutor.tools.router`,
+    `ai_tutor.agents.ai_tutor.flows.tutor_flow`), just emitted from the
+    gateway itself since `cost_usd` is only ever known there (`CallEvent`
+    never leaves `ai_gateway`). Same keyless-safe, best-effort contract as
+    `ai_tutor.langfuse_utils.score_current_trace` — duplicated rather than
+    imported because `ai_gateway` must not depend on `ai_tutor` (see
+    `.claude/rules/architecture.md`); `langfuse` itself is a base dependency,
+    not a tutor-specific one, so importing the SDK directly here is in
+    bounds. A no-op tracer (this file's own `LoggingTracer` already covers
+    structured-log persistence) when `LANGFUSE_PUBLIC_KEY` isn't set, or when
+    an attempt has no `cost_usd` (schema/tool/stream calls, or a failed
+    attempt)."""
+
+    def on_call_start(self, model_chain: list[str], *, prompt_chars: int | None = None) -> None:
+        return None
+
+    def on_attempt(self, event: CallEvent) -> None:
+        if event.outcome != "success" or event.cost_usd is None:
+            return
+        if not os.environ.get("LANGFUSE_PUBLIC_KEY"):
+            return
+        try:
+            from langfuse import get_client
+
+            get_client().score_current_trace(
+                name=_COST_SCORE,
+                value=event.cost_usd,
+                data_type="NUMERIC",
+                comment=event.model_id,
+            )
+        except Exception:  # noqa: BLE001 — measurement must never break the traced call
+            logger.debug("langfuse cost score failed", exc_info=True)
+
+    def on_call_end(self, *, succeeded: bool, attempts: int) -> None:
+        return None
+
+    def on_cache_hit(self, model_chain: list[str]) -> None:
+        return None
+
+
+class CompositeTracer:
+    """Fans one lifecycle event out to several `GatewayTracer`s. Lets
+    `get_gateway()` combine `LoggingTracer` (structured logs, always on)
+    with `LangfuseCostTracer` (Langfuse score, keyless no-op) without either
+    backend knowing about the other. A sub-tracer raising never breaks the
+    call path or the remaining sub-tracers — each is isolated individually,
+    on top of each backend's own internal best-effort contract."""
+
+    def __init__(self, tracers: list[GatewayTracer]):
+        self._tracers = tracers
+
+    def _fan_out(self, method: str, *args: object, **kwargs: object) -> None:
+        for tracer in self._tracers:
+            try:
+                getattr(tracer, method)(*args, **kwargs)
+            except Exception:  # noqa: BLE001 — a tracer must never break the traced call
+                logger.debug("tracer %r.%s failed", tracer, method, exc_info=True)
+
+    def on_call_start(self, model_chain: list[str], *, prompt_chars: int | None = None) -> None:
+        self._fan_out("on_call_start", model_chain, prompt_chars=prompt_chars)
+
+    def on_attempt(self, event: CallEvent) -> None:
+        self._fan_out("on_attempt", event)
+
+    def on_call_end(self, *, succeeded: bool, attempts: int) -> None:
+        self._fan_out("on_call_end", succeeded=succeeded, attempts=attempts)
+
+    def on_cache_hit(self, model_chain: list[str]) -> None:
+        self._fan_out("on_cache_hit", model_chain)

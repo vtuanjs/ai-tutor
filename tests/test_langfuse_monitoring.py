@@ -43,6 +43,10 @@ def test_score_names_match_emitters():
 
     assert lm.TOOL_COMPLIANCE_SCORE == _TOOL_COMPLIANCE_SCORE
 
+    from ai_gateway.tracing import _COST_SCORE
+
+    assert lm.COST_SCORE == _COST_SCORE
+
 
 def test_router_degraded_causes_match_enum():
     # Category labels must be exactly the emitted cause values, in enum order.
@@ -137,7 +141,7 @@ def test_apply_creates_everything_on_a_fresh_server(creds_env, state_file):
     fake = _FakeLangfuse()
     result = lm.apply(client=fake.client())
 
-    assert result.created_score_configs == [lm.ROUTER_DEGRADED_SCORE, lm.TOOL_COMPLIANCE_SCORE]
+    assert result.created_score_configs == [s.name for s in lm.SCORE_CONFIGS]
     assert not result.skipped_score_configs
     assert [w["name"] for w in result.created_widgets] == [w.name for w in lm.WIDGETS]
     assert len(fake.posted_widgets) == len(lm.WIDGETS)
@@ -152,8 +156,9 @@ def test_apply_skips_existing_score_configs(creds_env, state_file):
     result = lm.apply(client=fake.client())
 
     assert result.skipped_score_configs == [lm.ROUTER_DEGRADED_SCORE]
-    assert result.created_score_configs == [lm.TOOL_COMPLIANCE_SCORE]
-    assert [b["name"] for b in fake.posted_configs] == [lm.TOOL_COMPLIANCE_SCORE]
+    remaining = [s.name for s in lm.SCORE_CONFIGS if s.name != lm.ROUTER_DEGRADED_SCORE]
+    assert result.created_score_configs == remaining
+    assert [b["name"] for b in fake.posted_configs] == remaining
 
 
 def test_apply_is_idempotent_for_widgets_via_state(creds_env, state_file):

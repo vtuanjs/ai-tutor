@@ -38,11 +38,12 @@ from pydantic import BaseModel, Field
 logger = logging.getLogger(__name__)
 
 # Score names — must match the emitters (`ai_tutor.tools.router._emit_router_
-# degraded`, `ai_tutor...tutor_flow`). Kept as local constants (not imported)
-# so this ops CLI stays decoupled from the flow's heavy import chain; a drift
-# guard test asserts they agree.
+# degraded`, `ai_tutor...tutor_flow`, `ai_gateway.tracing.LangfuseCostTracer`).
+# Kept as local constants (not imported) so this ops CLI stays decoupled from
+# the flow's heavy import chain; a drift guard test asserts they agree.
 ROUTER_DEGRADED_SCORE = "router_degraded"
 TOOL_COMPLIANCE_SCORE = "tool_compliance"
+COST_SCORE = "cost_usd"
 # Cause labels, in `RouterDegradedCause` declaration order (the guard test pins
 # this to the enum). Their numeric category values are the index — arbitrary,
 # since the emitted categorical score carries the label as its value.
@@ -151,6 +152,19 @@ SCORE_CONFIGS: tuple[ScoreConfigSpec, ...] = (
             "guarantee fired instead of the model complying on its own."
         ),
     ),
+    ScoreConfigSpec(
+        name=COST_SCORE,
+        data_type="NUMERIC",
+        min_value=0.0,
+        description=(
+            "Estimated USD cost of one successful gateway model attempt, from "
+            "ai_gateway.pricing's static per-model price table applied to the "
+            "provider's usage_metadata (ai_gateway.tracing.LangfuseCostTracer). "
+            "The comment on each score carries the model id. Sum over time is "
+            "total estimated spend; prices are hand-maintained estimates, not "
+            "synced to provider billing."
+        ),
+    ),
 )
 
 WIDGETS: tuple[WidgetSpec, ...] = (
@@ -184,6 +198,20 @@ WIDGETS: tuple[WidgetSpec, ...] = (
         filters=(
             WidgetFilter(column="name", operator="=", value=TOOL_COMPLIANCE_SCORE, type="string"),
         ),
+        chart_type="LINE_TIME_SERIES",
+    ),
+    WidgetSpec(
+        name="Estimated cost (USD) over time",
+        description=(
+            "Sum of cost_usd scores over time, split by environment. Each score "
+            "is one successful model attempt's estimated cost from ai_gateway's "
+            "static pricing table — trends total estimated spend, not synced to "
+            "actual provider billing."
+        ),
+        view="scores-numeric",
+        dimensions=("environment",),
+        metrics=(WidgetMetric(measure="value", agg="sum"),),
+        filters=(WidgetFilter(column="name", operator="=", value=COST_SCORE, type="string"),),
         chart_type="LINE_TIME_SERIES",
     ),
 )
