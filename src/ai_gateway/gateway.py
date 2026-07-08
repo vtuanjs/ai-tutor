@@ -112,6 +112,16 @@ class AIGateway:
         self._circuit_breaker_store = circuit_breaker_store
         self._tracer = tracer or NullTracer()
 
+    def add_tracer(self, tracer: GatewayTracer) -> None:
+        """Compose an additional tracer onto this instance's existing one,
+        fanning every lifecycle event out to both, without displacing
+        whatever tracer (Logging/Langfuse, or the default `NullTracer`) the
+        instance was already built with — e.g. the eval runner attaches a
+        tracer that records which model actually served each call, for
+        failure reporting.
+        """
+        self._tracer = CompositeTracer([self._tracer, tracer])
+
     # -- public API ----------------------------------------------------------
 
     async def chat(

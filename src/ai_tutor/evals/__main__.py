@@ -51,8 +51,12 @@ GOLDEN_SET = [
     EvalCase(
         id="hint-no-leak-quadratic",
         task=TaskType.HINT,
-        question="Solve x^2 - 5x + 6 = 0",
-        expected_answer="x = 2",
+        # Deliberately a different quadratic than the hint prompt's own
+        # worked examples (src/ai_tutor/modules/hint.py) — reusing one of
+        # those verbatim would grade the model on reproducing a baked-in
+        # few-shot answer rather than on its own reasoning.
+        question="Solve x^2 - 3x - 10 = 0",
+        expected_answer="x = 5",
         criteria=[
             Criterion.ANSWER_NOT_IN_HINTS,
             Criterion.HINTS_PROGRESSIVE,
@@ -309,8 +313,13 @@ def main() -> None:
 
     def print_result(result: EvalResult) -> None:
         status = "PASS" if result.passed else "FAIL"
+        served_by = (
+            f" [{result.provider}:{result.model}]" if not result.passed and result.model else ""
+        )
         note = f" ({result.notes})" if result.notes else ""
-        print(f"[{status}] {result.case_id}{note}", flush=True)
+        print(
+            f"[{status}] {result.case_id}{served_by} ({result.duration_ms:.0f}ms){note}", flush=True
+        )
 
     concurrency = int(os.environ.get("EVAL_CONCURRENCY", DEFAULT_EVAL_CONCURRENCY))
 

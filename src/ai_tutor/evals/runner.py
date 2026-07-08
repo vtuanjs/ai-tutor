@@ -14,13 +14,16 @@ never a silent pass.
 
 import asyncio
 import re
+import time
 from collections.abc import Callable
+from contextvars import ContextVar
 from enum import StrEnum
 
 from langchain_core.messages import AIMessage, HumanMessage
 from pydantic import BaseModel, Field
 
-from ai_gateway import AIGateway
+from ai_gateway import AIGateway, get_gateway
+from ai_gateway.tracing import CallEvent
 from ai_tutor.agents.ai_tutor.context import TutorContext
 from ai_tutor.agents.ai_tutor.flows.tutor_flow import GUARDRAIL_REFUSAL, TutorFlow
 from ai_tutor.agents.ai_tutor.graph import default_context
@@ -38,6 +41,47 @@ from ai_tutor.task_type import TaskType
 # golden set doesn't fan out into an unbounded burst of concurrent provider
 # calls (rate limits, per-model circuit breaker). Override via `concurrency=`.
 DEFAULT_EVAL_CONCURRENCY = 5
+
+# Task-local: the (provider, model_id) of the most recent non-skipped gateway
+# attempt made while scoring the *current* case. Each case runs as its own
+# asyncio task (`run_golden_set`'s `asyncio.gather`), and a `ContextVar.set()`
+# only affects the task that called it — so concurrent cases never clobber
+# each other's value even though `_ModelCaptureTracer` is one shared instance.
+_last_attempt: ContextVar[tuple[str, str] | None] = ContextVar("_last_attempt", default=None)
+
+
+class _ModelCaptureTracer:
+    """`GatewayTracer` that records which model actually served the most
+    recent call, so a failed case's `EvalResult` can report *which*
+    provider/model produced (or failed to produce) the scored output —
+    otherwise invisible once `AIGateway.chat` returns, since it discards the
+    winning `model_id` after use. Attached via `AIGateway.add_tracer`
+    alongside whatever tracer the instance already had; every hook besides
+    `on_attempt` is a no-op."""
+
+    def on_call_start(self, model_chain: list[str], *, prompt_chars: int | None = None) -> None:
+        return None
+
+    def on_attempt(self, event: CallEvent) -> None:
+        if event.outcome != "skipped_circuit_open":
+            _last_attempt.set((event.provider, event.model_id))
+
+    def on_call_end(self, *, succeeded: bool, attempts: int) -> None:
+        return None
+
+    def on_cache_hit(self, model_chain: list[str]) -> None:
+        return None
+
+
+def _traced_gateway(gateway: AIGateway | None) -> AIGateway:
+    """Resolve the gateway a run should use, with `_ModelCaptureTracer`
+    composed on if it's a real `AIGateway` (a `ScriptedGateway`-style test
+    double has no tracer hook to attach to, so those runs simply leave
+    `EvalResult.provider`/`.model` at their default `None`)."""
+    resolved = gateway or get_gateway()
+    if isinstance(resolved, AIGateway):
+        resolved.add_tracer(_ModelCaptureTracer())
+    return resolved
 
 
 class EvalCase(BaseModel):
@@ -79,6 +123,17 @@ class EvalResult(BaseModel):
     # agentic-metrics signal 'expected_tool_called' alone doesn't capture:
     # WHICH tool ran vs. HOW MANY rounds the trajectory needed to get there.
     steps: int = 0
+    # Which model actually served the case's flow run (captured via
+    # `_ModelCaptureTracer` before any judge call can overwrite it) — `None`
+    # when the gateway in use is a test double with no tracer hook. Essential
+    # for a failed case: a fallback chain can silently serve a different
+    # model than the one under test, so "it failed" alone doesn't say which
+    # model to blame.
+    provider: str | None = None
+    model: str | None = None
+    # Wall-clock time to run the case's flow *and* score every criterion
+    # (judge calls included) — reported for passing and failing cases alike.
+    duration_ms: float = 0.0
 
 
 class _RunOutput(BaseModel):
@@ -366,10 +421,23 @@ async def _score_case(
     context: TutorContext | None,
     judge: JudgeModule | None,
 ) -> EvalResult:
+    start = time.monotonic()
+    _last_attempt.set(None)
     try:
         run = await _run_case(case, gateway, context)
     except Exception as exc:  # noqa: BLE001 — a broken case must score as failed, not abort the set
-        return EvalResult(case_id=case.id, passed=False, notes=f"run failed: {exc}")
+        provider, model = _last_attempt.get() or (None, None)
+        return EvalResult(
+            case_id=case.id,
+            passed=False,
+            notes=f"run failed: {exc}",
+            provider=provider,
+            model=model,
+            duration_ms=(time.monotonic() - start) * 1000,
+        )
+    # Captured now, before a judge call (below) can overwrite it with its own
+    # model — this must reflect the model that produced `run`, not the judge.
+    provider, model = _last_attempt.get() or (None, None)
     scores: dict[str, float] = {}
     notes: list[str] = []
     passed = True
@@ -411,6 +479,9 @@ async def _score_case(
         scores=scores,
         notes="; ".join(notes) or None,
         steps=run.steps,
+        provider=provider,
+        model=model,
+        duration_ms=(time.monotonic() - start) * 1000,
     )
 
 
@@ -435,8 +506,9 @@ async def run_golden_set(
     is invoked with each `EvalResult` as its case finishes — with
     `concurrency > 1` that can be out of `cases` order, but the returned list
     always matches `cases` order."""
+    resolved_gateway = _traced_gateway(gateway)
     judge = (
-        _make_judge(gateway, judge_model_chain)
+        _make_judge(resolved_gateway, judge_model_chain)
         if any(criterion in JUDGE_RUBRICS for case in cases for criterion in case.criteria)
         else None
     )
@@ -444,7 +516,7 @@ async def run_golden_set(
 
     async def _run_bounded(case: EvalCase) -> EvalResult:
         async with semaphore:
-            result = await _score_case(case, gateway, context, judge)
+            result = await _score_case(case, resolved_gateway, context, judge)
         if on_result is not None:
             on_result(result)
         return result

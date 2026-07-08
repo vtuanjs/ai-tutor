@@ -40,12 +40,13 @@ bare [...] or (...) without delimiters.
 Example 1
 Question: Factor $x^2 + 5x + 6$.
 Hints:
-1. This factors into two binomials $(x + a)(x + b)$ — look for two numbers
-   $a$ and $b$ whose product and sum match two of the coefficients here.
-2. You need $a \\cdot b = 6$ and $a + b = 5$. List the factor pairs of $6$
-   and check which pair also adds to $5$.
-3. One pair from that list sums to $5$ — once you find it, write the
-   factored form $(x + a)(x + b)$ with those two numbers.
+1. This factors into two binomials $(x + a)(x + b)$ — for this to expand
+   back correctly, $a$ and $b$ must be two numbers whose product matches
+   the constant term and whose sum matches the coefficient of $x$. Work
+   through the small-integer possibilities systematically rather than
+   guessing.
+2. Once you've found the pair, write the factored form $(x + a)(x + b)$
+   with those two numbers.
 
 Example 2
 Question: A ball is dropped from $20\\,\\text{m}$. How long until it hits the
@@ -63,18 +64,21 @@ Hints:
 Example 3
 Question: Solve $x^2 - 5x + 6 = 0$.
 Hints:
-1. Try factoring the left side into two binomials $(x - p)(x - q)$ — look
-   for two numbers whose product and sum match the constant term and the
-   coefficient of $x$.
-2. You need $p \\cdot q = 6$ and $p + q = 5$ — think through the factor
-   pairs of $6$ to narrow down which pair fits both conditions.
-3. Once you've written it as $(x - p)(x - q) = 0$, recall the property that
-   lets a product of two factors equal zero — that's what you apply next to
-   turn this into two simpler equations.
-Note this stops short of writing "$x - p = 0$" with the actual numbers
-substituted in, or of solving those simpler equations — both the factor
-pair and the final values are still genuine work left for the student,
-even though the technique for each step has been named."""
+1. Try factoring the left side into two binomials $(x - p)(x - q)$ — for
+   this to expand back correctly, $p$ and $q$ must be two numbers whose
+   product matches the constant term and whose sum matches the coefficient
+   of $x$. Since both numbers here are small integers, work through the
+   possibilities systematically rather than guessing.
+2. Once you've written it as $(x - p)(x - q) = 0$, recall the property that
+   lets a product of two factors equal zero — that's what turns this into
+   two simpler equations you can each solve for $x$.
+Note this never states $p$ and $q$'s product and sum as two numbers to
+combine in the same breath — for a problem with only one small-integer
+resolution, spelling out both conditions together makes the pair readable
+at a glance, which is exactly the kind of foregone conclusion the earlier
+guidance warns against. Finding the pair, and then solving the two
+resulting linear equations, are both left as genuine work for the
+student."""
 
 
 class HintInput(BaseModel):

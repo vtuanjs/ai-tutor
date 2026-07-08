@@ -483,6 +483,54 @@ async def test_run_error_is_a_failed_result_not_an_exception():
     assert not result.passed
     assert "run failed" in result.notes
     assert result.scores == {}
+    assert result.duration_ms >= 0
+
+
+async def test_result_reports_duration_for_a_passing_case_too():
+    gateway = ScriptedGateway(
+        [
+            _NO_TOOL_NEEDED,
+            HintOutput(hints=["Think about factoring.", "What sums to 5?"]),
+            judge_pass(),
+        ]
+    )
+    result = await run_one(hint_case(["answer_not_in_hints", "hints_progressive"]), gateway)
+    assert result.passed
+    assert result.duration_ms >= 0
+
+
+async def test_scripted_gateway_leaves_provider_and_model_unset():
+    """`ScriptedGateway` is a fake with no tracer hook, so a case run through
+    it can't know which model served it — `provider`/`model` stay `None`
+    rather than a fabricated guess."""
+    gateway = ScriptedGateway(
+        [_NO_TOOL_NEEDED, HintOutput(hints=["Factor it: the roots are x = 2 and x = 3."])]
+    )
+    result = await run_one(hint_case(["answer_not_in_hints"]), gateway)
+    assert not result.passed
+    assert result.provider is None
+    assert result.model is None
+
+
+async def test_failed_case_through_a_real_gateway_reports_provider_and_model():
+    """A real `AIGateway` (unlike `ScriptedGateway`) exposes the tracer hook
+    `_ModelCaptureTracer` attaches to, so a failing case reports exactly
+    which provider/model produced the scored (wrong) output."""
+    from tests.test_gateway import FakeClient, make_gateway
+
+    clients = {
+        "openai:gpt-4o-mini": FakeClient(
+            reply="no tool needed",
+            schema_reply=HintOutput(hints=["Factor it: the roots are x = 2 and x = 3."]),
+        )
+    }
+    gateway = make_gateway(clients)
+    context = TutorContext(hint_model_chain=["openai:gpt-4o-mini"])
+    result = await run_one(hint_case(["answer_not_in_hints"]), gateway, context=context)
+    assert not result.passed
+    assert result.provider == "openai"
+    assert result.model == "openai:gpt-4o-mini"
+    assert result.duration_ms >= 0
 
 
 async def test_judge_failure_fails_the_criterion():
