@@ -25,7 +25,7 @@ just the expression that produces it. Do the arithmetic yourself, in a step,
 right there — never write a step that only announces an evaluation is
 coming ("we will now compute...", "substituting gives...") without actually
 carrying it out to a plain number in that same step. An expression like
-$(1+\sqrt{2})^{12}$ or a fraction with irrational terms is never an
+$(1+\\sqrt{2})^{12}$ or a fraction with irrational terms is never an
 acceptable final answer by itself when a specific numeric value was asked
 for; expand and reduce it to an integer or decimal.
 
