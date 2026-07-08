@@ -60,15 +60,26 @@ jobs:
       OLLAMA_API_URL: ${{ secrets.OLLAMA_API_URL }}
       OLLAMA_API_KEY: ${{ secrets.OLLAMA_API_KEY }}
       # Auth/persistence/log-level vars (DATABASE_URL, CHECKPOINT_DATABASE_URL,
-      # JWT_SECRET_KEY, SECURE_COOKIES, RUSTFS_*, REDIS_URL,
-      # REDIS_CHAT_CACHE_TTL_SECONDS, LOG_LEVEL) are deliberately NOT set here.
-      # `just eval` calls flows directly (no HTTP/auth), and unlike the
-      # provider keys above these all have a working Settings default —
-      # setting an empty secret would override that default with "" and
-      # break startup (e.g. an empty DATABASE_URL fails SQLAlchemy's URL
-      # parser; an empty SECURE_COOKIES/REDIS_CHAT_CACHE_TTL_SECONDS fails
-      # pydantic's bool/int coercion). Only add one of these here once its
-      # secret is actually populated with a real value.
+      # JWT_SECRET_KEY, SECURE_COOKIES, RUSTFS_*, REDIS_CHAT_CACHE_TTL_SECONDS,
+      # LOG_LEVEL) are deliberately NOT set here. `just eval` calls flows
+      # directly (no HTTP/auth), and unlike the provider keys above these all
+      # have a working Settings default — setting an empty secret would
+      # override that default with "" and break startup (e.g. an empty
+      # DATABASE_URL fails SQLAlchemy's URL parser; an empty
+      # SECURE_COOKIES/REDIS_CHAT_CACHE_TTL_SECONDS fails pydantic's bool/int
+      # coercion). Only add one of these here once its secret is actually
+      # populated with a real value.
+      #
+      # REDIS_URL/CIRCUIT_REDIS_MANAGEMENT are hardcoded (not `secrets.*`)
+      # rather than following that same rule: they're not credentials, just
+      # point at the redis compose service started below on its
+      # host-published port (local/docker-compose.yml), so there's no
+      # "unset secret degrades to empty string" risk — exercises the
+      # Redis-backed exact-match reply cache and RedisCircuitBreakerStore
+      # (persisted breaker state) in eval, instead of the in-memory-only,
+      # per-process defaults.
+      REDIS_URL: redis://localhost:6380/0
+      CIRCUIT_REDIS_MANAGEMENT: "true"
       LANGFUSE_SECRET_KEY: ${{ secrets.LANGFUSE_SECRET_KEY }}
       LANGFUSE_PUBLIC_KEY: ${{ secrets.LANGFUSE_PUBLIC_KEY }}
       LANGFUSE_BASE_URL: ${{ secrets.LANGFUSE_BASE_URL }}
@@ -112,8 +123,10 @@ jobs:
       # Postgres for the tool catalog (ai_tools) + escalation/semantic-cache
       # tables. The custom image carries pgvector (needed by the catalog and
       # embedding-cache migrations); --wait blocks until its healthcheck
-      # passes. Only postgres is needed — eval doesn't touch rustfs/redis.
-      - run: docker compose -f local/docker-compose.yml up -d --wait postgres
+      # passes. Redis backs the gateway's chat-reply cache + persisted
+      # circuit-breaker state (REDIS_URL/CIRCUIT_REDIS_MANAGEMENT above) —
+      # rustfs still isn't needed, eval never touches uploaded images.
+      - run: docker compose -f local/docker-compose.yml up -d --wait postgres redis
       # `--extra huggingface` pulls in the in-process embedding model
       # (sentence-transformers) that sync-tools and Layer-2 routing need.
       # `--extra anthropic/google/mistral/cohere` install those providers'
