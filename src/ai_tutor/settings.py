@@ -165,6 +165,16 @@ class TutorSettings(BaseSettings):
     # env: KEEP_RECENT_TURNS.
     keep_recent_turns: int = 10
 
+    # Token budget (ai_gateway.models.estimate_tokens's chars/4 heuristic) on
+    # the "recent" verbatim window condense_history keeps below
+    # keep_recent_turns — a companion cap, not a replacement: keep_recent_turns
+    # bounds turn *count*, this bounds turn *size*, so a handful of unusually
+    # long messages (a big pasted problem set, a huge tool result) can't stay
+    # verbatim and grow the prompt unboundedly just because they're under the
+    # turn-count threshold. Breaching either cap triggers the same
+    # summarization fold. Configurable via env: RECENT_HISTORY_TOKEN_BUDGET.
+    recent_history_token_budget: int = 4000
+
     # Plain psycopg DSN for the LangGraph checkpoint tables
     # (langgraph-checkpoint-postgres uses psycopg directly, not SQLAlchemy) —
     # separate from storages' DATABASE_URL (an SQLAlchemy "+asyncpg" DSN for

@@ -52,6 +52,9 @@ MODEL_PRICING_USD_PER_MILLION: dict[Model, tuple[float, float]] = {
     # Groq) rather than guessing a SambaNova-specific rate.
     Model.SAMBANOVA_DEEPSEEK_V3_1: (0.25, 1.00),
     Model.SAMBANOVA_LLAMA_3_3_70B: (0.59, 0.79),
+    # Mistral's own published API pricing (https://mistral.ai/pricing).
+    Model.MISTRAL_LARGE: (2.00, 6.00),
+    Model.MISTRAL_SMALL: (0.10, 0.30),
 }
 
 

@@ -35,6 +35,7 @@ dependencies = [
 [project.optional-dependencies]
 anthropic = ["langchain-anthropic>=0.3"]
 google = ["langchain-google-genai>=2.1"]
+mistral = ["langchain-mistralai>=0.2"]
 # In-process embeddings (ai_gateway.embeddings) — pulls in torch, so it's an
 # opt-in extra rather than a core dep; without it, embed_text degrades to
 # "no embedding available" (the escalation dedup cache just always escalates).

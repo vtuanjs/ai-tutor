@@ -29,6 +29,7 @@ PROVIDER_KEY_FIELDS = {
     Provider.HYPERBOLIC: "hyperbolic_api_key",
     Provider.CEREBRAS: "cerebras_api_key",
     Provider.SAMBANOVA: "sambanova_api_key",
+    Provider.MISTRAL: "mistral_api_key",
 }
 
 # Providers that speak the OpenAI wire format with no native LangChain

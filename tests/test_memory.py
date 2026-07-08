@@ -118,6 +118,35 @@ async def test_chat_reply_persists_summary_onto_state_when_condensed():
     )
 
 
+async def test_token_budget_condenses_even_under_the_turn_count_threshold():
+    # Only 2 messages (well under keep_recent_turns=10), but one is huge —
+    # the token-budget cap, not the turn-count cap, must trigger the fold.
+    messages = [HumanMessage(content="x" * 20_000), AIMessage(content="ok")]
+    gateway = ScriptedGateway([SummaryOutput(summary="condensed")])
+
+    summary, recent = await condense_history(
+        messages,
+        keep_recent_turns=10,
+        recent_history_token_budget=100,
+        existing_summary=None,
+        gateway=gateway,
+    )
+
+    assert summary == "condensed"
+    assert recent == [messages[-1]]  # the huge message was folded away
+    assert len(gateway.calls) == 1
+
+
+async def test_token_budget_never_folds_away_the_single_most_recent_message():
+    # Even a message that alone blows the budget stays verbatim — nothing to
+    # fold it against without losing it entirely.
+    messages = [HumanMessage(content="x" * 20_000)]
+    result = await condense_history(
+        messages, keep_recent_turns=10, recent_history_token_budget=1, gateway=RaisingGateway()
+    )
+    assert result == (None, messages)
+
+
 async def test_chat_reply_leaves_summary_none_for_short_threads():
     state = TutorState(routing_command=RoutingCommand.CHAT, messages=[HumanMessage(content="hi")])
     context = TutorContext()

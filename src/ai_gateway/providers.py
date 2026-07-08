@@ -25,6 +25,13 @@ class Provider(str, Enum):
     HYPERBOLIC = "hyperbolic"
     CEREBRAS = "cerebras"
     SAMBANOVA = "sambanova"
+    # Mistral's native LangChain integration (langchain-mistralai) — reached
+    # directly, not remapped onto the "openai" wire-format integration like
+    # Provider.ALIBABA/ANYAPI/GROQ/GITHUB/HYPERBOLIC/CEREBRAS/SAMBANOVA, since
+    # Mistral has its own first-party LangChain package (same shape as
+    # ANTHROPIC/GOOGLE_GENAI above). "mistralai" is the exact `model_provider`
+    # string `init_chat_model` expects for that integration.
+    MISTRAL = "mistralai"
     # Embeddings run in-process via sentence-transformers (langchain-huggingface),
     # dedicated to ai_gateway.embeddings.embed_text — no external server or API
     # key, unlike every chat provider above. The model weights download from the

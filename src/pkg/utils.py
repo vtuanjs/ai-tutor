@@ -105,6 +105,10 @@ def _luhn_valid(digits: str) -> bool:
     return total % 10 == 0
 
 
+def _ipv4_valid(value: str) -> bool:
+    return all(octet.isdigit() and 0 <= int(octet) <= 255 for octet in value.split("."))
+
+
 # Ordered most-specific first so e.g. an SSN is labeled SSN, not PHONE.
 # Numeric patterns all require separators (dashes/spaces/dots) or a leading
 # "+": pasted math problem data is almost always bare digit runs, so
@@ -113,6 +117,11 @@ _PII_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("EMAIL", re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}")),
     ("SSN", re.compile(r"(?<!\d)\d{3}-\d{2}-\d{4}(?!\d)")),
     ("CREDIT_CARD", re.compile(r"(?<!\d)\d{4}([ -])\d{4}\1\d{4}\1\d{2,4}(?!\d)")),
+    # Exactly 4 dot-separated 1-3 digit groups, each octet-range-validated
+    # below — a plain decimal chain that happens to parse (e.g. a multi-level
+    # step number) is the false-positive cost of this shape; IPv4 literals in
+    # tutoring content are rare enough that precision still favors redacting.
+    ("IP_ADDRESS", re.compile(r"(?<![\d.])\d{1,3}(?:\.\d{1,3}){3}(?![\d.])")),
     # Space-separated digit groups only count as a phone number behind a
     # "+CC" or "(area)" prefix — bare groups like "1234 5678 9012" are more
     # often pasted problem data than a phone number.
@@ -165,6 +174,8 @@ def redact_pii(text: str) -> tuple[str, list[str]]:
         def _replace(match: re.Match[str]) -> str:
             value = match.group(0)
             if label == "CREDIT_CARD" and not _luhn_valid(re.sub(r"\D", "", value)):
+                return value
+            if label == "IP_ADDRESS" and not _ipv4_valid(value):
                 return value
             if value not in placeholders:
                 placeholders[value] = f"<{label}_{len(placeholders) + 1}>"

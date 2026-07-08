@@ -80,6 +80,7 @@ async def test_pii_redactor_emails_numbered_and_reused():
         ("SSN is 078-05-1120", "SSN is <SSN_1>"),
         # Separator-formatted card that passes Luhn.
         ("card 4539 1488 0343 6467 exp 09/27", "card <CREDIT_CARD_1> exp 09/27"),
+        ("Server at 192.168.1.10 is down", "Server at <IP_ADDRESS_1> is down"),
     ],
 )
 async def test_pii_redactor_redacts(text, expected):
@@ -94,6 +95,7 @@ async def test_pii_redactor_redacts(text, expected):
         "Compute 4111111111111111 mod 97",  # bare digit run: math data, not a card
         "1234 5678 9012 3456 fails Luhn",  # card-formatted but not a valid PAN
         "The answer is 3.14159",
+        "Step 999.999.999.999 in the proof",  # dotted but every octet out of range
     ],
 )
 async def test_pii_redactor_leaves_math_input_alone(text):

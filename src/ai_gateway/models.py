@@ -126,6 +126,14 @@ class Model(str, Enum):
     SAMBANOVA_DEEPSEEK_V3_1 = "DeepSeek-V3.1"
     SAMBANOVA_LLAMA_3_3_70B = "Meta-Llama-3.3-70B-Instruct"
 
+    # Mistral (https://docs.mistral.ai/models/overview) — native
+    # langchain-mistralai integration via Provider.MISTRAL. "-latest" aliases
+    # are Mistral's own stable pointers (they move to a new dated snapshot
+    # server-side), used elsewhere in this file's style of favoring a
+    # provider's documented default id over pinning a dated snapshot.
+    MISTRAL_LARGE = "mistral-large-latest"
+    MISTRAL_SMALL = "mistral-small-latest"
+
     def __str__(self) -> str:
         return self.value
 
@@ -201,6 +209,8 @@ MODEL_CONTEXT_WINDOW: dict[Model, int] = {
     Model.CEREBRAS_GEMMA_4_31B: 128_000,
     Model.SAMBANOVA_DEEPSEEK_V3_1: 128_000,
     Model.SAMBANOVA_LLAMA_3_3_70B: 128_000,
+    Model.MISTRAL_LARGE: 131_072,
+    Model.MISTRAL_SMALL: 131_072,
 }
 
 
@@ -258,4 +268,6 @@ MODEL_MAX_COMPLETION_TOKENS: dict[Model, int] = {
     Model.CEREBRAS_GEMMA_4_31B: 8_192,
     Model.SAMBANOVA_DEEPSEEK_V3_1: 8_192,
     Model.SAMBANOVA_LLAMA_3_3_70B: 8_192,
+    Model.MISTRAL_LARGE: 8_192,
+    Model.MISTRAL_SMALL: 8_192,
 }
