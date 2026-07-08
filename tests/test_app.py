@@ -137,9 +137,13 @@ async def test_lifespan_swaps_chat_graph_to_a_postgres_checkpointer(monkeypatch)
     async def fake_ensure_bucket():
         calls.append(("ensure_bucket",))
 
+    async def fake_prewarm_embeddings():
+        return True
+
     monkeypatch.setattr(app_module, "AsyncConnectionPool", FakePool)
     monkeypatch.setattr(app_module, "AsyncPostgresSaver", FakeSaver)
     monkeypatch.setattr(app_module, "ensure_bucket", fake_ensure_bucket)
+    monkeypatch.setattr(app_module, "prewarm_embeddings", fake_prewarm_embeddings)
     original_chat_graph = app_module.chat_graph
 
     async with app_module.lifespan(app_module.app):
@@ -154,6 +158,26 @@ async def test_lifespan_swaps_chat_graph_to_a_postgres_checkpointer(monkeypatch)
         "saver_setup",
         "pool_close",
     ]
+
+
+async def test_lifespan_fails_fast_when_embedding_model_unavailable(monkeypatch):
+    """A `False` `prewarm_embeddings()` result (e.g. the `huggingface` extra
+    isn't installed) must abort startup rather than silently letting tool
+    routing/semantic cache degrade to "no embedding" for the process
+    lifetime — this was previously a silent failure mode."""
+
+    async def fake_ensure_bucket():
+        pass
+
+    async def fake_prewarm_embeddings():
+        return False
+
+    monkeypatch.setattr(app_module, "ensure_bucket", fake_ensure_bucket)
+    monkeypatch.setattr(app_module, "prewarm_embeddings", fake_prewarm_embeddings)
+
+    with pytest.raises(RuntimeError, match="embedding model failed to load"):
+        async with app_module.lifespan(app_module.app):
+            pass
 
 
 async def _register_and_login(client, email: str) -> dict:

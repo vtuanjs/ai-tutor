@@ -36,12 +36,13 @@ import asyncio
 import hashlib
 import json
 import logging
+import sys
 
 from langchain_core.tools import BaseTool
 from langchain_core.utils.function_calling import convert_to_openai_tool
 from pydantic import BaseModel
 
-from ai_gateway.embeddings import embed_text
+from ai_gateway.embeddings import embed_text, prewarm_embeddings
 from ai_tutor.tools import (
     DOMAIN_EXEMPLARS,
     RAW_TOOLS_BY_DOMAIN,
@@ -268,6 +269,19 @@ if __name__ == "__main__":
         "unchanged domains are skipped).",
     )
     args = parser.parse_args()
+    # `sync_tool_catalog` embeds best-effort per row (a genuinely transient
+    # per-call failure shouldn't abort an otherwise-good sync), but that also
+    # means a *systemically* unavailable embedding model — the huggingface
+    # extra never installed — would silently write every row with a `None`
+    # embedding and report success. Check the model actually loads before
+    # doing any work, so that failure mode aborts loudly instead.
+    if not asyncio.run(prewarm_embeddings()):
+        logger.error(
+            "embedding model unavailable — install the 'huggingface' extra "
+            "(`uv sync --extra huggingface`) before running sync-tools, or every "
+            "exemplar will be written with a null embedding"
+        )
+        sys.exit(1)
     result = asyncio.run(sync_tool_catalog(force=args.force))
     logger.info(
         "tool catalog synced: %d upserted (%d exemplars embedded), %d pruned, %d skipped",

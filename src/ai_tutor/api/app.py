@@ -81,10 +81,17 @@ async def lifespan(app: FastAPI):
     # Load the embedding model now, not on the first request that routes a
     # tool or checks the semantic cache — construction loads weights (seconds)
     # and blocks the event loop, so paying it once at startup keeps the first
-    # real request fast. Best-effort: a False result (extra not installed) just
-    # means embeddings degrade at runtime, never a failed startup.
-    if await prewarm_embeddings():
-        logger.info("embedding model pre-warmed")
+    # real request fast. Required, not best-effort: a False result (extra not
+    # installed, or the model failed to load) means every tool-routing and
+    # semantic-cache lookup would silently degrade to "no embedding" for the
+    # life of the process — fail startup loudly instead of masking it.
+    if not await prewarm_embeddings():
+        raise RuntimeError(
+            "embedding model failed to load — install the 'huggingface' extra "
+            "(`uv sync --extra huggingface`) or fix the embedding_model_chain "
+            "config; refusing to start with tool routing/semantic cache silently broken"
+        )
+    logger.info("embedding model pre-warmed")
     pool = AsyncConnectionPool(
         conninfo=get_tutor_settings().checkpoint_database_url,
         kwargs={"autocommit": True, "row_factory": dict_row, "prepare_threshold": 0},

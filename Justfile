@@ -3,10 +3,12 @@ set dotenv-load := true
 default:
     @just --list
 
-# Install/sync everything: mise-managed tools + Python deps + web deps
+# Install/sync everything: mise-managed tools + Python deps + web deps.
+# --extra huggingface pulls in the in-process embedding model (tool routing,
+# semantic cache) — required, not optional, so it's not a bare `uv sync`.
 init:
     mise install
-    uv sync
+    uv sync --extra huggingface
     cd web && npm install
 
 # Start postgres (checkpointer/app storage)
