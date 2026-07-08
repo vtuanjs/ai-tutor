@@ -149,7 +149,12 @@ def structured_output_method(provider_enum: Provider | None) -> str | None:
     literal word "json" appears in the messages (a DashScope-side constraint we
     don't control from the gateway) — again a hard 400. `"function_calling"`
     sidesteps `response_format` entirely, so it works without polluting prompts.
+    Cerebras (also OpenAI-wire) rejects any array-typed schema field carrying
+    `minItems`/`maxItems` (e.g. a Pydantic `list[str] = Field(min_length=...,
+    max_length=...)`, as in `HintOutput.hints`) with the same hard 400 on
+    `response_format` — `"function_calling"` avoids emitting `response_format`
+    at all, so those constraints never reach Cerebras' schema validator.
     """
-    if provider_enum in (Provider.OLLAMA, Provider.GROQ, Provider.ALIBABA):
+    if provider_enum in (Provider.OLLAMA, Provider.GROQ, Provider.ALIBABA, Provider.CEREBRAS):
         return "function_calling"
     return None

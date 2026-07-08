@@ -352,6 +352,10 @@ def test_structured_output_method_overrides_alibaba_to_function_calling():
     assert structured_output_method(Provider.ALIBABA) == "function_calling"
 
 
+def test_structured_output_method_overrides_cerebras_to_function_calling():
+    assert structured_output_method(Provider.CEREBRAS) == "function_calling"
+
+
 def test_structured_output_method_no_override_elsewhere():
     assert structured_output_method(Provider.OPENAI) is None
     assert structured_output_method(Provider.ANTHROPIC) is None
@@ -375,6 +379,14 @@ async def test_schema_call_uses_groq_structured_output_override():
     clients = {"groq:llama-3.1-8b-instant": client}
     gateway = make_gateway(clients, groq_api_key="gsk-test")
     await gateway.chat("hi", model_chain=["groq:llama-3.1-8b-instant"], schema=_SchemaOut)
+    assert client.structured_output_method == "function_calling"
+
+
+async def test_schema_call_uses_cerebras_structured_output_override():
+    client = FakeClient(reply="ok")
+    clients = {"cerebras:gpt-oss-120b": client}
+    gateway = make_gateway(clients, CEREBRAS_API_KEY="csk-test")
+    await gateway.chat("hi", model_chain=["cerebras:gpt-oss-120b"], schema=_SchemaOut)
     assert client.structured_output_method == "function_calling"
 
 
