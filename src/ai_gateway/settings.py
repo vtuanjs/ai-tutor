@@ -190,11 +190,20 @@ class Settings(BaseSettings):
                 Provider.GROQ.model_id(Model.GROQ_LLAMA_3_3_70B),
                 Provider.HYPERBOLIC.model_id(Model.HYPERBOLIC_DEEPSEEK_V3),
                 Provider.ANYAPI.model_id(Model.ANYAPI_CLAUDE_HAIKU_4_5),
-                # gpt-oss-120b (not 20b) for the keyless Ollama-Cloud slot: it
-                # respects STANDARD's floor rather than dropping to a 20B
-                # model, and is what CI's eval job (only OLLAMA_API_KEY) lands
-                # STANDARD tasks on. LIGHT keeps 20b — appropriate for its tier.
-                Provider.OLLAMA.model_id(Model.OLLAMA_GPT_OSS_120B_CLOUD),
+                # qwen3-coder-480b (not gpt-oss) for the keyless Ollama-Cloud
+                # slot: it respects STANDARD's floor rather than dropping to a
+                # 20B model, and is what CI's eval job (only OLLAMA_API_KEY)
+                # lands STANDARD tasks on. Verified live (see
+                # Model.OLLAMA_QWEN3_CODER_480B_CLOUD) to comply with
+                # tool-calling voluntarily far more reliably than gpt-oss-120b
+                # — the model that produced the original forced-escalation CI
+                # failures — which matters here because Ollama silently
+                # ignores tool_choice="required" — the round-0 nudge that
+                # keeps every other provider tool-compliant is a no-op on
+                # this slot, so the model's own willingness to call a tool is
+                # the only thing standing between it and a forced-escalation
+                # fallback. LIGHT keeps 20b — appropriate for its tier.
+                Provider.OLLAMA.model_id(Model.OLLAMA_QWEN3_CODER_480B_CLOUD),
                 Provider.ALIBABA.model_id(Model.QWEN_PLUS),
                 # Terminal vision-only safety net (Ollama gpt-oss is text-only)
                 # — a free/keyless image-capable fallback, reached only if every
@@ -208,7 +217,7 @@ class Settings(BaseSettings):
                 Provider.GROQ.model_id(Model.GROQ_GPT_OSS_120B),
                 Provider.ANYAPI.model_id(Model.ANYAPI_CLAUDE_SONNET_5),
                 Provider.ANYAPI.model_id(Model.ANYAPI_GEMINI_2_5_PRO),
-                Provider.OLLAMA.model_id(Model.OLLAMA_GPT_OSS_120B_CLOUD),
+                Provider.OLLAMA.model_id(Model.OLLAMA_QWEN3_CODER_480B_CLOUD),
                 Provider.ALIBABA.model_id(Model.QWEN_MAX),
                 Provider.ANYAPI.model_id(Model.ANYAPI_GEMMA_4_26B_FREE),
             ],
@@ -240,7 +249,7 @@ class Settings(BaseSettings):
             Provider.GROQ.model_id(Model.GROQ_GPT_OSS_120B),
             Provider.ANYAPI.model_id(Model.ANYAPI_CLAUDE_SONNET_5),
             Provider.ANYAPI.model_id(Model.ANYAPI_GEMINI_2_5_PRO),
-            Provider.OLLAMA.model_id(Model.OLLAMA_GPT_OSS_120B_CLOUD),
+            Provider.OLLAMA.model_id(Model.OLLAMA_QWEN3_CODER_480B_CLOUD),
             Provider.ALIBABA.model_id(Model.QWEN_MAX),
             Provider.GITHUB.model_id(Model.GPT_4O),
         ]
@@ -254,23 +263,25 @@ class Settings(BaseSettings):
     # image), and keeps just a short, provider-diverse fallback with the keyless
     # Ollama-Cloud entry so routing still runs in CI's OLLAMA-only eval job.
     #
-    # gpt-oss-120b (not 20b) for the keyless Ollama-Cloud slot, same reasoning
-    # as the STANDARD tier: RouterModule's reply is a structured RouterOutput,
-    # parsed via Ollama's "function_calling" method (see
-    # client_factory.structured_output_method). The 20B model unreliably honors
-    # that — it returns the verdict as free-form prose (e.g. `null, 0.9`) with
-    # no tool call, which the gateway's structured-output guard rejects, forcing
-    # a fall-through and ultimately degrading the router to escalation-only
-    # (domain_matched=False) even for genuine compute questions. The 120B model
-    # emits the tool call reliably, so routing keeps working in the keyless
-    # CI/exhausted-provider case instead of silently collapsing.
+    # qwen3-coder-480b (not 20b) for the keyless Ollama-Cloud slot, same
+    # reasoning as the STANDARD tier: RouterModule's reply is a structured
+    # RouterOutput, parsed via Ollama's "function_calling" method (see
+    # client_factory.structured_output_method). The 20B model unreliably
+    # honors that — it returns the verdict as free-form prose (e.g. `null,
+    # 0.9`) with no tool call, which the gateway's structured-output guard
+    # rejects, forcing a fall-through and ultimately degrading the router to
+    # escalation-only (domain_matched=False) even for genuine compute
+    # questions. qwen3-coder:480b-cloud (verified live, see
+    # Model.OLLAMA_QWEN3_CODER_480B_CLOUD) emits the tool call reliably, so
+    # routing keeps working in the keyless CI/exhausted-provider case instead
+    # of silently collapsing.
     # Configurable via env: ROUTER_MODEL_CHAIN.
     router_model_chain: list[str] = Field(
         default_factory=lambda: [
             Provider.OPENROUTER.model_id(Model.GEMINI_2_5_FLASH_LITE),
             Provider.GROQ.model_id(Model.GROQ_LLAMA_3_3_70B),
             Provider.OPENROUTER.model_id(Model.GPT_4O_MINI),
-            Provider.OLLAMA.model_id(Model.OLLAMA_GPT_OSS_120B_CLOUD),
+            Provider.OLLAMA.model_id(Model.OLLAMA_QWEN3_CODER_480B_CLOUD),
         ]
     )
 

@@ -39,6 +39,28 @@ class Model(str, Enum):
     # match MODEL_CAPABILITIES' defaults, so no explicit entry needed there.
     OLLAMA_GPT_OSS_20B_CLOUD = "gpt-oss:20b-cloud"
     OLLAMA_GPT_OSS_120B_CLOUD = "gpt-oss:120b-cloud"
+    # Qwen3-Coder on Ollama Cloud — the keyless STANDARD/HEAVY/escalation/
+    # router fallback slot previously held by OLLAMA_GPT_OSS_120B_CLOUD.
+    # DeepSeek-V3.1 (deepseek-v3.1:671b-cloud) was tried first — it's this
+    # codebase's trusted strong-but-cheap tool/math reasoner elsewhere (leads
+    # HEAVY/escalation via Hyperbolic) — but Ollama Cloud gates it behind a
+    # paid subscription (403 "this model requires a subscription" even with a
+    # valid OLLAMA_API_KEY), which breaks the free-tier-fallback guarantee
+    # this slot exists for (see ADR 0001). Verified live against this repo's
+    # actual gateway (uv run against ai_gateway.gateway.AIGateway.chat, no
+    # test framework needed since nothing here touches ai_tutor/): on the
+    # free tier, qwen3-coder:480b-cloud voluntarily called the right domain
+    # tool 6/6 tries for both a math and a datetime prompt with no forced
+    # tool_choice, and returned valid structured output 3/3 tries via
+    # Ollama's "function_calling" method (the router's path) — gpt-oss:120b
+    # matched it on structured output, but is what actually produced the
+    # forced-escalation CI failures this swap fixes: it answered simple
+    # math/date questions directly instead of voluntarily calling the tool.
+    # That's what matters on this slot — Ollama silently ignores
+    # tool_choice="required" (see chat_reply's round-0 nudge), so the model's
+    # own willingness to call a tool is the only thing standing between it
+    # and a forced-escalation fallback.
+    OLLAMA_QWEN3_CODER_480B_CLOUD = "qwen3-coder:480b-cloud"
     # Embedding model (not a chat model — used only via ai_gateway.embeddings,
     # never in a chat-completion model chain). A sentence-transformers model
     # run in-process via Provider.HUGGINGFACE_EMBED; 384-dim output, matching
@@ -139,6 +161,7 @@ MODEL_CONTEXT_WINDOW: dict[Model, int] = {
     Model.GROQ_GPT_OSS_120B: 131_072,
     Model.OLLAMA_GPT_OSS_20B_CLOUD: 131_072,
     Model.OLLAMA_GPT_OSS_120B_CLOUD: 131_072,
+    Model.OLLAMA_QWEN3_CODER_480B_CLOUD: 131_072,
     Model.HYPERBOLIC_LLAMA_3_1_8B: 131_072,
     Model.HYPERBOLIC_LLAMA_3_3_70B: 131_072,
     Model.HYPERBOLIC_DEEPSEEK_V3: 131_072,
@@ -190,6 +213,7 @@ MODEL_MAX_COMPLETION_TOKENS: dict[Model, int] = {
     Model.GROQ_GPT_OSS_120B: 8_192,
     Model.OLLAMA_GPT_OSS_20B_CLOUD: 8_192,
     Model.OLLAMA_GPT_OSS_120B_CLOUD: 8_192,
+    Model.OLLAMA_QWEN3_CODER_480B_CLOUD: 8_192,
     Model.HYPERBOLIC_LLAMA_3_1_8B: 8_192,
     Model.HYPERBOLIC_LLAMA_3_3_70B: 8_192,
     Model.HYPERBOLIC_DEEPSEEK_V3: 8_192,

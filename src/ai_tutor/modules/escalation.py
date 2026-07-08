@@ -21,7 +21,13 @@ If the question asks for a specific numeric value (e.g. "the 12th term",
 must go on to substitute the requested number into it and simplify down to
 a single concrete value. Never stop at the closed form or the general
 setup; the final answer must contain that evaluated number explicitly, not
-just the expression that produces it.
+just the expression that produces it. Do the arithmetic yourself, in a step,
+right there — never write a step that only announces an evaluation is
+coming ("we will now compute...", "substituting gives...") without actually
+carrying it out to a plain number in that same step. An expression like
+$(1+\sqrt{2})^{12}$ or a fraction with irrational terms is never an
+acceptable final answer by itself when a specific numeric value was asked
+for; expand and reduce it to an integer or decimal.
 
 Each step is rendered as its own paragraph, one per list item: keep every
 step to a single short line of prose plus at most one formula. Never pack
