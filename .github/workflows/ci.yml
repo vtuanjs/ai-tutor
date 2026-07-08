@@ -23,13 +23,14 @@ jobs:
       - run: uv run ruff check .
       - run: uv run ruff format --check .
 
-  # Golden-set regression gate against the live stack. No cloud provider keys
-  # are configured as secrets, so every cloud provider is skipped and every
-  # chain falls through to Ollama Cloud — the project's own last-resort
-  # fallback (see CLAUDE.md) — using OLLAMA_API_KEY from repo secrets. Kept
-  # off the PR critical path — a real model call is slower and noisier than
-  # the deterministic test suite above — and instead runs post-merge and
-  # nightly so a regression is caught within a day, not blocking every PR.
+  # Golden-set regression gate against the live stack. Whichever cloud
+  # provider keys are populated as secrets (below) are live; unset ones
+  # behave like a blank .env and are skipped, letting the chain fall through
+  # to Ollama Cloud — the project's own last-resort fallback (see CLAUDE.md)
+  # — using OLLAMA_API_KEY from repo secrets. Kept off the PR critical path —
+  # a real model call is slower and noisier than the deterministic test
+  # suite above — and instead runs post-merge and nightly so a regression is
+  # caught within a day, not blocking every PR.
   eval:
     runs-on: ubuntu-latest
     if: github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'

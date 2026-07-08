@@ -78,9 +78,14 @@ def _default_model_chains() -> dict[ModelChainName, list[str]]:
     one trivial thing — pick a tool domain and rate confidence — so it leads
     with the cheapest fast capable classifier (Gemini Flash Lite) instead of
     STANDARD's gpt-4o-mini lead, drops the vision/free tail (the router only
-    ever sees the query text, never an image), and keeps just a short,
+    ever sees the query text, never an image), and keeps a short,
     provider-diverse fallback with the keyless Ollama-Cloud entry so routing
-    still runs in CI's OLLAMA-only eval job.
+    still runs in CI's OLLAMA-only eval job. Hyperbolic and Cerebras sit
+    between Groq and the second OpenRouter/Ollama entries so a single
+    provider's outage/rate-limit (e.g. Groq's daily TPD cap) doesn't collapse
+    routing straight to the degraded escalation-only fallback (ADR 0002) —
+    observed happening live when ROUTER's only 4 entries exhausted after one
+    rate-limited provider and one connection failure.
 
     qwen3-coder-480b (not 20b/gpt-oss) is the keyless Ollama-Cloud entry in
     STANDARD/HEAVY/ROUTER: RouterModule's reply is a structured RouterOutput,
@@ -162,6 +167,8 @@ def _default_model_chains() -> dict[ModelChainName, list[str]]:
         ModelChainName.ROUTER: [
             Provider.OPENROUTER.model_id(Model.GEMINI_2_5_FLASH_LITE),
             Provider.GROQ.model_id(Model.GROQ_LLAMA_3_3_70B),
+            Provider.HYPERBOLIC.model_id(Model.HYPERBOLIC_LLAMA_3_3_70B),
+            Provider.CEREBRAS.model_id(Model.CEREBRAS_GPT_OSS_120B),
             Provider.OPENROUTER.model_id(Model.GPT_4O_MINI),
             Provider.OLLAMA.model_id(Model.OLLAMA_QWEN3_CODER_480B_CLOUD),
         ],
