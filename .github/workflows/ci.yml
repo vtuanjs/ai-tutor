@@ -144,4 +144,5 @@ jobs:
       # Force it online here so the weights land in ~/.cache/huggingface (saved
       # by the cache step above); `just eval` below then resolves them offline.
       - run: HF_HUB_OFFLINE=0 just sync-tools
+      - run: HF_HUB_OFFLINE=0 just sync-examples
       - run: just eval

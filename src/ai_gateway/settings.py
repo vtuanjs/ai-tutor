@@ -38,7 +38,13 @@ def _default_model_chains() -> dict[ModelChainName, list[str]]:
       LIGHT    — MEMORY (rolling chat-history summarization) only. A cheap
                  compression task, so it leads with the cheapest capable
                  model (Gemini Flash Lite); no weak 8B models, keyless Ollama
-                 + free-vision tail like the others.
+                 + free-vision tail like the others. SambaNova/Mistral/
+                 Cohere/Cloudflare/GitHub Models sit between Hyperbolic and
+                 the keyless Ollama entry (same reused per-provider model as
+                 their STANDARD-tier slot) for the same provider-diversity
+                 reason as ROUTER — a cheap, high-frequency task shouldn't
+                 collapse to the free-tier tail just because one provider is
+                 rate-limited.
       STANDARD — CHAT, HINT, JUDGE. The workhorse quality tier: solid general
                  reasoning, floor of Flash / Haiku / 70B / DeepSeek.
       HEAVY    — SOLUTION (worked solutions) only. Leads GPT-4o, then
@@ -80,12 +86,17 @@ def _default_model_chains() -> dict[ModelChainName, list[str]]:
     STANDARD's gpt-4o-mini lead, drops the vision/free tail (the router only
     ever sees the query text, never an image), and keeps a short,
     provider-diverse fallback with the keyless Ollama-Cloud entry so routing
-    still runs in CI's OLLAMA-only eval job. Hyperbolic and Cerebras sit
-    between Groq and the second OpenRouter/Ollama entries so a single
+    still runs in CI's OLLAMA-only eval job. Hyperbolic, Cerebras, SambaNova,
+    Mistral, Cohere, Cloudflare, and GitHub Models sit between Groq and the
+    terminal OpenRouter/Ollama entries (same per-provider model as their
+    STANDARD-tier slot, reused rather than picking new ones) so a single
     provider's outage/rate-limit (e.g. Groq's daily TPD cap) doesn't collapse
     routing straight to the degraded escalation-only fallback (ADR 0002) —
     observed happening live when ROUTER's only 4 entries exhausted after one
-    rate-limited provider and one connection failure.
+    rate-limited provider and one connection failure. Ollama Cloud stays the
+    last entry regardless of how many providers precede it — it's the one
+    chain member guaranteed to work keyless-except-OLLAMA_API_KEY, which is
+    what keeps routing alive in CI's OLLAMA-only eval job.
 
     qwen3-coder-480b (not 20b/gpt-oss) is the keyless Ollama-Cloud entry in
     STANDARD/HEAVY/ROUTER: RouterModule's reply is a structured RouterOutput,
@@ -104,10 +115,15 @@ def _default_model_chains() -> dict[ModelChainName, list[str]]:
             Provider.OPENROUTER.model_id(Model.GEMINI_2_5_FLASH_LITE),
             Provider.GROQ.model_id(Model.GROQ_LLAMA_3_3_70B),
             Provider.HYPERBOLIC.model_id(Model.HYPERBOLIC_LLAMA_3_3_70B),
+            Provider.SAMBANOVA.model_id(Model.SAMBANOVA_LLAMA_3_3_70B),
+            Provider.MISTRAL.model_id(Model.MISTRAL_SMALL),
+            Provider.COHERE.model_id(Model.COHERE_COMMAND_R7B),
+            Provider.CLOUDFLARE.model_id(Model.CLOUDFLARE_LLAMA_3_3_70B),
+            Provider.GITHUB.model_id(Model.GPT_4O_MINI),
             Provider.OLLAMA.model_id(Model.OLLAMA_GPT_OSS_20B_CLOUD),
-            Provider.ALIBABA.model_id(Model.QWEN_TURBO),
             Provider.ANYAPI.model_id(Model.ANYAPI_GEMMA_4_26B_FREE),
             Provider.OPENROUTER.model_id(Model.GPT_4O_MINI),
+            Provider.ALIBABA.model_id(Model.QWEN_TURBO),
         ],
         ModelChainName.STANDARD: [
             Provider.OPENROUTER.model_id(Model.GPT_4O_MINI),
@@ -122,7 +138,6 @@ def _default_model_chains() -> dict[ModelChainName, list[str]]:
             Provider.ANYAPI.model_id(Model.ANYAPI_CLAUDE_HAIKU_4_5),
             Provider.OLLAMA.model_id(Model.OLLAMA_QWEN3_CODER_480B_CLOUD),
             Provider.GOOGLE_GENAI.model_id(Model.GEMINI_2_5_FLASH),
-            Provider.ALIBABA.model_id(Model.QWEN_PLUS),
             # A second, keyed vision fallback (Cerebras' only vision-capable
             # model) ahead of the terminal free/keyless one below.
             Provider.CEREBRAS.model_id(Model.CEREBRAS_GEMMA_4_31B),
@@ -131,6 +146,7 @@ def _default_model_chains() -> dict[ModelChainName, list[str]]:
             # keyed vision provider above fails; not a STANDARD-quality
             # choice, just the last resort for an image-bearing call.
             Provider.ANYAPI.model_id(Model.ANYAPI_GEMMA_4_26B_FREE),
+            Provider.ALIBABA.model_id(Model.QWEN_PLUS),
         ],
         ModelChainName.HEAVY: [
             Provider.OPENROUTER.model_id(Model.GPT_4O),
@@ -145,8 +161,8 @@ def _default_model_chains() -> dict[ModelChainName, list[str]]:
             Provider.ANYAPI.model_id(Model.ANYAPI_GEMINI_2_5_PRO),
             Provider.OLLAMA.model_id(Model.OLLAMA_QWEN3_CODER_480B_CLOUD),
             Provider.GOOGLE_GENAI.model_id(Model.GEMINI_2_5_PRO),
-            Provider.ALIBABA.model_id(Model.QWEN_MAX),
             Provider.ANYAPI.model_id(Model.ANYAPI_GEMMA_4_26B_FREE),
+            Provider.ALIBABA.model_id(Model.QWEN_MAX),
         ],
         ModelChainName.ESCALATION: [
             Provider.OPENROUTER.model_id(Model.GPT_4O),
@@ -169,8 +185,14 @@ def _default_model_chains() -> dict[ModelChainName, list[str]]:
             Provider.GROQ.model_id(Model.GROQ_LLAMA_3_3_70B),
             Provider.HYPERBOLIC.model_id(Model.HYPERBOLIC_LLAMA_3_3_70B),
             Provider.CEREBRAS.model_id(Model.CEREBRAS_GPT_OSS_120B),
+            Provider.SAMBANOVA.model_id(Model.SAMBANOVA_LLAMA_3_3_70B),
+            Provider.MISTRAL.model_id(Model.MISTRAL_SMALL),
+            Provider.COHERE.model_id(Model.COHERE_COMMAND_R7B),
+            Provider.CLOUDFLARE.model_id(Model.CLOUDFLARE_LLAMA_3_3_70B),
             Provider.OPENROUTER.model_id(Model.GPT_4O_MINI),
+            Provider.GITHUB.model_id(Model.GPT_4O_MINI),
             Provider.OLLAMA.model_id(Model.OLLAMA_QWEN3_CODER_480B_CLOUD),
+            Provider.ALIBABA.model_id(Model.QWEN_TURBO),
         ],
         # Left empty by default: the `_default_to_standard` validator below
         # aliases it to the STANDARD chain when unset, so an uncategorized
