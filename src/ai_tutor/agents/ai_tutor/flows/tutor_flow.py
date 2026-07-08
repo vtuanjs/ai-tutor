@@ -73,14 +73,14 @@ class TutorFlow:
     @observe(name="generate_hints")
     async def generate_hints(self, *, config: dict | None = None) -> HintOutput:
         question = self.state.question or ""
-        blocked = await self._is_blocked_by_guardrails(
+        blocked, (question, student_attempt) = await self._apply_text_guardrails(
             [question, self.state.student_attempt], self.context.hint_guardrail_names
         )
         if blocked:
             return HintOutput(hints=[GUARDRAIL_REFUSAL])
         tool_context = await self._gather_tool_context(
-            question=question,
-            extra_context=self.state.student_attempt,
+            question=question or "",
+            extra_context=student_attempt,
             image_url=self.state.question_image_url,
             tool_names=self.context.hint_tool_names,
             model_chain=self.context.hint_model_chain,
@@ -99,8 +99,8 @@ class TutorFlow:
         )
         return await module.run(
             HintInput(
-                question=question,
-                student_attempt=self.state.student_attempt,
+                question=question or "",
+                student_attempt=student_attempt,
                 image_url=self.state.question_image_url,
                 tool_context=tool_context,
             ),
@@ -110,11 +110,12 @@ class TutorFlow:
     @observe(name="generate_solution")
     async def generate_solution(self, *, config: dict | None = None) -> SolutionOutput:
         question = self.state.question or ""
-        blocked = await self._is_blocked_by_guardrails(
+        blocked, (question,) = await self._apply_text_guardrails(
             [question], self.context.solution_guardrail_names
         )
         if blocked:
             return SolutionOutput(overview=GUARDRAIL_REFUSAL, steps=[], final_answer="")
+        question = question or ""
         tool_context = await self._gather_tool_context(
             question=question,
             extra_context=None,
@@ -501,27 +502,31 @@ class TutorFlow:
             history[-1] = HumanMessage(content=content)
         return None
 
-    async def _is_blocked_by_guardrails(
+    async def _apply_text_guardrails(
         self, texts: list[str | None], guardrail_names: list[str]
-    ) -> bool:
-        """Same policy check as `_apply_input_guardrails`, for hint/solution:
-        a single question (plus an optional student attempt) rather than a
-        message history. No PII rewriting here — unlike chat, the "rewritten"
-        text has nowhere to be persisted back to (`state.question` isn't
-        checkpointed the way `state.messages` is), so this only decides
-        whether to refuse."""
+    ) -> tuple[bool, list[str | None]]:
+        """Same policy pipeline as `_apply_input_guardrails`, for hint/solution:
+        a question (plus an optional student attempt) rather than a message
+        history. Unlike chat there's no `state.messages` to rewrite in place,
+        so callers must use the returned texts (e.g. PII placeholders) for
+        the actual module call and tool-context gathering — passing the raw
+        `texts` through instead would leak PII to the provider and, since
+        Langfuse tracing wraps these flow methods, to the trace too."""
         guardrails = resolve_guardrails(guardrail_names)
         if not guardrails:
-            return False
-        for text in texts:
+            return False, texts
+        rewritten = list(texts)
+        for i, text in enumerate(texts):
             if not text:
                 continue
             for guardrail in guardrails:
                 verdict = await guardrail.check(text)
                 if not verdict.allowed:
                     logger.warning("Guardrail %s blocked input: %s", guardrail.name, verdict.reason)
-                    return True
-        return False
+                    return True, texts
+                text = verdict.text
+            rewritten[i] = text
+        return False, rewritten
 
     async def _gather_tool_context(
         self,

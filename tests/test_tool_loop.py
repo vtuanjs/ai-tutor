@@ -530,3 +530,45 @@ async def test_generate_solution_guardrail_block_short_circuits_before_any_call(
     assert result.overview == "I can't help with that request. Let's get back to the material."
     assert result.final_answer == ""
     assert gateway.calls == []
+
+
+async def test_generate_hints_redacts_pii_before_model_call():
+    from ai_tutor.modules.hint import HintOutput
+
+    gateway = ScriptedGateway(
+        [
+            AIMessage(content="no tool needed"),
+            HintOutput(hints=["Think about the pattern here."]),
+        ]
+    )
+    state = TutorState(
+        routing_command=RoutingCommand.HINT,
+        question="Email me at student@example.com if this is wrong: what is 6*7?",
+    )
+    context = TutorContext(hint_guardrail_names=["pii_redactor"])
+    await TutorFlow(state, context, gateway=gateway).generate_hints()
+
+    sent_text = str(gateway.calls[-1]["messages"])
+    assert "student@example.com" not in sent_text
+    assert "<EMAIL_1>" in sent_text
+
+
+async def test_generate_solution_redacts_pii_before_model_call():
+    from ai_tutor.modules.solution import SolutionOutput
+
+    gateway = ScriptedGateway(
+        [
+            AIMessage(content="no tool needed"),
+            SolutionOutput(overview="ok", steps=["step"], final_answer="42"),
+        ]
+    )
+    state = TutorState(
+        routing_command=RoutingCommand.SOLUTION,
+        question="Contact me at student@example.com: what is 6*7?",
+    )
+    context = TutorContext(solution_guardrail_names=["pii_redactor"])
+    await TutorFlow(state, context, gateway=gateway).generate_solution()
+
+    sent_text = str(gateway.calls[-1]["messages"])
+    assert "student@example.com" not in sent_text
+    assert "<EMAIL_1>" in sent_text
