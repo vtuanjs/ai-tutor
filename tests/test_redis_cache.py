@@ -144,22 +144,31 @@ async def test_circuit_breaker_keys_are_scoped_per_model():
     assert len(client._data) == 2
 
 
-def test_get_circuit_breaker_store_disabled_without_url(monkeypatch):
+def test_get_circuit_breaker_store_disabled_by_default(monkeypatch):
     from storages import providers
     from storages.redis.settings import RedisSettings
 
-    monkeypatch.setattr(providers, "get_redis_settings", lambda: RedisSettings(_env_file=None))
+    # Even with REDIS_URL set, circuit-breaker persistence stays off unless
+    # CIRCUIT_REDIS_MANAGEMENT is also set — a separate toggle from the
+    # chat-reply cache's REDIS_URL gate.
+    monkeypatch.setattr(
+        providers,
+        "get_redis_settings",
+        lambda: RedisSettings(_env_file=None, url="redis://localhost:6380/0"),
+    )
     assert providers.get_circuit_breaker_store() is None
 
 
-def test_get_circuit_breaker_store_enabled_with_url(monkeypatch):
+def test_get_circuit_breaker_store_enabled_with_flag(monkeypatch):
     from storages import providers
     from storages.redis.settings import RedisSettings
 
     monkeypatch.setattr(
         providers,
         "get_redis_settings",
-        lambda: RedisSettings(_env_file=None, url="redis://localhost:6380/0"),
+        lambda: RedisSettings(
+            _env_file=None, url="redis://localhost:6380/0", circuit_redis_management=True
+        ),
     )
     monkeypatch.setattr(providers, "get_redis_client", lambda: FakeRedisClient())
     store = providers.get_circuit_breaker_store()

@@ -74,7 +74,7 @@
           "topic": "open weights vs API models",
           "status": "have",
           "action": "done",
-          "evidence": "Hybrid by design: cloud providers (OpenAI/Anthropic/Google/Alibaba) tried first for every task, local Ollama as the free last-resort fallback; keyless providers skipped automatically."
+          "evidence": "Hybrid by design: the gateway's configured fallback chain (OpenRouter, Hyperbolic, Groq, Cerebras, SambaNova, Mistral, AnyAPI, Alibaba, GitHub Models, ...) tried first for every task, local Ollama Cloud as the free last-resort fallback; keyless providers skipped automatically. See CLAUDE.md for the current provider order — kept generic here so this entry doesn't rot as providers are added."
         }
       ]
     },
@@ -255,7 +255,7 @@
           "status": "have",
           "action": "done",
           "completed": "2026-07-04",
-          "evidence": "15-case seed set in evals/__main__.py (hint leakage x3, solution correctness x4, tool selection x4, injection x2, pedagogy x2); EvalCase carries expected_answer ground truth; runnable via `just eval`.",
+          "evidence": "21-case seed set in evals/__main__.py (grown from the original 15: hint leakage, solution correctness, tool selection, injection, pedagogy, plus later additions like the base64 tool-output-injection case); EvalCase carries expected_answer ground truth; runnable via `just eval`.",
           "reason": "Next growth: mine real usage once there is any; add a case per incident; version and slice-tag as it grows past ~50."
         },
         {
@@ -551,7 +551,7 @@
           "topic": "vendor lock-in",
           "status": "have",
           "action": "done",
-          "evidence": "Gateway makes provider/model a config value; prompts/data/tools all in own repo; ai_gateway extractable as a standalone package. Gap to note: the doc's #1 anti-lock-in asset is a regression eval suite — pending."
+          "evidence": "Gateway makes provider/model a config value; prompts/data/tools all in own repo; ai_gateway extractable as a standalone package. The doc's #1 anti-lock-in asset, a regression eval suite, is also in place (see section 5 'regression suites in CI', done 2026-07-04) — no remaining gap."
         },
         {
           "topic": "data privacy & compliance (PII in prompts)",

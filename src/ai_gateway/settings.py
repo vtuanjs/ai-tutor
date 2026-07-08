@@ -113,6 +113,8 @@ def _default_model_chains() -> dict[ModelChainName, list[str]]:
             Provider.CEREBRAS.model_id(Model.CEREBRAS_GPT_OSS_120B),
             Provider.SAMBANOVA.model_id(Model.SAMBANOVA_LLAMA_3_3_70B),
             Provider.MISTRAL.model_id(Model.MISTRAL_SMALL),
+            Provider.COHERE.model_id(Model.COHERE_COMMAND_R7B),
+            Provider.CLOUDFLARE.model_id(Model.CLOUDFLARE_LLAMA_3_3_70B),
             Provider.ANYAPI.model_id(Model.ANYAPI_CLAUDE_HAIKU_4_5),
             Provider.OLLAMA.model_id(Model.OLLAMA_QWEN3_CODER_480B_CLOUD),
             Provider.ALIBABA.model_id(Model.QWEN_PLUS),
@@ -132,6 +134,8 @@ def _default_model_chains() -> dict[ModelChainName, list[str]]:
             Provider.CEREBRAS.model_id(Model.CEREBRAS_ZAI_GLM_4_7),
             Provider.SAMBANOVA.model_id(Model.SAMBANOVA_DEEPSEEK_V3_1),
             Provider.MISTRAL.model_id(Model.MISTRAL_LARGE),
+            Provider.COHERE.model_id(Model.COHERE_COMMAND_A),
+            Provider.CLOUDFLARE.model_id(Model.CLOUDFLARE_GPT_OSS_120B),
             Provider.ANYAPI.model_id(Model.ANYAPI_CLAUDE_SONNET_5),
             Provider.GOOGLE_GENAI.model_id(Model.GEMINI_2_5_PRO),
             Provider.ANYAPI.model_id(Model.ANYAPI_GEMINI_2_5_PRO),
@@ -146,6 +150,8 @@ def _default_model_chains() -> dict[ModelChainName, list[str]]:
             Provider.CEREBRAS.model_id(Model.CEREBRAS_ZAI_GLM_4_7),
             Provider.SAMBANOVA.model_id(Model.SAMBANOVA_DEEPSEEK_V3_1),
             Provider.MISTRAL.model_id(Model.MISTRAL_LARGE),
+            Provider.COHERE.model_id(Model.COHERE_COMMAND_A),
+            Provider.CLOUDFLARE.model_id(Model.CLOUDFLARE_GPT_OSS_120B),
             Provider.ANYAPI.model_id(Model.ANYAPI_CLAUDE_SONNET_5),
             Provider.GOOGLE_GENAI.model_id(Model.GEMINI_2_5_PRO),
             Provider.ANYAPI.model_id(Model.ANYAPI_GEMINI_2_5_PRO),
@@ -195,6 +201,17 @@ class Settings(BaseSettings):
     # (Provider.MISTRAL), not an OpenAI-wire remap like the providers above,
     # so it has no base_url field here (see client_factory.build_chat_model).
     mistral_api_key: str = Field(default="", validation_alias="MISTRAL_API_KEY")
+    # Cohere (https://docs.cohere.com) — native langchain-cohere integration
+    # (Provider.COHERE), same shape as Provider.MISTRAL above — no base_url
+    # field here (see client_factory.build_chat_model).
+    cohere_api_key: str = Field(default="", validation_alias="COHERE_API_KEY")
+    # Cloudflare Workers AI (https://developers.cloudflare.com/workers-ai) —
+    # OpenAI-wire remap like SambaNova/Cerebras/etc above (see
+    # Provider.CLOUDFLARE and client_factory.build_chat_model), but its
+    # base_url embeds the account id, so it's composed in
+    # `_default_cloudflare_base_url` below rather than given a fixed default.
+    cloudflare_account_id: str = Field(default="", validation_alias="CLOUDFLARE_ACCOUNT_ID")
+    cloudflare_api_key: str = Field(default="", validation_alias="CLOUDFLARE_API_KEY")
 
     # Optional override of OpenAI's own endpoint (api.openai.com) — e.g. a
     # corporate proxy in front of it. Leave unset for the default. Not used to
@@ -312,6 +329,15 @@ class Settings(BaseSettings):
         validation_alias="SAMBANOVA_API_URL",
     )
 
+    # Cloudflare Workers AI's OpenAI-compatible endpoint
+    # (https://developers.cloudflare.com/workers-ai/configuration/open-ai-compatibility/)
+    # embeds the account id in the path, unlike every other OpenAI-wire
+    # provider's fixed base_url above — left blank here and composed by
+    # `_default_to_standard` below from `cloudflare_account_id` when unset, so
+    # CLOUDFLARE_API_URL can still override it directly (e.g. a proxy) same as
+    # every other *_API_URL field.
+    cloudflare_base_url: str = Field(default="", validation_alias="CLOUDFLARE_API_URL")
+
     # Ollama Cloud (https://ollama.com) — the free/paid hosted last-resort
     # fallback (see Ollama Cloud pricing: a free tier exists, rate-limited).
     # Requires OLLAMA_API_KEY below; client_factory.build_chat_model sends it
@@ -400,6 +426,14 @@ class Settings(BaseSettings):
         # workhorse tier's floor automatically instead of drifting from it.
         if not self.model_chains.get(ModelChainName.DEFAULT):
             self.model_chains[ModelChainName.DEFAULT] = self.model_chains[ModelChainName.STANDARD]
+        # Cloudflare's base_url embeds the account id, so compose it here
+        # (once both fields are loaded) rather than a fixed Field default —
+        # only when CLOUDFLARE_API_URL wasn't set explicitly and an account
+        # id is actually available to compose it from.
+        if not self.cloudflare_base_url and self.cloudflare_account_id:
+            self.cloudflare_base_url = (
+                f"https://api.cloudflare.com/client/v4/accounts/{self.cloudflare_account_id}/ai/v1"
+            )
         return self
 
 

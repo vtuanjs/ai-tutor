@@ -32,6 +32,20 @@ class Provider(str, Enum):
     # ANTHROPIC/GOOGLE_GENAI above). "mistralai" is the exact `model_provider`
     # string `init_chat_model` expects for that integration.
     MISTRAL = "mistralai"
+    # Cohere's native LangChain integration (langchain-cohere) — reached
+    # directly, same shape as Provider.MISTRAL/ANTHROPIC/GOOGLE_GENAI above
+    # (own first-party LangChain package, not an OpenAI-wire remap). "cohere"
+    # is the exact `model_provider` string `init_chat_model` expects for it.
+    COHERE = "cohere"
+    # Cloudflare Workers AI (https://developers.cloudflare.com/workers-ai) —
+    # serverless GPU inference, reached via its OpenAI-compatible endpoint
+    # (no native LangChain integration), same remap-onto-"openai" shape as
+    # Provider.ALIBABA/ANYAPI/GROQ/GITHUB/HYPERBOLIC/CEREBRAS/SAMBANOVA — see
+    # Provider.CLOUDFLARE and client_factory.build_chat_model. Unlike those,
+    # its base_url embeds the account id (Settings.cloudflare_account_id), so
+    # Settings composes cloudflare_base_url from it rather than hardcoding a
+    # fixed default.
+    CLOUDFLARE = "cloudflare"
     # Embeddings run in-process via sentence-transformers (langchain-huggingface),
     # dedicated to ai_gateway.embeddings.embed_text — no external server or API
     # key, unlike every chat provider above. The model weights download from the

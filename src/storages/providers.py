@@ -92,15 +92,18 @@ def get_chat_cache_store() -> ChatCacheStore | None:
 
 
 def get_circuit_breaker_store() -> CircuitBreakerStore | None:
-    """None when REDIS_URL is unset — same keyless-is-free pattern as
-    `get_chat_cache_store`, and the same reasoning for being a plain
-    callable rather than a FastAPI `Depends` provider: its only caller,
-    `ai_gateway.gateway.get_gateway()`, is a non-request-scoped singleton
-    factory. When configured, an open circuit survives a process restart
-    and is visible to every replica sharing the same Redis instance,
-    instead of each process tracking a model's failures independently."""
+    """None unless `CIRCUIT_REDIS_MANAGEMENT` is set — same keyless-is-free
+    pattern as `get_chat_cache_store`, and the same reasoning for being a
+    plain callable rather than a FastAPI `Depends` provider: its only
+    caller, `ai_gateway.gateway.get_gateway()`, is a non-request-scoped
+    singleton factory. Deliberately a separate toggle from `REDIS_URL`
+    (which only gates the chat-reply cache) so breaker persistence can be
+    opted into/out of independently. When enabled, an open circuit survives
+    a process restart and is visible to every replica sharing the same
+    Redis instance; otherwise each process tracks a model's failures in
+    memory only."""
     settings = get_redis_settings()
-    if not settings.url:
+    if not settings.circuit_redis_management:
         return None
     return RedisCircuitBreakerStore(get_redis_client())
 

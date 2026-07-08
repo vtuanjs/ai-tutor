@@ -4,11 +4,12 @@ default:
     @just --list
 
 # Install/sync everything: mise-managed tools + Python deps + web deps.
-# --extra huggingface pulls in the in-process embedding model (tool routing,
-# semantic cache) — required, not optional, so it's not a bare `uv sync`.
+# All optional extras are synced together so every provider chain/module is
+# importable out of the box, instead of surfacing a missing-package error
+# only when a specific provider's model is first reached at runtime.
 init:
     mise install
-    uv sync --extra huggingface
+    uv sync --extra huggingface --extra anthropic --extra google --extra mistral --extra cohere
     cd web && npm install
 
 # Start postgres (checkpointer/app storage)

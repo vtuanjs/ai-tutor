@@ -30,6 +30,8 @@ PROVIDER_KEY_FIELDS = {
     Provider.CEREBRAS: "cerebras_api_key",
     Provider.SAMBANOVA: "sambanova_api_key",
     Provider.MISTRAL: "mistral_api_key",
+    Provider.CLOUDFLARE: "cloudflare_api_key",
+    Provider.COHERE: "cohere_api_key",
 }
 
 # Providers that speak the OpenAI wire format with no native LangChain
@@ -44,6 +46,7 @@ OPENAI_WIRE_BASE_URL_FIELDS = {
     Provider.HYPERBOLIC: "hyperbolic_base_url",
     Provider.CEREBRAS: "cerebras_base_url",
     Provider.SAMBANOVA: "sambanova_base_url",
+    Provider.CLOUDFLARE: "cloudflare_base_url",
 }
 
 
@@ -65,6 +68,11 @@ def has_credentials(settings: Settings, provider: str) -> bool:
         # Ollama Cloud needs OLLAMA_API_KEY; pointed anywhere else (a
         # self-hosted/local server) needs no auth at all.
         return bool(settings.ollama_api_key) or settings.ollama_base_url != OLLAMA_CLOUD_BASE_URL
+    if provider_enum == Provider.CLOUDFLARE:
+        # Cloudflare's base_url embeds the account id (Settings composes it
+        # from CLOUDFLARE_ACCOUNT_ID) — a key with no account id can't reach
+        # any endpoint, so require both rather than just the key.
+        return bool(settings.cloudflare_api_key) and bool(settings.cloudflare_base_url)
     key_field = PROVIDER_KEY_FIELDS.get(provider_enum)
     if key_field is None:
         return True

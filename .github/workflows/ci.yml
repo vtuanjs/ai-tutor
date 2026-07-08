@@ -49,55 +49,6 @@ jobs:
       ALIBABA_OPENAI_API_URL: ${{ secrets.ALIBABA_OPENAI_API_URL }}
       OPENROUTER_API_URL: ${{ secrets.OPENROUTER_API_URL }}
       OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
-      # CI-only provider priority override: ollama -> anyapi -> groq ->
-      # hyperbolic -> alibaba -> github, rather than the OpenRouter-first
-      # order in src/ai_gateway/settings.py's defaults (model routing is
-      # config, never code — see .claude/rules/architecture.md). Same
-      # per-provider models the defaults already use, just reordered, so this
-      # doesn't need to change if a model is swapped there.
-      # ollama:qwen3-coder:480b-cloud (not gpt-oss:120b-cloud) in the keyless
-      # Ollama slot everywhere but "light": verified live against this repo's
-      # gateway to voluntarily call domain tools and honor structured output
-      # (Ollama's "function_calling" method) far more reliably than gpt-oss —
-      # gpt-oss:120b-cloud is what produced the chat-math-tool/chat-datetime-tool
-      # forced-escalation failures this fixes (see Model.OLLAMA_QWEN3_CODER_480B_CLOUD
-      # in src/ai_gateway/models.py). "light" keeps gpt-oss:20b-cloud — that
-      # tier doesn't need tool-calling compliance. "standard" previously also
-      # used the weak 20b model rather than matching STANDARD's floor in
-      # src/ai_gateway/settings.py (no genuinely weak model in a non-light
-      # chain) — fixed here too.
-      # Renamed from four separate env vars (DEFAULT_MODEL_CHAIN,
-      # TIER_MODEL_CHAINS, ROUTER_MODEL_CHAIN, plus the unset
-      # ESCALATION_MODEL_CHAIN) to the single MODEL_CHAINS dict
-      # Settings.model_chains now reads, merged per-key over the Python
-      # defaults (Settings._merge_model_chains) rather than replacing the
-      # whole dict — so omitting a chain here (escalation, deliberately, as
-      # before) keeps its Python default instead of losing it, and a typo'd
-      # key raises a ValidationError at startup instead of being silently
-      # ignored the way a stale top-level field name (extra="ignore") bit the
-      # router chain once already, when it was renamed from the stale
-      # GROUP_TOOL_MODEL_CHAIN without updating this file.
-      MODEL_CHAINS: >-
-        {"default": ["ollama:qwen3-coder:480b-cloud", "anyapi:anthropic/claude-haiku-4.5",
-        "anyapi:google/gemini-2.5-flash", "anyapi:google/gemma-4-26b-a4b-it:free",
-        "groq:llama-3.3-70b-versatile", "hyperbolic:meta-llama/Llama-3.3-70B-Instruct",
-        "alibaba:qwen-plus", "github:openai/gpt-4o"],
-        "light": ["ollama:gpt-oss:20b-cloud", "anyapi:anthropic/claude-haiku-4.5",
-        "anyapi:google/gemini-2.5-flash", "anyapi:google/gemma-4-26b-a4b-it:free",
-        "groq:llama-3.1-8b-instant", "hyperbolic:meta-llama/Llama-3.1-8B-Instruct",
-        "alibaba:qwen-turbo", "github:openai/gpt-4o-mini"],
-        "standard": ["ollama:qwen3-coder:480b-cloud", "anyapi:anthropic/claude-haiku-4.5",
-        "anyapi:google/gemini-2.5-flash", "anyapi:google/gemma-4-26b-a4b-it:free",
-        "groq:llama-3.3-70b-versatile", "hyperbolic:meta-llama/Llama-3.3-70B-Instruct",
-        "alibaba:qwen-plus", "github:openai/gpt-4o-mini"],
-        "heavy": ["ollama:qwen3-coder:480b-cloud", "anyapi:anthropic/claude-sonnet-5",
-        "anyapi:google/gemini-2.5-pro", "anyapi:google/gemma-4-26b-a4b-it:free",
-        "groq:openai/gpt-oss-120b", "hyperbolic:deepseek-ai/DeepSeek-V3",
-        "alibaba:qwen-max", "github:openai/gpt-4o"],
-        "router": ["ollama:qwen3-coder:480b-cloud", "anyapi:google/gemini-2.5-flash",
-        "anyapi:google/gemma-4-26b-a4b-it:free", "groq:llama-3.1-8b-instant",
-        "hyperbolic:meta-llama/Llama-3.1-8B-Instruct", "alibaba:qwen-turbo",
-        "github:openai/gpt-4o-mini"]}
       # Embeddings run in-process via the `huggingface` extra (installed
       # below) — no server to reach — so the default embedding chain is left
       # enabled here. Postgres is started below, so the Layer-2 tool catalog
