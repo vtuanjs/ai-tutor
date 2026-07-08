@@ -59,25 +59,21 @@ jobs:
       CLOUDFLARE_API_KEY: ${{ secrets.CLOUDFLARE_API_KEY }}
       OLLAMA_API_URL: ${{ secrets.OLLAMA_API_URL }}
       OLLAMA_API_KEY: ${{ secrets.OLLAMA_API_KEY }}
-      # Auth / persistence — falls back to the docker-compose defaults below
-      # when unset, same as local dev; set only if pointing at managed infra.
-      DATABASE_URL: ${{ secrets.DATABASE_URL }}
-      CHECKPOINT_DATABASE_URL: ${{ secrets.CHECKPOINT_DATABASE_URL }}
-      JWT_SECRET_KEY: ${{ secrets.JWT_SECRET_KEY }}
-      SECURE_COOKIES: ${{ secrets.SECURE_COOKIES }}
-      RUSTFS_ENDPOINT_URL: ${{ secrets.RUSTFS_ENDPOINT_URL }}
-      RUSTFS_ACCESS_KEY: ${{ secrets.RUSTFS_ACCESS_KEY }}
-      RUSTFS_SECRET_KEY: ${{ secrets.RUSTFS_SECRET_KEY }}
-      RUSTFS_BUCKET: ${{ secrets.RUSTFS_BUCKET }}
-      REDIS_URL: ${{ secrets.REDIS_URL }}
-      REDIS_CHAT_CACHE_TTL_SECONDS: ${{ secrets.REDIS_CHAT_CACHE_TTL_SECONDS }}
-      # Tracing / observability
+      # Auth/persistence/log-level vars (DATABASE_URL, CHECKPOINT_DATABASE_URL,
+      # JWT_SECRET_KEY, SECURE_COOKIES, RUSTFS_*, REDIS_URL,
+      # REDIS_CHAT_CACHE_TTL_SECONDS, LOG_LEVEL) are deliberately NOT set here.
+      # `just eval` calls flows directly (no HTTP/auth), and unlike the
+      # provider keys above these all have a working Settings default —
+      # setting an empty secret would override that default with "" and
+      # break startup (e.g. an empty DATABASE_URL fails SQLAlchemy's URL
+      # parser; an empty SECURE_COOKIES/REDIS_CHAT_CACHE_TTL_SECONDS fails
+      # pydantic's bool/int coercion). Only add one of these here once its
+      # secret is actually populated with a real value.
       LANGFUSE_SECRET_KEY: ${{ secrets.LANGFUSE_SECRET_KEY }}
       LANGFUSE_PUBLIC_KEY: ${{ secrets.LANGFUSE_PUBLIC_KEY }}
       LANGFUSE_BASE_URL: ${{ secrets.LANGFUSE_BASE_URL }}
       LANGSMITH_API_KEY: ${{ secrets.LANGSMITH_API_KEY }}
       OTEL_SERVICE_NAME: ai-tutor
-      LOG_LEVEL: ${{ secrets.LOG_LEVEL }}
       # In-process embedding model download (sentence-transformers via the
       # `huggingface` extra) — optional, only needed for gated HF models.
       HF_TOKEN: ${{ secrets.HF_TOKEN }}
@@ -120,7 +116,12 @@ jobs:
       - run: docker compose -f local/docker-compose.yml up -d --wait postgres
       # `--extra huggingface` pulls in the in-process embedding model
       # (sentence-transformers) that sync-tools and Layer-2 routing need.
-      - run: uv sync --extra huggingface
+      # `--extra anthropic/google/mistral/cohere` install those providers'
+      # dedicated LangChain SDK packages — required whenever the matching
+      # secret (ANTHROPIC_API_KEY/GOOGLE_API_KEY/MISTRAL_API_KEY/COHERE_API_KEY,
+      # set above) is populated for real; every other provider in the chain
+      # is OpenAI-wire-format and needs no extra.
+      - run: uv sync --extra huggingface --extra anthropic --extra google --extra mistral --extra cohere
       - run: just db-migrate
       # First-use download of the embedding weights (all-MiniLM-L6-v2) must run
       # online: the recipe defaults to HF_HUB_OFFLINE=1, which on a cold GHA
