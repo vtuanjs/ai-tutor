@@ -34,21 +34,53 @@ jobs:
     runs-on: ubuntu-latest
     if: github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     env:
-      OLLAMA_API_KEY: ${{ secrets.OLLAMA_API_KEY }}
-      LANGFUSE_SECRET_KEY: ${{ secrets.LANGFUSE_SECRET_KEY }}
-      LANGFUSE_PUBLIC_KEY: ${{ secrets.LANGFUSE_PUBLIC_KEY }}
-      LANGFUSE_BASE_URL: ${{ secrets.LANGFUSE_BASE_URL }}
-      OTEL_SERVICE_NAME: ai-tutor
+      # Provider keys — every provider the gateway's fallback chains can use
+      # (see CLAUDE.md's cloud-first chain). Blank/unset secrets behave the
+      # same as a blank .env: that provider is skipped, never an error.
+      OPENAI_API_URL: ${{ secrets.OPENAI_API_URL }}
+      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      GOOGLE_API_KEY: ${{ secrets.GOOGLE_API_KEY }}
+      OPENROUTER_API_URL: ${{ secrets.OPENROUTER_API_URL }}
+      OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+      ALIBABA_API_KEY: ${{ secrets.ALIBABA_API_KEY }}
+      ALIBABA_OPENAI_API_URL: ${{ secrets.ALIBABA_OPENAI_API_URL }}
+      ANYAPI_API_URL: ${{ secrets.ANYAPI_API_URL }}
+      ANYAPI_API_KEY: ${{ secrets.ANYAPI_API_KEY }}
       GROQ_API_URL: ${{ secrets.GROQ_API_URL }}
       GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
       GITHUB_MODEL_KEY: ${{ secrets.GITHUB_MODEL_KEY }}
       HYPERBOLIC_API_KEY: ${{ secrets.HYPERBOLIC_API_KEY }}
-      ANYAPI_API_URL: ${{ secrets.ANYAPI_API_URL }}
-      ANYAPI_API_KEY: ${{ secrets.ANYAPI_API_KEY }}
-      ALIBABA_API_KEY: ${{ secrets.ALIBABA_API_KEY }}
-      ALIBABA_OPENAI_API_URL: ${{ secrets.ALIBABA_OPENAI_API_URL }}
-      OPENROUTER_API_URL: ${{ secrets.OPENROUTER_API_URL }}
-      OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+      CEREBRAS_API_KEY: ${{ secrets.CEREBRAS_API_KEY }}
+      SAMBANOVA_API_KEY: ${{ secrets.SAMBANOVA_API_KEY }}
+      MISTRAL_API_KEY: ${{ secrets.MISTRAL_API_KEY }}
+      COHERE_API_KEY: ${{ secrets.COHERE_API_KEY }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      CLOUDFLARE_API_KEY: ${{ secrets.CLOUDFLARE_API_KEY }}
+      OLLAMA_API_URL: ${{ secrets.OLLAMA_API_URL }}
+      OLLAMA_API_KEY: ${{ secrets.OLLAMA_API_KEY }}
+      # Auth / persistence — falls back to the docker-compose defaults below
+      # when unset, same as local dev; set only if pointing at managed infra.
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      CHECKPOINT_DATABASE_URL: ${{ secrets.CHECKPOINT_DATABASE_URL }}
+      JWT_SECRET_KEY: ${{ secrets.JWT_SECRET_KEY }}
+      SECURE_COOKIES: ${{ secrets.SECURE_COOKIES }}
+      RUSTFS_ENDPOINT_URL: ${{ secrets.RUSTFS_ENDPOINT_URL }}
+      RUSTFS_ACCESS_KEY: ${{ secrets.RUSTFS_ACCESS_KEY }}
+      RUSTFS_SECRET_KEY: ${{ secrets.RUSTFS_SECRET_KEY }}
+      RUSTFS_BUCKET: ${{ secrets.RUSTFS_BUCKET }}
+      REDIS_URL: ${{ secrets.REDIS_URL }}
+      REDIS_CHAT_CACHE_TTL_SECONDS: ${{ secrets.REDIS_CHAT_CACHE_TTL_SECONDS }}
+      # Tracing / observability
+      LANGFUSE_SECRET_KEY: ${{ secrets.LANGFUSE_SECRET_KEY }}
+      LANGFUSE_PUBLIC_KEY: ${{ secrets.LANGFUSE_PUBLIC_KEY }}
+      LANGFUSE_BASE_URL: ${{ secrets.LANGFUSE_BASE_URL }}
+      LANGSMITH_API_KEY: ${{ secrets.LANGSMITH_API_KEY }}
+      OTEL_SERVICE_NAME: ai-tutor
+      LOG_LEVEL: ${{ secrets.LOG_LEVEL }}
+      # In-process embedding model download (sentence-transformers via the
+      # `huggingface` extra) — optional, only needed for gated HF models.
+      HF_TOKEN: ${{ secrets.HF_TOKEN }}
       # Embeddings run in-process via the `huggingface` extra (installed
       # below) — no server to reach — so the default embedding chain is left
       # enabled here. Postgres is started below, so the Layer-2 tool catalog
