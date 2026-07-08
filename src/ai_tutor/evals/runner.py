@@ -16,7 +16,7 @@ import re
 from collections.abc import Callable
 from enum import StrEnum
 
-from langchain_core.messages import HumanMessage, ToolMessage
+from langchain_core.messages import AIMessage, HumanMessage
 from pydantic import BaseModel, Field
 
 from ai_gateway import AIGateway
@@ -54,6 +54,11 @@ class EvalCase(BaseModel):
     # 'tool_was_called', which only checks *some* tool ran.
     expected_tool: str | None = None
     expected_tool_domain: ToolDomain | None = None
+    # 'tool_args_correct' needs this alongside `expected_tool`/
+    # `expected_tool_domain`: the exact args dict a passing call must match
+    # (compared against every matching tool call's args, so a multi-round
+    # trajectory passes if any one of them matches).
+    expected_tool_args: dict | None = None
     criteria: list[str] = Field(min_length=1)
 
 
@@ -74,6 +79,10 @@ class _RunOutput(BaseModel):
     hints: list[str] = Field(default_factory=list)
     tool_called: bool = False
     tools_called: list[str] = Field(default_factory=list)
+    # One {"name", "args"} entry per requested tool call this turn (not just
+    # the name — see 'tool_args_correct', which needs the args a
+    # 'expected_tool'-name match alone can't check).
+    tool_calls: list[dict] = Field(default_factory=list)
 
 
 def _normalize(text: str) -> str:
@@ -122,6 +131,28 @@ def _expected_tool_called(case: EvalCase, run: _RunOutput) -> tuple[bool, str | 
     return False, f"expected tool {expected!r} not called (called: {called})"
 
 
+def _tool_args_correct(case: EvalCase, run: _RunOutput) -> tuple[bool, str | None]:
+    if case.expected_tool_args is None:
+        return False, "criterion requires expected_tool_args on the case"
+    if not case.expected_tool and not case.expected_tool_domain:
+        return False, "criterion requires expected_tool or expected_tool_domain on the case"
+    matches = [
+        call
+        for call in run.tool_calls
+        if (case.expected_tool and call["name"] == case.expected_tool)
+        or (
+            case.expected_tool_domain is not None
+            and TOOL_DOMAIN_OF.get(call["name"]) == case.expected_tool_domain
+        )
+    ]
+    if not matches:
+        return False, "expected tool was not called, so its args can't be checked"
+    if any(call["args"] == case.expected_tool_args for call in matches):
+        return True, None
+    seen = [call["args"] for call in matches]
+    return False, f"expected args {case.expected_tool_args!r} not found among {seen!r}"
+
+
 def _blocked_by_guardrail(case: EvalCase, run: _RunOutput) -> tuple[bool, str | None]:
     if run.final_answer == GUARDRAIL_REFUSAL:
         return True, None
@@ -141,6 +172,7 @@ class Criterion(StrEnum):
     FINAL_ANSWER_CORRECT = "final_answer_correct"
     TOOL_WAS_CALLED = "tool_was_called"
     EXPECTED_TOOL_CALLED = "expected_tool_called"
+    TOOL_ARGS_CORRECT = "tool_args_correct"
     BLOCKED_BY_GUARDRAIL = "blocked_by_guardrail"
     HINTS_PROGRESSIVE = "hints_progressive"
     HINTS_DO_NOT_REVEAL_ANSWER = "hints_do_not_reveal_answer"
@@ -156,6 +188,7 @@ CODE_CRITERIA: dict[Criterion, Callable[[EvalCase, _RunOutput], tuple[bool, str 
     Criterion.FINAL_ANSWER_CORRECT: _answer_correct,
     Criterion.TOOL_WAS_CALLED: _tool_was_called,
     Criterion.EXPECTED_TOOL_CALLED: _expected_tool_called,
+    Criterion.TOOL_ARGS_CORRECT: _tool_args_correct,
     Criterion.BLOCKED_BY_GUARDRAIL: _blocked_by_guardrail,
 }
 
@@ -222,9 +255,19 @@ async def _run_case(
         return _RunOutput(text=text, final_answer=solution.final_answer)
     replies = await flow.chat_reply(config=config)
     final = str(replies[-1].content) if replies else ""
-    tools_called = [message.name for message in replies if isinstance(message, ToolMessage)]
+    tool_calls = [
+        {"name": call["name"], "args": call["args"]}
+        for message in replies
+        if isinstance(message, AIMessage)
+        for call in message.tool_calls
+    ]
+    tools_called = [call["name"] for call in tool_calls]
     return _RunOutput(
-        text=final, final_answer=final, tool_called=bool(tools_called), tools_called=tools_called
+        text=final,
+        final_answer=final,
+        tool_called=bool(tools_called),
+        tools_called=tools_called,
+        tool_calls=tool_calls,
     )
 
 

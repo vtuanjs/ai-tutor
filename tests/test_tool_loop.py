@@ -27,6 +27,15 @@ class ScriptedGateway:
             raise reply
         return reply
 
+    async def stream(self, messages, **kwargs):
+        self.calls.append({"messages": list(messages), "stream": True, **kwargs})
+        reply = self.replies.pop(0)
+        if isinstance(reply, Exception):
+            raise reply
+        words = reply.content.split(" ")
+        for i, word in enumerate(words):
+            yield word if i == len(words) - 1 else word + " "
+
 
 def make_flow(gateway, tool_names=("calculate", "solve_equation")):
     state = TutorState(
@@ -331,6 +340,40 @@ async def test_round_budget_forces_final_answer():
     assert replies[-1].content == "final"
     assert len(gateway.calls) == MAX_TOOL_ROUNDS + 1
     assert "tools" not in gateway.calls[-1]  # final call made without tools
+
+
+async def test_final_answer_with_no_tool_calls_this_turn_streams_real_tokens(monkeypatch):
+    # Nothing ran this turn (round 0 fails before any tool call), so the
+    # final block's `produced` list is empty — the one case where streaming
+    # real tokens via emit_token is safe (see chat_reply's final block).
+    emitted = []
+    monkeypatch.setattr(
+        "ai_tutor.agents.ai_tutor.flows.tutor_flow.emit_token", lambda token: emitted.append(token)
+    )
+    gateway = ScriptedGateway(
+        [GatewayError("no tool-capable model"), AIMessage(content="The final streamed answer.")]
+    )
+    replies = await make_flow(gateway).chat_reply()
+
+    assert replies[-1].content == "The final streamed answer."
+    assert "".join(emitted) == "The final streamed answer."
+    assert gateway.calls[-1]["stream"] is True
+
+
+async def test_final_answer_after_a_tool_call_this_turn_does_not_stream(monkeypatch):
+    emitted = []
+    monkeypatch.setattr(
+        "ai_tutor.agents.ai_tutor.flows.tutor_flow.emit_token", lambda token: emitted.append(token)
+    )
+    gateway = ScriptedGateway(
+        [tool_call_message(call_id=f"call_{i}") for i in range(MAX_TOOL_ROUNDS)]
+        + [AIMessage(content="final")]
+    )
+    replies = await make_flow(gateway).chat_reply()
+
+    assert replies[-1].content == "final"
+    assert emitted == []
+    assert "stream" not in gateway.calls[-1]
 
 
 async def test_no_tool_capable_model_degrades_to_plain_chat():

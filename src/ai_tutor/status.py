@@ -53,3 +53,17 @@ def emit_status(status: StatusStage, **fields: str) -> None:
     except (RuntimeError, KeyError):
         return
     writer({"status": status, **fields})
+
+
+def emit_token(token: str) -> None:
+    """Push one real streamed text chunk onto the same custom channel as
+    `emit_status`, for the one `TutorFlow.chat_reply` call site that streams
+    the model's reply instead of generating it in one shot (see
+    `api/service.py`'s `stream_chat_events`, which relays these directly as
+    `token` SSE events instead of chunking the final text after the fact).
+    Same no-op-outside-a-graph-run behavior as `emit_status`."""
+    try:
+        writer = get_stream_writer()
+    except (RuntimeError, KeyError):
+        return
+    writer({"token": token})

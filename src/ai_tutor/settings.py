@@ -13,6 +13,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from ai_gateway.guardrails import GuardrailName
 from ai_gateway.model_tier import ModelTier
+from ai_gateway.models import estimate_tokens
 from ai_gateway.settings import get_settings as get_gateway_settings
 from ai_gateway.weight_resolver import escalate_for_input_size
 from ai_tutor.task_type import TaskType
@@ -105,10 +106,13 @@ class TutorSettings(BaseSettings):
         }
     )
 
-    # Input size (characters) at/above which a task's weight escalates one
+    # Input size (estimated tokens — see ai_gateway.models.estimate_tokens's
+    # chars/4 heuristic, the same one the gateway itself uses to narrow a
+    # chain by context window) at/above which a task's weight escalates one
     # tier (e.g. a LIGHT hint request with a huge question body runs on
-    # STANDARD instead). Configurable via env: WEIGHT_ESCALATION_CHAR_THRESHOLD.
-    weight_escalation_char_threshold: int = 4000
+    # STANDARD instead). 1000 tokens ~= the prior 4000-char threshold.
+    # Configurable via env: WEIGHT_ESCALATION_TOKEN_THRESHOLD.
+    weight_escalation_token_threshold: int = 1000
 
     # Hard budget on the main chat loop's Reason -> Act -> Observe rounds
     # (ai_tutor.agents.ai_tutor.flows.tutor_flow.TutorFlow.chat_reply); past
@@ -183,7 +187,9 @@ class TutorSettings(BaseSettings):
         tier = self.task_weights.get(task)
         if tier is None:
             return None
-        tier = escalate_for_input_size(tier, input_chars, self.weight_escalation_char_threshold)
+        tier = escalate_for_input_size(
+            tier, estimate_tokens(input_chars), self.weight_escalation_token_threshold
+        )
         return get_gateway_settings().tier_model_chains.get(tier)
 
     def tools_for(self, task: TaskType) -> list[str]:

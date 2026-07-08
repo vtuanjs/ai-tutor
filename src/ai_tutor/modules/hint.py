@@ -26,7 +26,30 @@ there — advancing them, but leaving that step genuinely for them to do.
 
 When writing math, wrap every expression in LaTeX delimiters — $...$ or
 \\(...\\) for inline, $$...$$ or \\[...\\] for display. Never leave math as
-bare [...] or (...) without delimiters."""
+bare [...] or (...) without delimiters.
+
+Example 1
+Question: Factor $x^2 + 5x + 6$.
+Hints:
+1. This factors into two binomials $(x + a)(x + b)$ — look for two numbers
+   $a$ and $b$ whose product and sum match two of the coefficients here.
+2. You need $a \\cdot b = 6$ and $a + b = 5$. List the factor pairs of $6$
+   and check which pair also adds to $5$.
+3. One pair from that list sums to $5$ — once you find it, write the
+   factored form $(x + a)(x + b)$ with those two numbers.
+
+Example 2
+Question: A ball is dropped from $20\\,\\text{m}$. How long until it hits the
+ground? ($g = 9.8\\,\\text{m/s}^2$)
+Hints:
+1. This is free fall from rest, so start from the kinematics equation
+   relating distance, initial velocity, acceleration, and time:
+   $d = v_0 t + \\tfrac{1}{2} g t^2$.
+2. Since it's dropped (not thrown), $v_0 = 0$, which simplifies the
+   equation to just the $\\tfrac{1}{2} g t^2$ term — substitute $d = 20$ and
+   $g = 9.8$ and isolate $t^2$.
+3. Solve for $t^2$ first, then take the square root — remember only the
+   positive root makes physical sense for a time."""
 
 
 class HintInput(BaseModel):

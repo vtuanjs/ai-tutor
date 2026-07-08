@@ -13,7 +13,21 @@ Show reasoning at the level a student can follow. When writing math, wrap every
 expression in LaTeX delimiters — $...$ or \\(...\\) for inline, $$...$$ or
 \\[...\\] for display. Never leave math as bare [...] or (...) without
 delimiters. This applies to the final answer too: wrap any math in it, including
-words like "or"/"and" joining multiple values, e.g. $x = 2 \\text{ or } x = 3$."""
+words like "or"/"and" joining multiple values, e.g. $x = 2 \\text{ or } x = 3$.
+
+Example
+Question: Solve $x^2 - 5x + 6 = 0$.
+Overview: This is a quadratic that factors cleanly, so solve it by finding
+two numbers that multiply to the constant term and add to the linear
+coefficient, then apply the zero-product property.
+Steps:
+1. Compare $x^2 - 5x + 6$ to the standard form $x^2 + bx + c$: here $b = -5$
+   and $c = 6$, so look for two numbers whose product is $6$ and sum is $-5$.
+2. Those numbers are $-2$ and $-3$, since $(-2) \\cdot (-3) = 6$ and
+   $(-2) + (-3) = -5$. So the expression factors as $(x - 2)(x - 3) = 0$.
+3. By the zero-product property, either $x - 2 = 0$ or $x - 3 = 0$, giving
+   $x = 2$ or $x = 3$.
+Final answer: $x = 2 \\text{ or } x = 3$"""
 
 
 class SolutionInput(BaseModel):

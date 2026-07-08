@@ -221,13 +221,15 @@ async def stream_chat_events(
     Runs the full `chat` graph node (history, guardrails, memory, tool loop)
     keyed on `thread_id` — the client passes back the id from the first
     reply's "thread" event so follow-up turns see prior messages via the
-    graph's checkpointer. The reply text itself is generated in one call
-    then chunked for the client rather than streamed token-by-token, since
-    the tool loop needs a complete response to decide whether to call a
-    tool — but progress through that call (orchestrating, delegating to a
+    graph's checkpointer. When the turn needs a tool, the reply is generated
+    in one call then chunked for the client rather than streamed
+    token-by-token, since the tool loop needs a complete response to decide
+    whether to call a tool; when it doesn't, `TutorFlow.chat_reply` streams
+    the model's real tokens via `emit_token`, relayed here directly. Either
+    way, progress through the call (orchestrating, delegating to a
     sub-agent, calling a tool, answering) is streamed live as "status"
-    events via the flow's `emit_status` (`ai_tutor.status`), which LangGraph
-    carries out through the custom stream channel.
+    events via the flow's `emit_status` (`ai_tutor.status`) — both ride the
+    same LangGraph custom stream channel, distinguished by payload shape.
     """
     thread_id_var.set(thread_id)
     config = {"configurable": {"thread_id": thread_id}, "callbacks": langfuse_callbacks()}
@@ -235,6 +237,7 @@ async def stream_chat_events(
     logger.debug("stream_chat_events: emitting thread event thread_id=%s", thread_id)
     yield {"event": SSEEventType.THREAD, "data": thread_id}
     final_messages: list[BaseMessage] | None = None
+    streamed_tokens = False
     try:
         # Group every trace for this thread (across turns) into one
         # Langfuse session, so a conversation reads as a single timeline
@@ -244,7 +247,11 @@ async def stream_chat_events(
                 state, config, context=context, stream_mode=["custom", "updates"]
             ):
                 if mode == "custom":
-                    yield {"event": SSEEventType.STATUS, "data": json.dumps(payload)}
+                    if "token" in payload:
+                        streamed_tokens = True
+                        yield {"event": SSEEventType.TOKEN, "data": payload["token"]}
+                    else:
+                        yield {"event": SSEEventType.STATUS, "data": json.dumps(payload)}
                 else:
                     for node_update in payload.values():
                         if "messages" in node_update:
@@ -257,10 +264,11 @@ async def stream_chat_events(
         logger.exception("stream_chat_events: unexpected error")
         yield {"event": SSEEventType.ERROR, "data": f"{type(exc).__name__}: {exc}"}
         return
-    reply = final_messages[-1] if final_messages else AIMessage(content="")
-    content = message_text(reply)
-    for chunk in _CHUNK_RE.findall(content):
-        yield {"event": SSEEventType.TOKEN, "data": chunk}
+    if not streamed_tokens:
+        reply = final_messages[-1] if final_messages else AIMessage(content="")
+        content = message_text(reply)
+        for chunk in _CHUNK_RE.findall(content):
+            yield {"event": SSEEventType.TOKEN, "data": chunk}
     logger.debug("stream_chat_events: emitting done event")
     yield {"event": SSEEventType.DONE, "data": ""}
 

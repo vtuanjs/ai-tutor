@@ -17,7 +17,7 @@ from ai_tutor.agents.ai_tutor.context import TutorContext
 from ai_tutor.agents.ai_tutor.memory import condense_history
 from ai_tutor.langfuse_utils import score_current_trace
 from ai_tutor.agents.ai_tutor.state import TutorState
-from ai_tutor.status import StatusStage, emit_status
+from ai_tutor.status import StatusStage, emit_status, emit_token
 from ai_gateway import AIGateway, GatewayError, get_gateway
 from ai_gateway.guardrails import resolve_guardrails
 from pkg.utils import uuid7
@@ -296,17 +296,43 @@ class TutorFlow:
             self.context.chat_model_chain,
         )
         emit_status(StatusStage.ANSWERING)
-        try:
-            reply = await self.gateway.chat(
-                messages,
-                model_chain=self.context.chat_model_chain,
-                temperature=self.context.chat_temperature,
-                max_tokens=self.context.chat_max_tokens,
-                config=config,
-            )
-        except GatewayError:
-            logger.warning("Final post-tool-loop gateway call failed; no model available")
-            raise
+        if produced:
+            # A tool call already ran this turn, so `_repair_if_escalation_dropped`
+            # below might still swap this reply out for the tool's raw text —
+            # buffer the full response as usual rather than streaming tokens
+            # the client could see replaced a moment later.
+            try:
+                reply = await self.gateway.chat(
+                    messages,
+                    model_chain=self.context.chat_model_chain,
+                    temperature=self.context.chat_temperature,
+                    max_tokens=self.context.chat_max_tokens,
+                    config=config,
+                )
+            except GatewayError:
+                logger.warning("Final post-tool-loop gateway call failed; no model available")
+                raise
+        else:
+            # No tool ran this turn (or none were available), so nothing
+            # downstream can rewrite this reply — safe to stream real tokens
+            # to the client via emit_token instead of generating the full
+            # text first and chunking it after (see api/service.py's
+            # stream_chat_events).
+            chunks: list[str] = []
+            try:
+                async for token in self.gateway.stream(
+                    messages,
+                    model_chain=self.context.chat_model_chain,
+                    temperature=self.context.chat_temperature,
+                    max_tokens=self.context.chat_max_tokens,
+                    config=config,
+                ):
+                    chunks.append(token)
+                    emit_token(token)
+            except GatewayError:
+                logger.warning("Final post-tool-loop gateway call failed; no model available")
+                raise
+            reply = AIMessage(content="".join(chunks))
         return [*produced, self._repair_if_escalation_dropped(produced, reply)]
 
     async def _force_escalation(

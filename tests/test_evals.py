@@ -229,6 +229,78 @@ async def test_expected_tool_called_requires_expected_tool_on_the_case():
     assert "requires expected_tool" in result.notes
 
 
+async def test_tool_args_correct_passes_when_a_matching_call_ran():
+    case = EvalCase(
+        id="chat-args-correct",
+        task=TaskType.CHAT,
+        question="What is sqrt(3^2 + 4^2)?",
+        expected_answer="5",
+        expected_tool="calculate",
+        expected_tool_args={"expression": "sqrt(3^2 + 4^2)"},
+        criteria=["tool_args_correct"],
+    )
+    gateway = ScriptedGateway(
+        [
+            tool_call_message(name="calculate", args={"expression": "sqrt(3^2 + 4^2)"}),
+            AIMessage(content="The answer is 5."),
+        ]
+    )
+    result = await run_one(case, gateway, context=TutorContext(chat_tool_names=["calculate"]))
+    assert result.passed
+    assert result.scores == {"tool_args_correct": 1.0}
+
+
+async def test_tool_args_correct_fails_when_args_differ():
+    case = EvalCase(
+        id="chat-args-wrong",
+        task=TaskType.CHAT,
+        question="What is sqrt(3^2 + 4^2)?",
+        expected_tool="calculate",
+        expected_tool_args={"expression": "sqrt(3^2 + 4^2)"},
+        criteria=["tool_args_correct"],
+    )
+    gateway = ScriptedGateway(
+        [
+            tool_call_message(name="calculate", args={"expression": "wrong expression"}),
+            AIMessage(content="The answer is 5."),
+        ]
+    )
+    result = await run_one(case, gateway, context=TutorContext(chat_tool_names=["calculate"]))
+    assert not result.passed
+    assert "not found among" in result.notes
+
+
+async def test_tool_args_correct_fails_when_the_expected_tool_never_ran():
+    case = EvalCase(
+        id="chat-args-no-call",
+        task=TaskType.CHAT,
+        question="What is sqrt(3^2 + 4^2)?",
+        expected_tool="calculate",
+        expected_tool_args={"expression": "sqrt(3^2 + 4^2)"},
+        criteria=["tool_args_correct"],
+    )
+    result = await run_one(
+        case,
+        ScriptedGateway([AIMessage(content="It is 5.")]),
+        context=TutorContext(chat_tool_names=["calculate"]),
+    )
+    assert not result.passed
+    assert "not called" in result.notes
+
+
+async def test_tool_args_correct_requires_expected_tool_args_on_the_case():
+    case = EvalCase(
+        id="chat-args-missing-expectation",
+        task=TaskType.CHAT,
+        question="What is sqrt(3^2 + 4^2)?",
+        expected_tool="calculate",
+        criteria=["tool_args_correct"],
+    )
+    result = await run_one(case, ScriptedGateway([AIMessage(content="plain")]))
+    assert not result.passed
+    assert "requires expected_tool_args" in result.notes
+
+
 async def test_chat_without_tool_call_fails_tool_criterion():
     case = EvalCase(
         id="chat-no-tool",

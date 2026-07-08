@@ -78,6 +78,26 @@ async def test_chat_stream_emits_status_events_from_the_flow(client, auth_header
     assert "event: done" in text
 
 
+async def test_chat_stream_relays_real_tokens_and_skips_post_hoc_chunking(
+    client, auth_headers, monkeypatch
+):
+    """When `TutorFlow.chat_reply` streams the reply itself (via
+    `emit_token`), the custom-channel `token` payloads must be relayed as-is
+    — the post-hoc word chunker must not also re-chunk the final message."""
+
+    async def fake_astream(state, config, context=None, stream_mode=None):
+        yield ("custom", {"status": "answering"})
+        yield ("custom", {"token": "x = "})
+        yield ("custom", {"token": "1 or x = 1.5"})
+        yield ("updates", {"chat": {"messages": [AIMessage(content="x = 1 or x = 1.5")]}})
+
+    text = await _stream_chat_body(client, auth_headers, monkeypatch, fake_astream)
+    assert text.count("event: token") == 2
+    assert "event: token\r\ndata: x = \r\n\r\n" in text
+    assert "event: token\r\ndata: 1 or x = 1.5" in text
+    assert "event: done" in text
+
+
 def test_emit_status_is_a_no_op_outside_a_graph_run():
     # No graph run / stream writer in context — must not raise.
     emit_status("orchestrating")
