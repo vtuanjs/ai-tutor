@@ -167,7 +167,10 @@ export default function EvaluateTab() {
       <EvalCaseDrawer
         suiteId={suiteId}
         caseId={openCaseId}
-        onClose={() => setOpenCaseId(null)}
+        onClose={() => {
+          setOpenCaseId(null);
+          reload();
+        }}
         onOpenTrace={(sessionId) => {
           setTraceSessionId(sessionId);
         }}

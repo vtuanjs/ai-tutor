@@ -1,14 +1,18 @@
+import { useEffect, useState } from "react";
 import { Alert, Button, Drawer, Flex, Spin, Tag, Typography } from "antd";
 import type { ColumnsType } from "antd/es/table";
 import BaseTable from "../../../components/common/BaseTable";
 import type { EvalCaseHistoryEntry, EvalRunStatus } from "../../../lib/types";
 import { useEvalCaseHistory } from "../_logic/useEvalCaseHistory";
+import { useEvalTrigger } from "../_logic/useEvalTrigger";
 
 const RUN_STATUS_COLORS: Record<EvalRunStatus, string> = {
   RUNNING: "gold",
   DONE: "green",
   ERROR: "red",
 };
+
+const POLL_INTERVAL_MS = 3000;
 
 // One test case's full run history across every run of its suite — opened
 // from a row click in EvaluateTab's test-case-first list (list-drives-drawer
@@ -25,7 +29,56 @@ export default function EvalCaseDrawer({
   onClose: () => void;
   onOpenTrace: (sessionId: string) => void;
 }) {
-  const { detail, loading, error } = useEvalCaseHistory(suiteId, caseId);
+  const { detail, loading, error, reload } = useEvalCaseHistory(suiteId, caseId);
+  const { triggering, error: triggerError, trigger } = useEvalTrigger();
+
+  // A just-triggered run has no `EvalCaseResult` row yet (written only once
+  // it finishes — see `runner.persist_run_results`), so it can't appear in
+  // `detail.entries`. Track "a run is in flight" locally instead, keyed off
+  // whether the latest run id changes once the background run completes.
+  const [runningSince, setRunningSince] = useState<string | null>(null);
+  const latestRunId = detail?.entries[0]?.run_id ?? null;
+
+  // Reset when switching cases so a stale "Running" tag from the previous
+  // case doesn't linger.
+  useEffect(() => {
+    setRunningSince(null);
+  }, [caseId]);
+
+  useEffect(() => {
+    if (runningSince === null) return;
+    if (latestRunId !== null && latestRunId !== runningSince) {
+      setRunningSince(null);
+      return;
+    }
+    const timer = setInterval(reload, POLL_INTERVAL_MS);
+    return () => clearInterval(timer);
+  }, [runningSince, latestRunId, reload]);
+
+  async function handleRun() {
+    if (!suiteId || !caseId) return;
+    const priorRunId = latestRunId;
+    const ok = await trigger({
+      suite_id: suiteId,
+      model: null,
+      judge_model: null,
+      case_ids: [caseId],
+    });
+    if (ok) {
+      setRunningSince(priorRunId ?? "");
+      await reload();
+    }
+  }
+
+  const statusTag = runningSince !== null ? (
+    <Tag color={RUN_STATUS_COLORS.RUNNING}>RUNNING</Tag>
+  ) : detail?.entries[0] ? (
+    <Tag color={detail.entries[0].passed ? "green" : "red"}>
+      {detail.entries[0].passed ? "PASSED" : "FAILED"}
+    </Tag>
+  ) : (
+    <Tag>NEVER RUN</Tag>
+  );
 
   const columns: ColumnsType<EvalCaseHistoryEntry> = [
     {
@@ -135,7 +188,21 @@ export default function EvalCaseDrawer({
       open={caseId !== null}
       onClose={onClose}
       width={1100}
-      title={caseId ? `History — ${caseId}` : "History"}
+      title={
+        caseId ? (
+          <Flex align="center" gap={8}>
+            <span>{`History — ${caseId}`}</span>
+            {statusTag}
+          </Flex>
+        ) : (
+          "History"
+        )
+      }
+      extra={
+        <Button type="primary" loading={triggering} onClick={handleRun}>
+          Run
+        </Button>
+      }
     >
       {loading && (
         <Flex align="center" justify="center" style={{ minHeight: 200 }}>
@@ -143,6 +210,7 @@ export default function EvalCaseDrawer({
         </Flex>
       )}
       {error && <Alert type="error" message={error} showIcon />}
+      {triggerError && <Alert type="error" message={triggerError} showIcon />}
       {detail && !loading && (
         <BaseTable<EvalCaseHistoryEntry>
           rowKey="run_id"
