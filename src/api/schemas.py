@@ -3,6 +3,7 @@ split out so route signatures and the service-layer logic that fills them in
 (`api/service.py`) can both import the shapes without importing each other."""
 
 from datetime import datetime
+from enum import StrEnum
 
 from pydantic import BaseModel, ConfigDict
 
@@ -194,6 +195,64 @@ class EvalRunPage(BaseModel):
     has_more: bool
 
 
+class EvalCaseStatusValue(StrEnum):
+    """Derived per-case status shown in the test-case-first dashboard list."""
+
+    NEVER_RUN = "NEVER_RUN"
+    PASSED = "PASSED"
+    FAILED = "FAILED"
+    RUNNING = "RUNNING"
+
+
+class EvalCaseStatusSummary(BaseModel):
+    """One test case row in the case-first list — `EvalCaseSummary`'s
+    identifying fields plus the derived status/last-run overlay computed by
+    `GET /admin/evals/suites/{id}/case-statuses` from
+    `EvalRunStore.case_statuses_for_suite`."""
+
+    model_config = ConfigDict(protected_namespaces=())
+
+    id: str
+    case_id: str
+    task: str
+    question: str
+    expected_tool: str | None
+    criteria: list[str]
+    status: EvalCaseStatusValue
+    last_run_id: str | None
+    last_run_started_at: datetime | None
+    last_passed: bool | None
+    last_model: str | None
+
+
+class EvalCaseStatusPage(BaseModel):
+    items: list[EvalCaseStatusSummary]
+
+
+class EvalCaseHistoryEntry(BaseModel):
+    """One run's outcome for a single case — a row in the per-case history
+    drawer."""
+
+    model_config = ConfigDict(protected_namespaces=())
+
+    run_id: str
+    run_status: str
+    model: str | None
+    judge_model: str | None
+    started_at: datetime
+    ended_at: datetime | None
+    passed: bool
+    scores: dict[str, float]
+    duration_ms: float | None
+    notes: str | None
+    session_id: str | None
+
+
+class EvalCaseHistoryResponse(BaseModel):
+    case_id: str
+    entries: list[EvalCaseHistoryEntry]
+
+
 class SessionSummary(BaseModel):
     """One logical interaction (a chat turn, hint/solution request, or eval
     case run) — the `/admin` sessions list row."""
@@ -201,6 +260,7 @@ class SessionSummary(BaseModel):
     id: str
     kind: str
     user_id: int | None
+    user_email: str | None = None
     thread_id: str | None
     request_id: str | None
     eval_run_id: str | None

@@ -9,6 +9,7 @@ wire schemas and translating the not-found / duplicate-name cases to HTTP.
 """
 
 import logging
+from typing import Sequence
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, status
 from sqlalchemy.exc import IntegrityError
@@ -18,7 +19,12 @@ from api.schemas import (
     EscalationDetail,
     EscalationPage,
     EscalationSummary,
+    EvalCaseHistoryEntry,
+    EvalCaseHistoryResponse,
     EvalCaseResultSummary,
+    EvalCaseStatusPage,
+    EvalCaseStatusSummary,
+    EvalCaseStatusValue,
     EvalCaseSummary,
     EvalModelsResponse,
     EvalRunDetail,
@@ -54,15 +60,18 @@ from storages import (
     SessionStore,
     SpanKind,
     ToolEscalation,
+    TraceSession,
     TraceSessionKind,
     TraceStore,
     User,
+    UserStore,
     get_escalation_store_dep,
     get_eval_catalog_store_dep,
     get_eval_run_store,
     get_eval_run_store_dep,
     get_session_store_dep,
     get_trace_store_dep,
+    get_user_store,
 )
 
 logger = logging.getLogger(__name__)
@@ -224,6 +233,7 @@ async def trigger_eval_run(
             triggered_by=current_admin.id,
             model=body.model,
             judge_model=body.judge_model,
+            case_ids=list(body.case_ids) if body.case_ids else None,
             status="RUNNING",
             started_at=naive_utcnow(),
         )
@@ -261,6 +271,89 @@ async def get_eval_run(
     )
 
 
+@router.get("/evals/suites/{suite_id}/case-statuses", response_model=EvalCaseStatusPage)
+async def list_eval_case_statuses(
+    suite_id: str,
+    catalog_store: EvalCatalogStore = Depends(get_eval_catalog_store_dep),
+    run_store: EvalRunStore = Depends(get_eval_run_store_dep),
+) -> EvalCaseStatusPage:
+    suite = await catalog_store.get_suite(suite_id)
+    if suite is None:
+        raise _SUITE_NOT_FOUND
+    rows = await catalog_store.cases_for_suite(suite_id)
+    statuses = await run_store.case_statuses_for_suite(suite_id)
+
+    items = []
+    for row in rows:
+        entry = statuses.by_case_id.get(row.case_id)
+        in_progress = statuses.all_in_progress or row.case_id in statuses.running_case_ids
+        if entry is None:
+            status_value = (
+                EvalCaseStatusValue.RUNNING if in_progress else EvalCaseStatusValue.NEVER_RUN
+            )
+            last_run_id = last_run_started_at = last_passed = last_model = None
+        else:
+            status_value = (
+                EvalCaseStatusValue.RUNNING
+                if in_progress
+                else EvalCaseStatusValue.PASSED
+                if entry.latest_result.passed
+                else EvalCaseStatusValue.FAILED
+            )
+            last_run_id = entry.latest_run.id
+            last_run_started_at = entry.latest_run.started_at
+            last_passed = entry.latest_result.passed
+            last_model = entry.latest_result.model
+        items.append(
+            EvalCaseStatusSummary(
+                id=row.id,
+                case_id=row.case_id,
+                task=row.task,
+                question=row.question,
+                expected_tool=row.expected_tool,
+                criteria=row.criteria,
+                status=status_value,
+                last_run_id=last_run_id,
+                last_run_started_at=last_run_started_at,
+                last_passed=last_passed,
+                last_model=last_model,
+            )
+        )
+    return EvalCaseStatusPage(items=items)
+
+
+@router.get(
+    "/evals/suites/{suite_id}/cases/{case_id}/history", response_model=EvalCaseHistoryResponse
+)
+async def get_eval_case_history(
+    suite_id: str,
+    case_id: str,
+    catalog_store: EvalCatalogStore = Depends(get_eval_catalog_store_dep),
+    run_store: EvalRunStore = Depends(get_eval_run_store_dep),
+) -> EvalCaseHistoryResponse:
+    suite = await catalog_store.get_suite(suite_id)
+    if suite is None:
+        raise _SUITE_NOT_FOUND
+    pairs = await run_store.history_for_case(suite_id, case_id)
+    entries = [
+        EvalCaseHistoryEntry(
+            run_id=run.id,
+            run_status=run.status,
+            model=run.model,
+            judge_model=run.judge_model,
+            started_at=run.started_at,
+            ended_at=run.ended_at,
+            passed=result.passed,
+            scores=result.scores,
+            duration_ms=result.duration_ms,
+            notes=result.notes,
+            session_id=result.session_id,
+        )
+        for run, result in pairs
+    ]
+    return EvalCaseHistoryResponse(case_id=case_id, entries=entries)
+
+
 def _with_aggregate(summary: SessionSummary, aggregate: dict | None) -> SessionSummary:
     """Overlay real span/cost/token totals (computed live from `trace_spans`)
     onto a `SessionSummary` built from `TraceSession`'s own roll-up columns,
@@ -270,22 +363,46 @@ def _with_aggregate(summary: SessionSummary, aggregate: dict | None) -> SessionS
     return summary.model_copy(update=aggregate)
 
 
+async def _emails_by_user_id(
+    user_store: UserStore, rows: Sequence[TraceSession], /
+) -> dict[int, str]:
+    """Resolve `TraceSession.user_id` -> email for a page of rows —
+    `TraceSession` only stores the id, so the `/admin` list/detail views
+    join it against `users` themselves rather than the store returning a
+    denormalized email column."""
+    user_ids = {row.user_id for row in rows if row.user_id is not None}
+    users = await user_store.get_by_ids(list(user_ids))
+    return {user.id: user.email for user in users}
+
+
 @router.get("/sessions", response_model=SessionPage)
 async def list_sessions(
     kind: TraceSessionKind | None = Query(None),
     user_id: int | None = Query(None),
+    thread_id: str | None = Query(None),
+    user_email: str | None = Query(None),
     limit: int = Query(DEFAULT_SESSION_LIST_LIMIT, ge=1, le=100),
     offset: int = Query(0, ge=0),
     session_store: SessionStore = Depends(get_session_store_dep),
     trace_store: TraceStore = Depends(get_trace_store_dep),
+    user_store: UserStore = Depends(get_user_store),
 ) -> SessionPage:
     rows, has_more = await session_store.list(
-        kind=kind, user_id=user_id, limit=limit, offset=offset
+        kind=kind,
+        user_id=user_id,
+        thread_id=thread_id,
+        user_email=user_email,
+        limit=limit,
+        offset=offset,
     )
     aggregates = await trace_store.aggregate_for_sessions([row.id for row in rows])
+    emails = await _emails_by_user_id(user_store, rows)
     items = [
         _with_aggregate(
-            SessionSummary.model_validate(row, from_attributes=True), aggregates.get(row.id)
+            SessionSummary.model_validate(row, from_attributes=True).model_copy(
+                update={"user_email": emails.get(row.user_id)}
+            ),
+            aggregates.get(row.id),
         )
         for row in rows
     ]
@@ -297,6 +414,7 @@ async def get_session_detail(
     session_id: str,
     session_store: SessionStore = Depends(get_session_store_dep),
     trace_store: TraceStore = Depends(get_trace_store_dep),
+    user_store: UserStore = Depends(get_user_store),
 ) -> SessionDetail:
     session = await session_store.get(session_id)
     if session is None:
@@ -304,8 +422,12 @@ async def get_session_detail(
     spans = await trace_store.spans_for_session(session_id)
     scores = await trace_store.scores_for_session(session_id)
     aggregates = await trace_store.aggregate_for_sessions([session_id])
+    emails = await _emails_by_user_id(user_store, [session])
     summary = _with_aggregate(
-        SessionSummary.model_validate(session, from_attributes=True), aggregates.get(session_id)
+        SessionSummary.model_validate(session, from_attributes=True).model_copy(
+            update={"user_email": emails.get(session.user_id)}
+        ),
+        aggregates.get(session_id),
     )
     return SessionDetail(
         **summary.model_dump(),

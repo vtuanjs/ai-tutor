@@ -3,6 +3,7 @@ would otherwise be hand-written for these, per the "everything crossing a
 boundary is a typed model" style rule.
 """
 
+from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
 
@@ -629,7 +630,9 @@ class EvalRun(SQLModel, table=True):
     """One admin-triggered run of a suite against a chosen model. `model` /
     `judge_model` record the admin's selection — the model *under test* — with
     `None` meaning "the settings-driven chains" (see the model-selection
-    section of `docs/tracing-in-admin.md`). Aggregates are filled in on
+    section of `docs/tracing-in-admin.md`). `case_ids` records which cases of
+    the suite were requested (`None` = the whole suite), so a later query can
+    tell which cases a still-RUNNING run covers. Aggregates are filled in on
     completion so the runs list needn't re-aggregate `EvalCaseResult`."""
 
     __tablename__ = "eval_runs"
@@ -639,6 +642,7 @@ class EvalRun(SQLModel, table=True):
     triggered_by: int | None = Field(default=None)  # admin user id
     model: str | None = Field(default=None)  # "provider:model" under test
     judge_model: str | None = Field(default=None)
+    case_ids: list[str] | None = Field(default=None, sa_column=Column(JSON, nullable=True))
     status: str = Field(default="RUNNING", index=True)  # RUNNING | DONE | ERROR
     passed_count: int | None = Field(default=None)
     total_count: int | None = Field(default=None)
@@ -666,3 +670,28 @@ class EvalCaseResult(SQLModel, table=True):
     model: str | None = Field(default=None)
     duration_ms: float | None = Field(default=None)
     notes: str | None = Field(default=None)
+
+
+@dataclass
+class EvalCaseStatus:
+    """The latest outcome for one case across all of a suite's runs — not a
+    table, just `PostgresEvalRunStore.case_statuses_for_suite`'s per-case
+    query result."""
+
+    latest_result: EvalCaseResult
+    latest_run: EvalRun
+
+
+@dataclass
+class SuiteCaseStatuses:
+    """Result of `EvalRunStore.case_statuses_for_suite` — `by_case_id` only
+    has entries for cases with at least one result ever; a case missing from
+    it has never been run. `all_in_progress`/`running_case_ids` together tell
+    the caller which cases (including never-run ones) a currently-RUNNING run
+    covers: `all_in_progress` is set when a RUNNING run has `case_ids=None`
+    (the whole suite), otherwise `running_case_ids` is the union of every
+    RUNNING run's `case_ids`."""
+
+    by_case_id: dict[str, EvalCaseStatus]
+    all_in_progress: bool
+    running_case_ids: frozenset[str]

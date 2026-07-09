@@ -10,7 +10,7 @@ import pytest
 
 from api import admin as admin_module
 from ai_tutor.evals.runner import EvalResult
-from storages.postgres.models import EvalCaseRow, EvalSuite
+from storages.postgres.models import EvalCaseRow, EvalRun, EvalSuite
 from storages.postgres.store import PostgresEvalCatalogStore, PostgresEvalRunStore
 
 
@@ -212,4 +212,153 @@ class TestListRuns:
 
     async def test_get_missing_run_404s(self, client, admin_headers):
         response = await client.get("/admin/evals/runs/does-not-exist", headers=admin_headers)
+        assert response.status_code == 404
+
+
+class TestCaseStatuses:
+    async def test_never_run_cases_default_to_never_run(
+        self, client, admin_headers, db_session_factory
+    ):
+        suite = await _seed_suite(db_session_factory)
+        response = await client.get(
+            f"/admin/evals/suites/{suite.id}/case-statuses", headers=admin_headers
+        )
+        assert response.status_code == 200
+        body = {c["case_id"]: c for c in response.json()["items"]}
+        assert body.keys() == {"case-1", "case-2"}
+        assert all(c["status"] == "NEVER_RUN" for c in body.values())
+        assert all(c["last_run_id"] is None for c in body.values())
+
+    async def test_completed_run_updates_status_to_passed(
+        self, client, admin_headers, db_session_factory, stub_run_golden_set
+    ):
+        suite = await _seed_suite(db_session_factory)
+        await client.post("/admin/evals/runs", json={"suite_id": suite.id}, headers=admin_headers)
+
+        response = await client.get(
+            f"/admin/evals/suites/{suite.id}/case-statuses", headers=admin_headers
+        )
+        body = {c["case_id"]: c for c in response.json()["items"]}
+        assert body["case-1"]["status"] == "PASSED"
+        assert body["case-1"]["last_run_id"] is not None
+        assert body["case-1"]["last_passed"] is True
+
+    async def test_failed_result_shows_failed(
+        self, client, admin_headers, db_session_factory, monkeypatch
+    ):
+        async def _fake_fail(cases, *, context=None, judge_model_chain=None, concurrency=5):
+            return [
+                EvalResult(
+                    case_id=case.id, passed=False, scores={}, provider="stub", model="stub:m"
+                )
+                for case in cases
+            ]
+
+        monkeypatch.setattr(admin_module, "run_golden_set", _fake_fail)
+        suite = await _seed_suite(db_session_factory)
+        await client.post("/admin/evals/runs", json={"suite_id": suite.id}, headers=admin_headers)
+
+        response = await client.get(
+            f"/admin/evals/suites/{suite.id}/case-statuses", headers=admin_headers
+        )
+        body = {c["case_id"]: c for c in response.json()["items"]}
+        assert body["case-1"]["status"] == "FAILED"
+        assert body["case-1"]["last_passed"] is False
+
+    async def test_running_run_marks_only_its_case_ids_in_progress(
+        self, client, admin_headers, db_session_factory
+    ):
+        suite = await _seed_suite(db_session_factory)
+        async with db_session_factory() as session:
+            await PostgresEvalRunStore(session).create_run(
+                EvalRun(suite_id=suite.id, status="RUNNING", case_ids=["case-1"])
+            )
+
+        response = await client.get(
+            f"/admin/evals/suites/{suite.id}/case-statuses", headers=admin_headers
+        )
+        body = {c["case_id"]: c for c in response.json()["items"]}
+        assert body["case-1"]["status"] == "RUNNING"
+        assert body["case-2"]["status"] == "NEVER_RUN"
+
+    async def test_running_run_without_case_ids_marks_all_in_progress(
+        self, client, admin_headers, db_session_factory
+    ):
+        suite = await _seed_suite(db_session_factory)
+        async with db_session_factory() as session:
+            await PostgresEvalRunStore(session).create_run(
+                EvalRun(suite_id=suite.id, status="RUNNING", case_ids=None)
+            )
+
+        response = await client.get(
+            f"/admin/evals/suites/{suite.id}/case-statuses", headers=admin_headers
+        )
+        body = {c["case_id"]: c for c in response.json()["items"]}
+        assert all(c["status"] == "RUNNING" for c in body.values())
+
+    async def test_case_statuses_missing_suite_404s(self, client, admin_headers):
+        response = await client.get(
+            "/admin/evals/suites/does-not-exist/case-statuses", headers=admin_headers
+        )
+        assert response.status_code == 404
+
+    async def test_case_statuses_requires_admin(self, client, auth_headers):
+        response = await client.get(
+            "/admin/evals/suites/whatever/case-statuses", headers=auth_headers
+        )
+        assert response.status_code == 403
+
+
+class TestCaseHistory:
+    async def test_history_accumulates_across_runs(
+        self, client, admin_headers, db_session_factory, stub_run_golden_set
+    ):
+        suite = await _seed_suite(db_session_factory)
+        await client.post("/admin/evals/runs", json={"suite_id": suite.id}, headers=admin_headers)
+        await client.post("/admin/evals/runs", json={"suite_id": suite.id}, headers=admin_headers)
+
+        response = await client.get(
+            f"/admin/evals/suites/{suite.id}/cases/case-1/history", headers=admin_headers
+        )
+        assert response.status_code == 200
+        entries = response.json()["entries"]
+        assert len(entries) == 2
+        assert all(e["passed"] is True for e in entries)
+
+    async def test_history_ordered_newest_first(
+        self, client, admin_headers, db_session_factory, stub_run_golden_set
+    ):
+        suite = await _seed_suite(db_session_factory)
+        first = (
+            await client.post(
+                "/admin/evals/runs", json={"suite_id": suite.id}, headers=admin_headers
+            )
+        ).json()
+        second = (
+            await client.post(
+                "/admin/evals/runs", json={"suite_id": suite.id}, headers=admin_headers
+            )
+        ).json()
+
+        response = await client.get(
+            f"/admin/evals/suites/{suite.id}/cases/case-1/history", headers=admin_headers
+        )
+        entries = response.json()["entries"]
+        assert entries[0]["run_id"] == second["id"]
+        assert entries[1]["run_id"] == first["id"]
+
+    async def test_history_empty_for_never_run_case(
+        self, client, admin_headers, db_session_factory
+    ):
+        suite = await _seed_suite(db_session_factory)
+        response = await client.get(
+            f"/admin/evals/suites/{suite.id}/cases/case-1/history", headers=admin_headers
+        )
+        assert response.status_code == 200
+        assert response.json()["entries"] == []
+
+    async def test_history_missing_suite_404s(self, client, admin_headers):
+        response = await client.get(
+            "/admin/evals/suites/does-not-exist/cases/case-1/history", headers=admin_headers
+        )
         assert response.status_code == 404

@@ -86,7 +86,7 @@ export default function ThreadDetailPage() {
         <Descriptions.Item label="Thread">
           <Typography.Text code>{group.threadId}</Typography.Text>
         </Descriptions.Item>
-        <Descriptions.Item label="User">{group.userId ?? "—"}</Descriptions.Item>
+        <Descriptions.Item label="User">{group.userEmail ?? "—"}</Descriptions.Item>
         <Descriptions.Item label="Traces">{group.turns.length}</Descriptions.Item>
         <Descriptions.Item label="Last activity">
           {new Date(group.lastActivity).toLocaleString()}

@@ -1,5 +1,5 @@
 import { ReloadOutlined } from "@ant-design/icons";
-import { Alert, Button, Flex, Typography } from "antd";
+import { Alert, Button, Flex, Input, Typography } from "antd";
 import type { ColumnsType } from "antd/es/table";
 import { useNavigate } from "react-router-dom";
 import BaseTable from "../../../components/common/BaseTable";
@@ -11,7 +11,7 @@ import { type ThreadGroup, useThreadSessions } from "../_logic/useThreadSessions
 // clicking a trace there opens a Drawer (TraceDrawer), same as Langfuse.
 export default function SessionsTab() {
   const navigate = useNavigate();
-  const { groups, loading, error, reload } = useThreadSessions();
+  const { groups, loading, error, filters, setFilters, reload } = useThreadSessions();
 
   const columns: ColumnsType<ThreadGroup> = [
     {
@@ -40,9 +40,10 @@ export default function SessionsTab() {
     },
     {
       title: "User",
-      dataIndex: "userId",
-      width: 80,
-      render: (value: number | null) => value ?? "—",
+      dataIndex: "userEmail",
+      width: 200,
+      ellipsis: true,
+      render: (value: string | null) => value ?? "—",
     },
     {
       title: "Last activity",
@@ -61,6 +62,23 @@ export default function SessionsTab() {
         <Button icon={<ReloadOutlined />} onClick={reload} loading={loading}>
           Refresh
         </Button>
+      </Flex>
+
+      <Flex gap={12} style={{ marginBottom: 16 }}>
+        <Input
+          placeholder="Filter by thread ID"
+          allowClear
+          value={filters.threadId}
+          onChange={(e) => setFilters((f) => ({ ...f, threadId: e.target.value }))}
+          style={{ maxWidth: 320 }}
+        />
+        <Input
+          placeholder="Filter by user email"
+          allowClear
+          value={filters.userEmail}
+          onChange={(e) => setFilters((f) => ({ ...f, userEmail: e.target.value }))}
+          style={{ maxWidth: 320 }}
+        />
       </Flex>
 
       {error && <Alert type="error" message={error} showIcon style={{ marginBottom: 16 }} />}

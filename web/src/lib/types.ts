@@ -97,6 +97,7 @@ export interface SessionSummary {
   id: string;
   kind: TraceSessionKind;
   user_id: number | null;
+  user_email: string | null;
   thread_id: string | null;
   request_id: string | null;
   eval_run_id: string | null;
@@ -224,4 +225,45 @@ export interface EvalRunDetail extends EvalRunSummary {
 export interface EvalRunPage {
   items: EvalRunSummary[];
   has_more: boolean;
+}
+
+// Test-case-first Evaluate view — mirror ai_tutor.api.schemas'
+// EvalCaseStatusSummary/EvalCaseStatusPage/EvalCaseHistoryEntry/EvalCaseHistoryResponse.
+export type EvalCaseStatusValue = "NEVER_RUN" | "PASSED" | "FAILED" | "RUNNING";
+
+export interface EvalCaseStatusSummary {
+  id: string;
+  case_id: string;
+  task: string;
+  question: string;
+  expected_tool: string | null;
+  criteria: string[];
+  status: EvalCaseStatusValue;
+  last_run_id: string | null;
+  last_run_started_at: string | null;
+  last_passed: boolean | null;
+  last_model: string | null;
+}
+
+export interface EvalCaseStatusPage {
+  items: EvalCaseStatusSummary[];
+}
+
+export interface EvalCaseHistoryEntry {
+  run_id: string;
+  run_status: EvalRunStatus;
+  model: string | null;
+  judge_model: string | null;
+  started_at: string;
+  ended_at: string | null;
+  passed: boolean;
+  scores: Record<string, number>;
+  duration_ms: number | null;
+  notes: string | null;
+  session_id: string | null;
+}
+
+export interface EvalCaseHistoryResponse {
+  case_id: string;
+  entries: EvalCaseHistoryEntry[];
 }

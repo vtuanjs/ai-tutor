@@ -2,6 +2,8 @@
 SQLite, no real Postgres, same rule the rest of the storage-layer tests
 follow."""
 
+from datetime import timedelta
+
 import pytest
 
 from pkg.utils import naive_utcnow
@@ -135,3 +137,70 @@ class TestEvalRuns:
             criterion_means={},
             ended_at=naive_utcnow(),
         )
+
+
+class TestCaseStatusesForSuite:
+    async def test_returns_latest_result_per_case(self, runs):
+        now = naive_utcnow()
+        run1 = await runs.create_run(EvalRun(suite_id="s-1", started_at=now))
+        await runs.add_result(EvalCaseResult(run_id=run1.id, case_id="a", passed=False, scores={}))
+        await runs.finish_run(
+            run1.id, status="DONE", passed_count=0, total_count=1, criterion_means={}, ended_at=now
+        )
+
+        run2 = await runs.create_run(EvalRun(suite_id="s-1", started_at=now + timedelta(seconds=1)))
+        await runs.add_result(EvalCaseResult(run_id=run2.id, case_id="a", passed=True, scores={}))
+        await runs.finish_run(
+            run2.id, status="DONE", passed_count=1, total_count=1, criterion_means={}, ended_at=now
+        )
+
+        statuses = await runs.case_statuses_for_suite("s-1")
+        assert statuses.by_case_id["a"].latest_result.passed is True
+        assert statuses.by_case_id["a"].latest_run.id == run2.id
+
+    async def test_running_run_with_case_ids_marks_only_those(self, runs):
+        await runs.create_run(EvalRun(suite_id="s-1", status="RUNNING", case_ids=["a"]))
+        statuses = await runs.case_statuses_for_suite("s-1")
+        assert statuses.all_in_progress is False
+        assert statuses.running_case_ids == frozenset({"a"})
+
+    async def test_running_run_without_case_ids_marks_all_in_progress(self, runs):
+        await runs.create_run(EvalRun(suite_id="s-1", status="RUNNING", case_ids=None))
+        statuses = await runs.case_statuses_for_suite("s-1")
+        assert statuses.all_in_progress is True
+
+    async def test_scoped_to_suite(self, runs):
+        run = await runs.create_run(EvalRun(suite_id="s-1", status="DONE"))
+        await runs.add_result(EvalCaseResult(run_id=run.id, case_id="a", passed=True, scores={}))
+        await runs.create_run(EvalRun(suite_id="s-2", status="RUNNING", case_ids=None))
+
+        statuses = await runs.case_statuses_for_suite("s-1")
+        assert statuses.all_in_progress is False
+        assert "a" in statuses.by_case_id
+
+
+class TestHistoryForCase:
+    async def test_returns_pairs_ordered_newest_first(self, runs):
+        now = naive_utcnow()
+        run1 = await runs.create_run(EvalRun(suite_id="s-1", started_at=now))
+        await runs.add_result(EvalCaseResult(run_id=run1.id, case_id="a", passed=True, scores={}))
+        run2 = await runs.create_run(EvalRun(suite_id="s-1", started_at=now + timedelta(seconds=1)))
+        await runs.add_result(EvalCaseResult(run_id=run2.id, case_id="a", passed=False, scores={}))
+
+        pairs = await runs.history_for_case("s-1", "a")
+        assert [run.id for run, _ in pairs] == [run2.id, run1.id]
+
+    async def test_empty_for_unknown_case(self, runs):
+        await runs.create_run(EvalRun(suite_id="s-1"))
+        assert await runs.history_for_case("s-1", "never-run") == []
+
+    async def test_scoped_to_suite(self, runs):
+        run = await runs.create_run(EvalRun(suite_id="s-1"))
+        await runs.add_result(EvalCaseResult(run_id=run.id, case_id="a", passed=True, scores={}))
+        other_run = await runs.create_run(EvalRun(suite_id="s-2"))
+        await runs.add_result(
+            EvalCaseResult(run_id=other_run.id, case_id="a", passed=True, scores={})
+        )
+
+        pairs = await runs.history_for_case("s-1", "a")
+        assert [run.id for run, _ in pairs] == [run.id]

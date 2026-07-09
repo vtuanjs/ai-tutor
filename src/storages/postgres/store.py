@@ -27,6 +27,7 @@ from storages.postgres.models import (
     EscalationStatus,
     EvalCaseResult,
     EvalCaseRow,
+    EvalCaseStatus,
     EvalRun,
     EvalSuite,
     ExampleOutputField,
@@ -34,6 +35,7 @@ from storages.postgres.models import (
     RefreshToken,
     SemanticCacheEntry,
     SpanKind,
+    SuiteCaseStatuses,
     ToolEscalation,
     TraceScore,
     TraceSession,
@@ -72,6 +74,12 @@ class PostgresUserStore:
 
     async def get_by_id(self, user_id: int) -> User | None:
         return await self._session.get(User, user_id)
+
+    async def get_by_ids(self, user_ids: Sequence[int]) -> Sequence[User]:
+        if not user_ids:
+            return []
+        result = await self._session.exec(select(User).where(User.id.in_(user_ids)))
+        return result.all()
 
     async def get_by_email(self, email: str) -> User | None:
         result = await self._session.exec(select(User).where(User.email == email))
@@ -879,6 +887,8 @@ class PostgresSessionStore:
         *,
         kind: TraceSessionKind | None = None,
         user_id: int | None = None,
+        thread_id: str | None = None,
+        user_email: str | None = None,
         limit: int,
         offset: int,
     ) -> tuple[Sequence[TraceSession], bool]:
@@ -889,6 +899,13 @@ class PostgresSessionStore:
             stmt = stmt.where(TraceSession.kind == kind)
         if user_id is not None:
             stmt = stmt.where(TraceSession.user_id == user_id)
+        if thread_id is not None:
+            stmt = stmt.where(TraceSession.thread_id == thread_id)
+        if user_email is not None:
+            # `TraceSession` only stores `user_id` — join to filter by email.
+            stmt = stmt.join(User, TraceSession.user_id == User.id).where(
+                User.email.ilike(f"%{user_email}%")
+            )
         result = await self._session.exec(
             stmt.order_by(sa.desc(TraceSession.started_at)).limit(limit + 1).offset(offset)
         )
@@ -1106,5 +1123,48 @@ class PostgresEvalRunStore:
             select(EvalCaseResult)
             .where(EvalCaseResult.run_id == run_id)
             .order_by(EvalCaseResult.case_id)
+        )
+        return list(result.all())
+
+    async def case_statuses_for_suite(self, suite_id: str) -> SuiteCaseStatuses:
+        # Walked in Python (not `DISTINCT ON`, which is Postgres-only) to stay
+        # portable with the in-memory SQLite engine the test suite runs against.
+        result = await self._session.exec(
+            select(EvalCaseResult, EvalRun)
+            .join(EvalRun, EvalCaseResult.run_id == EvalRun.id)
+            .where(EvalRun.suite_id == suite_id)
+            .order_by(sa.desc(EvalRun.started_at))
+        )
+        by_case_id: dict[str, EvalCaseStatus] = {}
+        for case_result, run in result.all():
+            by_case_id.setdefault(
+                case_result.case_id, EvalCaseStatus(latest_result=case_result, latest_run=run)
+            )
+
+        running = (
+            await self._session.exec(
+                select(EvalRun).where(EvalRun.suite_id == suite_id, EvalRun.status == "RUNNING")
+            )
+        ).all()
+        all_in_progress = any(run.case_ids is None for run in running)
+        running_case_ids: set[str] = set()
+        if not all_in_progress:
+            for run in running:
+                running_case_ids.update(run.case_ids or [])
+
+        return SuiteCaseStatuses(
+            by_case_id=by_case_id,
+            all_in_progress=all_in_progress,
+            running_case_ids=frozenset(running_case_ids),
+        )
+
+    async def history_for_case(
+        self, suite_id: str, case_id: str
+    ) -> Sequence[tuple[EvalRun, EvalCaseResult]]:
+        result = await self._session.exec(
+            select(EvalRun, EvalCaseResult)
+            .join(EvalCaseResult, EvalCaseResult.run_id == EvalRun.id)
+            .where(EvalRun.suite_id == suite_id, EvalCaseResult.case_id == case_id)
+            .order_by(sa.desc(EvalRun.started_at))
         )
         return list(result.all())

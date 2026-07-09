@@ -19,6 +19,7 @@ from storages.postgres.models import (
     EvalCaseRow,
     EvalRun,
     EvalSuite,
+    SuiteCaseStatuses,
     ExampleOutputField,
     RefreshToken,
     SpanKind,
@@ -36,6 +37,8 @@ class UserStore(Protocol):
     """Contract for user account persistence."""
 
     async def get_by_id(self, user_id: int) -> User | None: ...
+
+    async def get_by_ids(self, user_ids: Sequence[int]) -> Sequence[User]: ...
 
     async def get_by_email(self, email: str) -> User | None: ...
 
@@ -398,7 +401,9 @@ class SessionStore(Protocol):
     TraceSession` for field meanings. A root session is opened by
     `api.service` (chat/hint/solution) or the eval runner; the OTel
     Postgres exporter updates roll-ups on end. `list`/`get` back the `/admin`
-    sessions view."""
+    sessions view; `list`'s `user_email` filter joins against `users` (a
+    `TraceSession` only stores `user_id`) — the caller resolves ids back to
+    emails for display via `UserStore.get_by_ids`."""
 
     async def create(self, session: TraceSession) -> TraceSession: ...
 
@@ -417,6 +422,8 @@ class SessionStore(Protocol):
         *,
         kind: TraceSessionKind | None = None,
         user_id: int | None = None,
+        thread_id: str | None = None,
+        user_email: str | None = None,
         limit: int,
         offset: int,
     ) -> tuple[Sequence[TraceSession], bool]: ...
@@ -484,7 +491,9 @@ class EvalRunStore(Protocol):
     their results. `create_run` records the admin's model selection; the
     runner streams `add_result` per case; `finish_run` denormalizes the
     aggregates. `list_runs`/`get_run`/`results_for_run` back the results
-    views."""
+    views; `case_statuses_for_suite`/`history_for_case` back the test-case-
+    first dashboard view (status per case, and one case's history across
+    every run of the suite)."""
 
     async def create_run(self, run: EvalRun) -> EvalRun: ...
 
@@ -508,3 +517,9 @@ class EvalRunStore(Protocol):
     async def get_run(self, run_id: str) -> EvalRun | None: ...
 
     async def results_for_run(self, run_id: str) -> Sequence[EvalCaseResult]: ...
+
+    async def case_statuses_for_suite(self, suite_id: str) -> SuiteCaseStatuses: ...
+
+    async def history_for_case(
+        self, suite_id: str, case_id: str
+    ) -> Sequence[tuple[EvalRun, EvalCaseResult]]: ...

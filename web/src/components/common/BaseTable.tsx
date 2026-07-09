@@ -29,8 +29,8 @@ interface BaseTableProps<T extends object> extends Omit<TableProps<T>, "paginati
 // Shared AntD Table wrapper for admin list views. Default (neither prop
 // passed) renders a plain, unpaginated table. New list views should default
 // to `paging` if the backend endpoint is offset/limit + has_more (mirror the
-// _logic/use*.ts hooks already doing this — useEscalations/useSpans/
-// useEvalRuns), or `pageSize` if the view fetches/derives its full dataset
+// _logic/use*.ts hooks already doing this — useEscalations/useSpans),
+// or `pageSize` if the view fetches/derives its full dataset
 // client-side (mirror useThreadSessions).
 export default function BaseTable<T extends object>({
   paging,

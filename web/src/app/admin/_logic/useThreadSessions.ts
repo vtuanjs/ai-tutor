@@ -15,7 +15,13 @@ export interface ThreadGroup {
   totalCostUsd: number | null;
   totalTokens: number | null;
   userId: number | null;
+  userEmail: string | null;
   lastActivity: string;
+}
+
+interface ThreadFilters {
+  threadId: string;
+  userEmail: string;
 }
 
 function groupByThread(items: SessionSummary[]): ThreadGroup[] {
@@ -38,6 +44,7 @@ function groupByThread(items: SessionSummary[]): ThreadGroup[] {
       totalCostUsd: costs.length ? costs.reduce((a, b) => a + b, 0) : null,
       totalTokens: tokens.length ? tokens.reduce((a, b) => a + b, 0) : null,
       userId: turns[0].user_id,
+      userEmail: turns[0].user_email,
       lastActivity: turns[turns.length - 1].started_at,
     });
   }
@@ -47,17 +54,22 @@ function groupByThread(items: SessionSummary[]): ThreadGroup[] {
 }
 
 // Loads recent CHAT sessions and groups them into conversations for the
-// /admin Sessions tab.
+// /admin Sessions tab. `threadId`/`userEmail` are forwarded to the backend
+// (`GET /admin/sessions?thread_id=&user_email=`), which joins against `users`
+// for the email filter.
 export function useThreadSessions() {
   const [groups, setGroups] = useState<ThreadGroup[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [filters, setFilters] = useState<ThreadFilters>({ threadId: "", userEmail: "" });
 
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
       const params = new URLSearchParams({ kind: "CHAT", limit: String(FETCH_LIMIT) });
+      if (filters.threadId) params.set("thread_id", filters.threadId);
+      if (filters.userEmail) params.set("user_email", filters.userEmail);
       const page = await getJSON<SessionPage>(`/admin/sessions?${params.toString()}`);
       setGroups(groupByThread(page.items));
     } catch (err) {
@@ -65,13 +77,13 @@ export function useThreadSessions() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [filters]);
 
   useEffect(() => {
     load();
   }, [load]);
 
-  return { groups, loading, error, reload: load };
+  return { groups, loading, error, filters, setFilters, reload: load };
 }
 
 // Same fetch-and-group as useThreadSessions, narrowed to one thread — backs
@@ -86,7 +98,11 @@ export function useThreadDetail(threadId: string) {
     setLoading(true);
     setError(null);
     try {
-      const params = new URLSearchParams({ kind: "CHAT", limit: String(FETCH_LIMIT) });
+      const params = new URLSearchParams({
+        kind: "CHAT",
+        thread_id: threadId,
+        limit: String(FETCH_LIMIT),
+      });
       const page = await getJSON<SessionPage>(`/admin/sessions?${params.toString()}`);
       const groups = groupByThread(page.items);
       setGroup(groups.find((g) => g.threadId === threadId) ?? null);
