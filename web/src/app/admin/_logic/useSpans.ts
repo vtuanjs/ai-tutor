@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { getJSON } from "../../../lib/api";
 import type { SpanPage, SpanSummary } from "../../../lib/types";
 
-const PAGE_SIZE = 50;
+const PAGE_SIZE = 20;
 
 export type SpanKindFilter = "FLOW_METHOD" | "TOOL" | "MODEL_ATTEMPT" | "GATEWAY_CALL" | "CACHE_HIT";
 
@@ -55,8 +55,7 @@ export function useSpans() {
     pageSize: PAGE_SIZE,
     filters,
     setKindFilter,
-    nextPage: () => setOffset((o) => o + PAGE_SIZE),
-    prevPage: () => setOffset((o) => Math.max(0, o - PAGE_SIZE)),
+    goToPage: (page: number) => setOffset((page - 1) * PAGE_SIZE),
     reload: load,
   };
 }

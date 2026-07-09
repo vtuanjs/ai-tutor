@@ -40,10 +40,10 @@ export default function TracingTab() {
     loading,
     error,
     offset,
+    pageSize,
     filters,
     setKindFilter,
-    nextPage,
-    prevPage,
+    goToPage,
     reload,
   } = useSpans();
   const [selectedSpan, setSelectedSpan] = useState<SpanSummary | null>(null);
@@ -133,7 +133,13 @@ export default function TracingTab() {
         loading={loading}
         columns={columns}
         dataSource={items}
-        paging={{ offset, hasMore, onPrev: prevPage, onNext: nextPage }}
+        paging={{
+          offset,
+          pageSize,
+          hasMore,
+          itemCount: items.length,
+          onPageChange: goToPage,
+        }}
         onRow={(record) => ({
           onClick: () => setSelectedSpan(record),
           style: { cursor: "pointer" },

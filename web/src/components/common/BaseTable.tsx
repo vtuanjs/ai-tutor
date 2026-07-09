@@ -1,26 +1,28 @@
-import { Button, Flex, Table } from "antd";
+import { Flex, Pagination, Table } from "antd";
 import type { TableProps } from "antd";
 
-// Offset/limit paging controls, matching the backend's `{items, has_more}`
-// list contract (ai_tutor.api.admin.*) — there's no total count to drive
-// AntD's numbered pagination, so Previous/Next against `has_more` is the
-// only shape the API supports.
+// Cursor pagination for endpoints that only return `{items, has_more}` with
+// no total count (every admin list endpoint in ai_tutor.api.admin). AntD's
+// <Pagination> needs *some* total to render page numbers, so we feed it a
+// lower-bound estimate that's always consistent with `hasMore`: exactly
+// `offset + items.length` on the last page, or one page further than the
+// current one otherwise — enough to keep Next enabled and the page count
+// accurate as the user pages forward, without ever claiming a page exists
+// past what the backend has confirmed.
 export interface BaseTablePaging {
   offset: number;
+  pageSize: number;
   hasMore: boolean;
-  onPrev: () => void;
-  onNext: () => void;
+  itemCount: number;
+  onPageChange: (page: number) => void;
 }
 
 interface BaseTableProps<T extends object> extends Omit<TableProps<T>, "pagination"> {
-  // Server-side cursor pagination: `dataSource` is just the current page and
-  // the total count is unknown, so page through `has_more` with Previous/Next
-  // (the shape every `{items, has_more}` admin list endpoint supports).
+  // Server-side cursor pagination: `dataSource` is just the current page.
   paging?: BaseTablePaging;
   // Client-side pagination: `dataSource` already holds the full list (e.g.
-  // fully fetched then grouped/filtered in the browser) and AntD's own
-  // numbered pagination can page through it directly. Mutually exclusive
-  // with `paging` — pass at most one.
+  // fully fetched then filtered/grouped in the browser), so AntD can compute
+  // an exact total itself. Mutually exclusive with `paging`.
   pageSize?: number;
 }
 
@@ -36,23 +38,46 @@ export default function BaseTable<T extends object>({
   loading,
   ...tableProps
 }: BaseTableProps<T>) {
+  const currentPage = paging ? Math.floor(paging.offset / paging.pageSize) + 1 : undefined;
+  const estimatedTotal = paging
+    ? paging.hasMore
+      ? paging.offset + paging.pageSize + 1
+      : paging.offset + paging.itemCount
+    : undefined;
+
   return (
     <Flex vertical gap={8}>
       <Table<T>
         {...tableProps}
         loading={loading}
         pagination={
-          paging ? false : pageSize ? { pageSize, showSizeChanger: false } : false
+          paging
+            ? false
+            : pageSize
+              ? {
+                  pageSize,
+                  showSizeChanger: false,
+                  showTotal: (total, range) => `${range[0]}-${range[1]} of ${total}`,
+                }
+              : false
         }
       />
       {paging && (
-        <Flex gap={8} justify="flex-end">
-          <Button disabled={paging.offset === 0 || !!loading} onClick={paging.onPrev}>
-            Previous
-          </Button>
-          <Button disabled={!paging.hasMore || !!loading} onClick={paging.onNext}>
-            Next
-          </Button>
+        <Flex justify="flex-end">
+          <Pagination
+            size="small"
+            disabled={!!loading}
+            current={currentPage}
+            pageSize={paging.pageSize}
+            total={estimatedTotal}
+            showSizeChanger={false}
+            showTotal={(_, range) =>
+              paging.hasMore
+                ? `${range[0]}-${range[1]} of many`
+                : `${range[0]}-${range[1]} of ${estimatedTotal}`
+            }
+            onChange={(page) => paging.onPageChange(page)}
+          />
         </Flex>
       )}
     </Flex>

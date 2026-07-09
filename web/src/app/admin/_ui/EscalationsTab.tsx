@@ -14,11 +14,11 @@ export default function EscalationsTab() {
     loading,
     error,
     offset,
+    pageSize,
     filters,
     setStatusFilter,
     setSourceFilter,
-    nextPage,
-    prevPage,
+    goToPage,
   } = useEscalations();
 
   const columns: ColumnsType<EscalationSummary> = [
@@ -78,7 +78,13 @@ export default function EscalationsTab() {
         loading={loading}
         columns={columns}
         dataSource={items}
-        paging={{ offset, hasMore, onPrev: prevPage, onNext: nextPage }}
+        paging={{
+          offset,
+          pageSize,
+          hasMore,
+          itemCount: items.length,
+          onPageChange: goToPage,
+        }}
         onRow={(record) => ({
           onClick: () => navigate(`/admin/escalations/${record.id}`),
           style: { cursor: "pointer" },

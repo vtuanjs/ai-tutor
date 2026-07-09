@@ -61,8 +61,7 @@ export function useEscalations() {
     filters,
     setStatusFilter,
     setSourceFilter,
-    nextPage: () => setOffset((o) => o + PAGE_SIZE),
-    prevPage: () => setOffset((o) => Math.max(0, o - PAGE_SIZE)),
+    goToPage: (page: number) => setOffset((page - 1) * PAGE_SIZE),
     reload: load,
   };
 }

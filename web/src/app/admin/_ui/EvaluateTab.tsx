@@ -40,9 +40,9 @@ export default function EvaluateTab() {
     error: runsError,
     triggering,
     offset,
+    pageSize,
     trigger,
-    nextPage,
-    prevPage,
+    goToPage,
   } = useEvalRuns();
 
   const [suiteId, setSuiteId] = useState<string | null>(null);
@@ -184,7 +184,13 @@ export default function EvaluateTab() {
         loading={runsLoading}
         columns={runColumns}
         dataSource={runs}
-        paging={{ offset, hasMore, onPrev: prevPage, onNext: nextPage }}
+        paging={{
+          offset,
+          pageSize,
+          hasMore,
+          itemCount: runs.length,
+          onPageChange: goToPage,
+        }}
         onRow={(record) => ({
           onClick: () => openRunDetail(record.id),
           style: { cursor: "pointer" },
