@@ -1,14 +1,22 @@
 """API tests for the `/admin` eval surface (`api.admin`): suite
 list, case list, the selectable-model list, triggering a run, and reading
-run/result detail. The runner (`run_golden_set`) and the background run's DB
-sink (`get_eval_run_store`) are stubbed — no live model calls, no real
-Postgres, same rule the rest of the suite follows."""
+run/result detail. Execution now happens per-case in Celery
+(`ai_tutor.evals.tasks.run_eval_case_task`) rather than a single
+`BackgroundTasks` call — tests run Celery in eager mode
+(`task_always_eager`), which invokes each task inline and, thanks to
+`tasks._run_async`'s thread-pool fallback for "a loop is already running on
+this thread", still blocks synchronously until done — so a triggered run is
+still fully processed by the time the POST response is asserted on, no
+different from the old `BackgroundTasks` behavior. The runner
+(`run_golden_set`) and the task's DB sink (`get_eval_run_store`) are
+stubbed — no live model calls, no real Postgres, same rule the rest of the
+suite follows."""
 
 from contextlib import asynccontextmanager
 
 import pytest
 
-from api import admin as admin_module
+from ai_tutor.evals import tasks as tasks_module
 from ai_tutor.evals.runner import EvalResult
 from storages.postgres.models import EvalCaseRow, EvalRun, EvalSuite
 from storages.postgres.store import PostgresEvalCatalogStore, PostgresEvalRunStore
@@ -34,20 +42,29 @@ async def _seed_suite(session_factory, *, name="golden-set", case_ids=("case-1",
 
 
 @pytest.fixture(autouse=True)
-def _patch_background_run_store(monkeypatch, db_session_factory):
-    """`_run_eval_background` (fired via `BackgroundTasks`, which the ASGI
-    test client runs to completion before returning the response) opens its
-    own session via `get_eval_run_store` — not the FastAPI
-    `Depends(get_session)` `db_session_factory` overrides. Point it at the
-    same in-memory SQLite engine so a triggered run's background write lands
-    somewhere the test can read back."""
+def _eager_celery():
+    """Run `.delay()` inline instead of publishing to a real Redis broker —
+    no network in the test suite."""
+    tasks_module.celery_app.conf.task_always_eager = True
+    tasks_module.celery_app.conf.task_eager_propagates = True
+    yield
+    tasks_module.celery_app.conf.task_always_eager = False
+    tasks_module.celery_app.conf.task_eager_propagates = False
+
+
+@pytest.fixture(autouse=True)
+def _patch_task_run_store(monkeypatch, db_session_factory):
+    """`run_eval_case_task` opens its own session via `get_eval_run_store` —
+    not the FastAPI `Depends(get_session)` `db_session_factory` overrides.
+    Point it at the same in-memory SQLite engine so a triggered run's write
+    lands somewhere the test can read back."""
 
     @asynccontextmanager
     async def _factory():
         async with db_session_factory() as session:
             yield PostgresEvalRunStore(session)
 
-    monkeypatch.setattr(admin_module, "get_eval_run_store", _factory)
+    monkeypatch.setattr(tasks_module, "get_eval_run_store", _factory)
 
 
 @pytest.fixture
@@ -72,7 +89,7 @@ def stub_run_golden_set(monkeypatch):
             for case in cases
         ]
 
-    monkeypatch.setattr(admin_module, "run_golden_set", _fake)
+    monkeypatch.setattr(tasks_module, "run_golden_set", _fake)
     return calls
 
 
@@ -124,8 +141,11 @@ class TestTriggerRun:
         run = response.json()
         assert run["suite_id"] == suite.id
         assert run["status"] == "RUNNING"
-        assert len(stub_run_golden_set) == 1
-        assert {c.id for c in stub_run_golden_set[0]["cases"]} == {"case-1", "case-2"}
+        # One `run_golden_set` call per case (one Celery task per case), not
+        # one batched call for the whole suite.
+        assert len(stub_run_golden_set) == 2
+        assert all(len(call["cases"]) == 1 for call in stub_run_golden_set)
+        assert {call["cases"][0].id for call in stub_run_golden_set} == {"case-1", "case-2"}
 
         detail = (await client.get(f"/admin/evals/runs/{run['id']}", headers=admin_headers)).json()
         assert detail["status"] == "DONE"
@@ -276,7 +296,7 @@ class TestCaseStatuses:
                 for case in cases
             ]
 
-        monkeypatch.setattr(admin_module, "run_golden_set", _fake_fail)
+        monkeypatch.setattr(tasks_module, "run_golden_set", _fake_fail)
         suite = await _seed_suite(db_session_factory)
         await client.post("/admin/evals/runs", json={"suite_id": suite.id}, headers=admin_headers)
 

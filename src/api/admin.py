@@ -8,10 +8,9 @@ throughout `api` — no business logic beyond mapping ORM rows to the
 wire schemas and translating the not-found / duplicate-name cases to HTTP.
 """
 
-import logging
 from typing import Sequence
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.exc import IntegrityError
 
 from ai_gateway.settings import known_model_ids
@@ -41,14 +40,8 @@ from api.schemas import (
     UpdateEscalationRequest,
 )
 from ai_tutor.evals.catalog import case_from_row
-from ai_tutor.evals.runner import (
-    DEFAULT_EVAL_CONCURRENCY,
-    EvalCase,
-    persist_run_results,
-    run_golden_set,
-    select_cases,
-    single_model_context,
-)
+from ai_tutor.evals.runner import select_cases
+from ai_tutor.evals.tasks import run_eval_case_task
 from auth import get_current_admin
 from pkg.utils import naive_utcnow, uuid7
 from storages import (
@@ -67,14 +60,11 @@ from storages import (
     UserStore,
     get_escalation_store_dep,
     get_eval_catalog_store_dep,
-    get_eval_run_store,
     get_eval_run_store_dep,
     get_session_store_dep,
     get_trace_store_dep,
     get_user_store,
 )
-
-logger = logging.getLogger(__name__)
 
 router = APIRouter(
     prefix="/admin",
@@ -145,43 +135,6 @@ async def update_escalation(
     return _to_detail(row)
 
 
-async def _run_eval_background(
-    run_id: str, cases: list[EvalCase], *, model: str | None, judge_model: str | None
-) -> None:
-    """Executes an admin-triggered run after the response is sent
-    (`BackgroundTasks`) and persists the outcome. Opens its own DB session
-    via the context-manager store factories (`get_eval_run_store`), not the
-    request-scoped `_dep` ones — the request that started this is long gone
-    by the time a live-model run finishes (`storages.providers`'s own
-    reasoning for offering both forms). A run that errors outright (not a
-    single failed case, but the whole `run_golden_set` call raising) is
-    marked `ERROR` rather than left `RUNNING` forever."""
-    context = single_model_context(model) if model else None
-    judge_chain = [judge_model] if judge_model else None
-    try:
-        results = await run_golden_set(
-            cases,
-            context=context,
-            judge_model_chain=judge_chain,
-            concurrency=min(DEFAULT_EVAL_CONCURRENCY, len(cases)),
-            eval_run_id=run_id,
-        )
-    except Exception:  # noqa: BLE001 — a run must end up DONE or ERROR, never stuck RUNNING
-        logger.exception("eval run %s failed", run_id)
-        async with get_eval_run_store() as store:
-            await store.finish_run(
-                run_id,
-                status="ERROR",
-                passed_count=0,
-                total_count=len(cases),
-                criterion_means={},
-                ended_at=naive_utcnow(),
-            )
-        return
-    async with get_eval_run_store() as store:
-        await persist_run_results(run_id, results, run_store=store)
-
-
 @router.get("/evals/suites", response_model=list[EvalSuiteSummary])
 async def list_eval_suites(
     store: EvalCatalogStore = Depends(get_eval_catalog_store_dep),
@@ -210,7 +163,6 @@ async def list_eval_models() -> EvalModelsResponse:
 @router.post("/evals/runs", response_model=EvalRunSummary, status_code=status.HTTP_202_ACCEPTED)
 async def trigger_eval_run(
     body: TriggerEvalRunRequest,
-    background_tasks: BackgroundTasks,
     current_admin: User = Depends(get_current_admin),
     catalog_store: EvalCatalogStore = Depends(get_eval_catalog_store_dep),
     run_store: EvalRunStore = Depends(get_eval_run_store_dep),
@@ -240,9 +192,14 @@ async def trigger_eval_run(
             started_at=naive_utcnow(),
         )
     )
-    background_tasks.add_task(
-        _run_eval_background, run.id, cases, model=body.model, judge_model=body.judge_model
-    )
+    # One Celery task per case (not one task for the whole run) — durably
+    # queued on Redis, executed by `just eval-worker`; see
+    # `ai_tutor.evals.tasks` for why this is what makes a crash mid-run cost
+    # at most the case in flight rather than the entire batch.
+    for case in cases:
+        run_eval_case_task.delay(
+            run.id, len(cases), case.model_dump_json(), body.model, body.judge_model
+        )
     return EvalRunSummary.model_validate(run, from_attributes=True)
 
 

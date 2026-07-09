@@ -41,9 +41,7 @@ from ai_tutor.settings import get_settings
 from ai_tutor.tool_names import DomainToolName, ToolDomain
 from ai_tutor.tools import TOOL_DOMAIN_OF
 from ai_tutor.task_type import TaskType
-from pkg.utils import naive_utcnow, uuid7
-from storages.interface import EvalRunStore
-from storages.postgres.models import EvalCaseResult, TraceSessionKind
+from storages.postgres.models import TraceSessionKind
 
 # Default number of cases run concurrently by `run_golden_set` — each case is
 # an independent live-model round trip (the slow part), bounded so a large
@@ -561,42 +559,6 @@ async def run_golden_set(
         return result
 
     return list(await asyncio.gather(*(_run_bounded(case) for case in cases)))
-
-
-async def persist_run_results(
-    run_id: str, results: list[EvalResult], *, run_store: EvalRunStore
-) -> None:
-    """Optional DB sink for an admin-triggered run (`api.admin`,
-    `POST /admin/evals/runs`) — writes one `EvalCaseResult` per result, then
-    marks the `EvalRun` `DONE` with aggregated `criterion_means`/counts, so
-    the runs list/detail views don't need to re-aggregate on every read.
-    `just eval`/CI don't call this — they keep the CLI-only console-output
-    path (`evals/__main__.py`), which has no request/admin-user context to
-    attribute a DB row to."""
-    for result in results:
-        await run_store.add_result(
-            EvalCaseResult(
-                id=uuid7(),
-                run_id=run_id,
-                case_id=result.case_id,
-                session_id=result.session_id,
-                passed=result.passed,
-                scores=result.scores,
-                provider=result.provider,
-                model=result.model,
-                duration_ms=result.duration_ms,
-                notes=result.notes,
-            )
-        )
-    passed_count = sum(1 for r in results if r.passed)
-    await run_store.finish_run(
-        run_id,
-        status="DONE",
-        passed_count=passed_count,
-        total_count=len(results),
-        criterion_means=summarize(results),
-        ended_at=naive_utcnow(),
-    )
 
 
 def summarize(results: list[EvalResult]) -> dict[str, float]:

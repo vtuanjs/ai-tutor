@@ -12,12 +12,36 @@ init:
     uv sync --extra huggingface --extra anthropic --extra google --extra mistral --extra cohere
     cd web && npm install
 
-# Start postgres (checkpointer/app storage)
+# Start postgres/rustfs/redis, then the Celery eval-run worker (needed
+# whenever `/admin` triggers an eval run — without it, triggered runs queue
+# cases on Redis that never execute) in the background off the host
+# checkout, same pattern as `ollama-up`.
 up:
+    #!/usr/bin/env bash
+    set -euo pipefail
     docker compose -f local/docker-compose.yml up -d
+    mkdir -p logs
+    pid_file=/tmp/ai-tutor-eval-worker.pid
+    if [[ -f "$pid_file" ]] && kill -0 "$(cat "$pid_file")" 2>/dev/null; then
+        echo "eval-worker already running (pid $(cat "$pid_file"))"
+        exit 0
+    fi
+    # Invoke the venv's celery binary directly (not `uv run celery ...`) so
+    # `$!` captures the actual worker process, not a wrapper whose child
+    # would otherwise be orphaned when `just down` kills only the wrapper.
+    .venv/bin/celery -A ai_tutor.evals.tasks worker --loglevel=info --pool=solo \
+        > logs/eval-worker.log 2>&1 &
+    echo $! > "$pid_file"
+    disown
 
-# Stop postgres
+# Stop postgres/rustfs/redis and the eval-run worker started by `just up`
 down:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    if [[ -f /tmp/ai-tutor-eval-worker.pid ]]; then
+        kill "$(cat /tmp/ai-tutor-eval-worker.pid)" 2>/dev/null || true
+        rm -f /tmp/ai-tutor-eval-worker.pid
+    fi
     docker compose -f local/docker-compose.yml down
 
 # Build and start the containerized app (backend + web, on top of infra
@@ -117,6 +141,15 @@ eval model="" judge_model="" case="":
         CIRCUIT_FAILURE_THRESHOLD="${CIRCUIT_FAILURE_THRESHOLD:-1}" \
         EVAL_MODEL="{{model}}" EVAL_JUDGE_MODEL="{{judge_model}}" EVAL_CASE="{{case}}" \
         uv run python -m ai_tutor.evals
+
+# Run the Celery worker that executes admin-triggered eval-run cases
+# (ai_tutor.evals.tasks) in the foreground — `just up` already starts one in
+# the background automatically; use this to restart it standalone (e.g. after
+# it crashed) without tearing down the rest of `just up`. Needs Redis +
+# Postgres (`just up`) + REDIS_URL set. --pool=solo avoids prefork/asyncpg-
+# across-fork edge cases for this low-volume, occasional-run use case.
+eval-worker:
+    uv run celery -A ai_tutor.evals.tasks worker --loglevel=info --pool=solo
 
 # Stress-test one domain's tool domain against the live model chain — run
 # this whenever you add a tool that could plausibly be confused with an

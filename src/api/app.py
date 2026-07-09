@@ -30,6 +30,7 @@ from sse_starlette.sse import EventSourceResponse
 from ai_gateway.embeddings import prewarm_embeddings
 from ai_gateway.settings import get_settings as get_gateway_settings
 from ai_tutor.agents.ai_tutor.graph import graph, graph_builder
+from ai_tutor.evals.tasks import reconcile_stale_eval_runs
 from ai_tutor.modules.hint import HintOutput
 from ai_tutor.modules.solution import SolutionOutput
 from ai_tutor.settings import get_settings as get_tutor_settings
@@ -101,6 +102,14 @@ async def lifespan(app: FastAPI):
     checkpointer = AsyncPostgresSaver(pool)
     await checkpointer.setup()
     chat_graph = graph_builder.compile(checkpointer=checkpointer)
+    # Best-effort: covers an eval run orphaned by a crash the broker itself
+    # didn't survive (task_acks_late's redelivery only helps when the broker
+    # does). A failure here (e.g. Redis unreachable) shouldn't block startup —
+    # eval runs are an admin-only surface, not the tutor's request path.
+    try:
+        await reconcile_stale_eval_runs()
+    except Exception:  # noqa: BLE001 — best-effort, must not block startup
+        logger.exception("eval run reconciliation failed at startup")
     try:
         yield
     finally:

@@ -8,7 +8,7 @@ from datetime import datetime
 from enum import StrEnum
 
 from pgvector.sqlalchemy import Vector
-from sqlalchemy import JSON, Column, Index, String
+from sqlalchemy import JSON, Column, Index, String, UniqueConstraint
 from sqlalchemy.dialects import postgresql
 from sqlmodel import Field, SQLModel
 
@@ -656,9 +656,13 @@ class EvalCaseResult(SQLModel, table=True):
     model captured by `ai_tutor.evals.runner._ModelCaptureTracer`, which can
     differ from the run's requested `model` when no single model was pinned.
     `session_id` links to the `TraceSession` this case produced, for
-    drill-down from a result to its full trace."""
+    drill-down from a result to its full trace. Unique on `(run_id, case_id)`
+    so a Celery case task redelivered after a worker crash (`task_acks_late`)
+    upserts in place instead of duplicating the row — see
+    `PostgresEvalRunStore.add_result`."""
 
     __tablename__ = "eval_case_results"
+    __table_args__ = (UniqueConstraint("run_id", "case_id", name="uq_eval_case_results_run_case"),)
 
     id: str = Field(default_factory=uuid7, primary_key=True)
     run_id: str = Field(foreign_key="eval_runs.id", index=True)

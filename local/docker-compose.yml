@@ -102,6 +102,28 @@ services:
     ports:
       - "3000:3000"
 
+  # Worker — Celery worker executing admin-triggered eval-run cases
+  # (ai_tutor.evals.tasks). Same image as backend (just a different command),
+  # same "app" profile — without this service, POST /admin/evals/runs queues
+  # cases on Redis that never execute in the containerized profile.
+  worker:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    profiles: ["app"]
+    restart: unless-stopped
+    command: ["celery", "-A", "ai_tutor.evals.tasks", "worker", "--loglevel=info", "--pool=solo"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_started
+    env_file:
+      - ../.env
+    environment:
+      DATABASE_URL: postgresql+asyncpg://ai_tutor:ai_tutor@postgres:5432/ai_tutor
+      REDIS_URL: redis://redis:6379/0
+
   # Web — nginx serving the built React UI. No proxy config: the browser
   # calls the backend directly at VITE_API_URL (baked in at build time, see
   # web/src/lib/config.js and web/.env.production) rather than same-origin

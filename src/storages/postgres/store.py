@@ -1100,7 +1100,31 @@ class PostgresEvalRunStore:
         await self._session.commit()
 
     async def add_result(self, result: EvalCaseResult) -> None:
-        self._session.add(result)
+        # Idempotent on (run_id, case_id) — a Celery case task redelivered
+        # after a worker crash (task_acks_late) must overwrite the existing
+        # row, not violate the unique constraint or duplicate it.
+        existing = (
+            await self._session.exec(
+                select(EvalCaseResult).where(
+                    EvalCaseResult.run_id == result.run_id,
+                    EvalCaseResult.case_id == result.case_id,
+                )
+            )
+        ).first()
+        if existing is not None:
+            for field in (
+                "session_id",
+                "passed",
+                "scores",
+                "provider",
+                "model",
+                "duration_ms",
+                "notes",
+            ):
+                setattr(existing, field, getattr(result, field))
+            self._session.add(existing)
+        else:
+            self._session.add(result)
         await self._session.commit()
 
     async def list_runs(

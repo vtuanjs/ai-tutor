@@ -508,6 +508,8 @@ class EvalRunStore(Protocol):
         ended_at: datetime,
     ) -> None: ...
 
+    # Idempotent on (result.run_id, result.case_id) — upserts in place rather
+    # than inserting a duplicate, so a redelivered/retried case task is safe.
     async def add_result(self, result: EvalCaseResult) -> None: ...
 
     async def list_runs(
