@@ -23,6 +23,7 @@ export type MessageRole = "user" | "assistant" | "error";
 export interface ChatMessage {
   role: MessageRole;
   content: string;
+  need_verified: boolean;
 }
 
 export interface ChatThreadSummary {

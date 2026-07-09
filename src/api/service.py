@@ -16,6 +16,7 @@ from langchain_core.messages import AIMessage, BaseMessage, HumanMessage
 from langgraph.graph.state import CompiledStateGraph
 
 from ai_tutor.agents.ai_tutor.context import TutorContext
+from ai_tutor.agents.ai_tutor.flows.tutor_flow import NEED_VERIFIED_KEY
 from ai_tutor.agents.ai_tutor.graph import default_context
 from ai_tutor.agents.ai_tutor.state import RoutingCommand, TutorState
 from ai_gateway import GatewayError, image_content_block
@@ -272,13 +273,14 @@ async def stream_chat_events(
         logger.exception("stream_chat_events: unexpected error")
         yield {"event": SSEEventType.ERROR, "data": f"{type(exc).__name__}: {exc}"}
         return
+    reply = final_messages[-1] if final_messages else AIMessage(content="")
     if not streamed_tokens:
-        reply = final_messages[-1] if final_messages else AIMessage(content="")
         content = message_text(reply)
         for chunk in _CHUNK_RE.findall(content):
             yield {"event": SSEEventType.TOKEN, "data": chunk}
-    logger.debug("stream_chat_events: emitting done event")
-    yield {"event": SSEEventType.DONE, "data": ""}
+    need_verified = bool(reply.additional_kwargs.get(NEED_VERIFIED_KEY))
+    logger.debug("stream_chat_events: emitting done event need_verified=%s", need_verified)
+    yield {"event": SSEEventType.DONE, "data": json.dumps({"need_verified": need_verified})}
 
 
 async def list_chat_threads(
@@ -347,7 +349,11 @@ async def get_chat_thread(
     thread_id_var.set(thread_id)
     snapshot = await chat_graph.aget_state({"configurable": {"thread_id": thread_id}})
     messages = [
-        ChatMessage(role="user" if isinstance(m, HumanMessage) else "assistant", content=text)
+        ChatMessage(
+            role="user" if isinstance(m, HumanMessage) else "assistant",
+            content=text,
+            need_verified=bool(m.additional_kwargs.get(NEED_VERIFIED_KEY)),
+        )
         for m in snapshot.values.get("messages", [])
         if isinstance(m, (HumanMessage, AIMessage)) and (text := message_text(m))
     ]

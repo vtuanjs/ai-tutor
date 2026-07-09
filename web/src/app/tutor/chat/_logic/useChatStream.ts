@@ -60,8 +60,8 @@ export function useChatStream({
     const displayText = imagePath ? `${text}\n\n![attached image](${imagePath})` : text;
     setMessages((prev) => [
       ...prev,
-      { role: "user", content: displayText },
-      { role: "assistant", content: "" },
+      { role: "user", content: displayText, need_verified: false },
+      { role: "assistant", content: "", need_verified: false },
     ]);
 
     let replyText = "";
@@ -79,16 +79,30 @@ export function useChatStream({
             const snapshot = replyText;
             setMessages((prev) => {
               const next = [...prev];
-              next[assistantIndex] = { role: "assistant", content: snapshot };
+              next[assistantIndex] = { role: "assistant", content: snapshot, need_verified: false };
               return next;
             });
+          } else if (event === "done") {
+            const needVerified = data ? Boolean(JSON.parse(data).need_verified) : false;
+            if (needVerified) {
+              setMessages((prev) => {
+                const next = [...prev];
+                if (next[assistantIndex]) {
+                  next[assistantIndex] = { ...next[assistantIndex], need_verified: true };
+                }
+                return next;
+              });
+            }
           } else if (event === "error") {
-            setMessages((prev) => [...prev, { role: "error", content: data }]);
+            setMessages((prev) => [...prev, { role: "error", content: data, need_verified: false }]);
           }
         }
       );
     } catch (err) {
-      setMessages((prev) => [...prev, { role: "error", content: String(err) }]);
+      setMessages((prev) => [
+        ...prev,
+        { role: "error", content: String(err), need_verified: false },
+      ]);
     } finally {
       setMessages((prev) =>
         prev[assistantIndex] && !prev[assistantIndex].content

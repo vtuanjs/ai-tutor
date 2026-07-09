@@ -32,7 +32,6 @@ from ai_tutor.modules.solution import SolutionInput, SolutionModule, SolutionOut
 from ai_tutor.settings import get_settings as get_tutor_settings
 from ai_tutor.tool_names import DomainToolName, ToolDomain
 from ai_tutor.tools import DOMAIN_TOOLS, TOOL_REGISTRY, resolve_tools
-from ai_tutor.tools.escalation.agent import STABILITY_NOTE
 from ai_tutor.tools.router import ToolRouter, ToolSelection
 from storages.interface import ExampleOutputField
 from storages.postgres.models import SpanKind
@@ -42,6 +41,13 @@ logger = logging.getLogger(__name__)
 # Fixed refusal for guardrail-blocked input — a constant so evals and tests
 # can detect the block deterministically instead of pattern-matching prose.
 GUARDRAIL_REFUSAL = "I can't help with that request. Let's get back to the material."
+
+# `AIMessage.additional_kwargs` key set whenever `escalation_tools_agent` (a
+# fallback reasoning model, not a verified calculator tool) contributed to
+# the turn's reply. Carried through LangGraph's checkpointed message state
+# and surfaced to the client (`api.schemas.ChatMessage.need_verified`) so the
+# UI can flag the answer instead of baking a disclaimer into the reply text.
+NEED_VERIFIED_KEY = "need_verified"
 
 # When the router confidently matched a compute domain, force the round-0
 # model call to actually call a tool instead of answering directly. This
@@ -367,6 +373,7 @@ class TutorFlow:
                     if forced is not None:
                         request, observation = forced
                         final = AIMessage(content=str(observation.content))
+                        final.additional_kwargs[NEED_VERIFIED_KEY] = True
                         update_current_observation(
                             input=query, output=self._content_text(final.content)
                         )
@@ -505,16 +512,18 @@ class TutorFlow:
         them anyway despite `chat_system_prompt` instructing it to relay them
         verbatim. Retrying with a stronger model wouldn't guarantee
         compliance either, so this is a free, deterministic check instead: if
-        this turn's escalation result (identified by its fixed
-        `STABILITY_NOTE` suffix) didn't survive into the reply, substitute
-        the tool's raw, already-correct text rather than the model's rewrite.
+        this turn's escalation result text didn't survive verbatim into the
+        reply, substitute the tool's raw, already-correct text rather than
+        the model's rewrite. Either way, the reply is flagged
+        `NEED_VERIFIED_KEY` — it came (in full or in part) from a fallback
+        reasoning model, not a verified calculator tool.
 
-        Only applies when escalation was the *sole* tool this turn — if a
-        domain tool also ran (e.g. a multi-part question needing both
-        `kinetic_energy` and escalation), the escalation result is only part
-        of the answer, so blanket-replacing the reply would silently drop
-        the other tool's contribution. Trust the model's composed reply in
-        that case instead."""
+        Only the verbatim-substitution applies when escalation was the
+        *sole* tool this turn — if a domain tool also ran (e.g. a multi-part
+        question needing both `kinetic_energy` and escalation), the
+        escalation result is only part of the answer, so blanket-replacing
+        the reply would silently drop the other tool's contribution. Trust
+        the model's composed reply in that case instead (still flagged)."""
         escalation_result = next(
             (
                 message.content
@@ -529,11 +538,13 @@ class TutorFlow:
             isinstance(message, ToolMessage) and message.name != DomainToolName.ESCALATION
             for message in produced
         )
-        if other_tool_ran:
-            return reply
-        if isinstance(reply.content, str) and STABILITY_NOTE in reply.content:
-            return reply
-        return AIMessage(content=str(escalation_result))
+        final = reply
+        if not other_tool_ran and not (
+            isinstance(reply.content, str) and str(escalation_result) in reply.content
+        ):
+            final = AIMessage(content=str(escalation_result))
+        final.additional_kwargs[NEED_VERIFIED_KEY] = True
+        return final
 
     async def _resolve_chat_tools(self, history: list) -> ToolSelection:
         """Pick this turn's tools via 2-layer routing over the latest user

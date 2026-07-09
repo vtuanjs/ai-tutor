@@ -8,7 +8,6 @@ from ai_tutor.agents.ai_tutor.flows.tutor_flow import TutorFlow
 from ai_tutor.agents.ai_tutor.state import RoutingCommand, TutorState
 from ai_tutor.settings import TutorSettings
 from ai_tutor.tool_names import DomainToolName
-from ai_tutor.tools.escalation.agent import STABILITY_NOTE
 
 MAX_TOOL_ROUNDS = TutorSettings(_env_file=None).max_tool_rounds
 
@@ -151,7 +150,7 @@ async def test_forces_escalation_in_code_when_model_skips_tools_despite_domain_m
 
     class _FakeEscalationAgent:
         async def run(self, query):
-            return f"ESCALATED[{query}]\n\n{STABILITY_NOTE}"
+            return f"ESCALATED[{query}]"
 
     fake_escalation = make_domain_tool(
         DomainToolName.ESCALATION.value, "escalation", _FakeEscalationAgent()
@@ -177,6 +176,7 @@ async def test_forces_escalation_in_code_when_model_skips_tools_despite_domain_m
     assert "ESCALATED[" in replies[1].content
     assert "ESCALATED[" in replies[-1].content
     assert "worked it out myself" not in replies[-1].content
+    assert replies[-1].additional_kwargs["need_verified"] is True
     # Model-independent: exactly one model call, no forced composing round.
     assert len(gateway.calls) == 1
 
@@ -192,7 +192,7 @@ async def test_forced_escalation_threads_prior_context_for_follow_up_questions()
 
     class _EchoEscalationAgent:
         async def run(self, query):
-            return f"ESCALATED[{query}]\n\n{STABILITY_NOTE}"
+            return f"ESCALATED[{query}]"
 
     fake_escalation = make_domain_tool(
         DomainToolName.ESCALATION.value, "escalation", _EchoEscalationAgent()
@@ -252,7 +252,7 @@ async def test_emits_tool_compliance_score_0_when_escalation_is_forced(monkeypat
 
     class _FakeEscalationAgent:
         async def run(self, query):
-            return f"ESCALATED[{query}]\n\n{STABILITY_NOTE}"
+            return f"ESCALATED[{query}]"
 
     scores = _capture_scores(monkeypatch)
     fake_escalation = make_domain_tool(
@@ -417,7 +417,7 @@ async def test_final_answer_after_escalation_this_turn_does_not_stream(monkeypat
 
     class _FakeEscalationAgent:
         async def run(self, query):
-            return f"ESCALATED[{query}]\n\n{STABILITY_NOTE}"
+            return f"ESCALATED[{query}]"
 
     fake_escalation = make_domain_tool(
         DomainToolName.ESCALATION.value, "escalation", _FakeEscalationAgent()
@@ -435,7 +435,7 @@ async def test_final_answer_after_escalation_this_turn_does_not_stream(monkeypat
             )
             for i in range(MAX_TOOL_ROUNDS)
         ]
-        + [AIMessage(content=f"final {STABILITY_NOTE}")]
+        + [AIMessage(content="final escalation-derived reply")]
     )
     flow = make_flow(gateway)
     selection = ToolSelection(
@@ -449,7 +449,9 @@ async def test_final_answer_after_escalation_this_turn_does_not_stream(monkeypat
 
     replies = await flow.chat_reply()
 
-    assert replies[-1].content == f"final {STABILITY_NOTE}"
+    # The buffered final reply doesn't relay the escalation text verbatim,
+    # so `_repair_if_escalation_dropped` substitutes the tool's raw text.
+    assert replies[-1].content == "ESCALATED[solve for x]"
     assert emitted == []
     assert "stream" not in gateway.calls[-1]
 
@@ -499,7 +501,7 @@ def _escalation_tool_message(content):
 
 
 def test_repair_keeps_reply_that_relays_escalation_verbatim():
-    escalation_text = f"Step 1: do X\nFinal answer: 42\n\n{STABILITY_NOTE}"
+    escalation_text = "Step 1: do X\nFinal answer: 42"
     flow = make_flow(ScriptedGateway([]))
     produced = [_escalation_tool_message(escalation_text)]
     reply = AIMessage(content=escalation_text)
@@ -507,10 +509,11 @@ def test_repair_keeps_reply_that_relays_escalation_verbatim():
     repaired = flow._repair_if_escalation_dropped(produced, reply)
 
     assert repaired is reply
+    assert repaired.additional_kwargs["need_verified"] is True
 
 
 def test_repair_substitutes_raw_tool_text_when_model_rewrote_it():
-    escalation_text = f"Step 1: do X\nFinal answer: 42\n\n{STABILITY_NOTE}"
+    escalation_text = "Step 1: do X\nFinal answer: 42"
     flow = make_flow(ScriptedGateway([]))
     produced = [_escalation_tool_message(escalation_text)]
     reply = AIMessage(content="Here's a nicer summary: the answer is 42.")
@@ -518,6 +521,7 @@ def test_repair_substitutes_raw_tool_text_when_model_rewrote_it():
     repaired = flow._repair_if_escalation_dropped(produced, reply)
 
     assert repaired.content == escalation_text
+    assert repaired.additional_kwargs["need_verified"] is True
 
 
 def test_repair_is_a_no_op_when_escalation_was_not_used_this_turn():
@@ -527,15 +531,17 @@ def test_repair_is_a_no_op_when_escalation_was_not_used_this_turn():
     repaired = flow._repair_if_escalation_dropped([], reply)
 
     assert repaired is reply
+    assert "need_verified" not in repaired.additional_kwargs
 
 
 def test_repair_is_a_no_op_when_a_domain_tool_also_ran_this_turn():
     # A multi-part question (e.g. kinetic energy + pH) can call both a
     # domain tool and escalation in the same turn. Substituting the reply
     # with escalation's raw text would silently drop the domain tool's
-    # contribution, so the repair must not fire here even without
-    # `STABILITY_NOTE` in the composed reply.
-    escalation_text = f"The pH is 3.\n\n{STABILITY_NOTE}"
+    # contribution, so the repair must not fire here even though the
+    # composed reply doesn't contain the escalation text verbatim — it's
+    # still flagged `need_verified` since escalation contributed.
+    escalation_text = "The pH is 3."
     flow = make_flow(ScriptedGateway([]))
     produced = [
         ToolMessage(content="9 J", tool_call_id="call_ke", name="kinetic_energy"),
@@ -546,6 +552,7 @@ def test_repair_is_a_no_op_when_a_domain_tool_also_ran_this_turn():
     repaired = flow._repair_if_escalation_dropped(produced, reply)
 
     assert repaired is reply
+    assert repaired.additional_kwargs["need_verified"] is True
 
 
 async def test_generate_solution_uses_tool_result_when_tools_granted():

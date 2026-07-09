@@ -97,18 +97,12 @@ def _optional_user_id(value: str) -> int | None:
         return None
 
 
-STABILITY_NOTE = (
-    "Note: this answer came from a fallback reasoning model, not a verified "
-    "calculator tool — it may be wrong. Double-check it before relying on it."
-)
-
-
 def _format_answer(steps: list[str], final_answer: str) -> str:
     # Double newlines, not single — markdown collapses a single "\n" into a
     # space, which ran every "Step N:" together as one unreadable paragraph
     # instead of one line per step.
     numbered = "\n\n".join(f"Step {i + 1}: {step}" for i, step in enumerate(steps))
-    return f"{numbered}\n\nFinal answer: {final_answer}\n\n{STABILITY_NOTE}"
+    return f"{numbered}\n\nFinal answer: {final_answer}"
 
 
 class EscalationAgent:

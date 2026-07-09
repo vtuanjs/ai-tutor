@@ -240,6 +240,29 @@ body {
   align-self: flex-start;
   background: rgba(255, 255, 255, 0.06);
 }
+.msg-actions {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 0.6rem;
+  margin-top: 0.4rem;
+}
+.msg-action-icon {
+  font-size: 0.9rem;
+  color: rgba(255, 255, 255, 0.45);
+  cursor: pointer;
+  transition: color 0.15s ease;
+}
+.msg-action-icon:hover {
+  color: rgba(255, 255, 255, 0.85);
+}
+.msg-action-need-verified {
+  color: #e0a95b;
+  cursor: default;
+}
+.msg-action-need-verified:hover {
+  color: #e0a95b;
+}
 .msg.error {
   align-self: center;
   background: none;

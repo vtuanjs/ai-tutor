@@ -98,6 +98,32 @@ async def test_chat_stream_relays_real_tokens_and_skips_post_hoc_chunking(
     assert "event: done" in text
 
 
+async def test_chat_stream_done_event_flags_need_verified_replies(
+    client, auth_headers, monkeypatch
+):
+    """A reply `TutorFlow.chat_reply` tagged `need_verified` (escalation
+    contributed) must surface that flag on the `done` event, so the client
+    can show the flag without a page reload."""
+    reply = AIMessage(content="Final answer: 42")
+    reply.additional_kwargs["need_verified"] = True
+
+    async def fake_astream(state, config, context=None, stream_mode=None):
+        yield ("updates", {"chat": {"messages": [reply]}})
+
+    text = await _stream_chat_body(client, auth_headers, monkeypatch, fake_astream)
+    assert 'event: done\r\ndata: {"need_verified": true}' in text
+
+
+async def test_chat_stream_done_event_omits_need_verified_for_ordinary_replies(
+    client, auth_headers, monkeypatch
+):
+    async def fake_astream(state, config, context=None, stream_mode=None):
+        yield ("updates", {"chat": {"messages": [AIMessage(content="ordinary reply")]}})
+
+    text = await _stream_chat_body(client, auth_headers, monkeypatch, fake_astream)
+    assert 'event: done\r\ndata: {"need_verified": false}' in text
+
+
 def test_emit_status_is_a_no_op_outside_a_graph_run():
     # No graph run / stream writer in context — must not raise.
     emit_status("orchestrating")
@@ -236,6 +262,40 @@ async def test_a_user_cannot_read_another_users_chat_thread(client, monkeypatch)
 
     assert owner_response.status_code == 200
     assert other_response.status_code == 404
+
+
+async def test_get_chat_thread_surfaces_need_verified_flag(client, auth_headers, monkeypatch):
+    async def fake_astream(state, config, context=None, stream_mode=None):
+        yield ("updates", {"chat": {"messages": [AIMessage(content="ok")]}})
+
+    monkeypatch.setattr(app_module.chat_graph, "astream", fake_astream)
+    async with client.stream(
+        "POST", "/tutor/chat/stream", json={"message": "hi"}, headers=auth_headers
+    ) as response:
+        body = b""
+        async for chunk in response.aiter_bytes():
+            body += chunk
+    thread_line = next(line for line in body.decode().splitlines() if line.startswith("data:"))
+    thread_id = thread_line.removeprefix("data:").strip()
+
+    flagged_reply = AIMessage(content="Final answer: 42")
+    flagged_reply.additional_kwargs["need_verified"] = True
+
+    class FakeSnapshot:
+        values = {"messages": [HumanMessage(content="solve it"), flagged_reply]}
+
+    async def fake_aget_state(config):
+        return FakeSnapshot()
+
+    monkeypatch.setattr(app_module.chat_graph, "aget_state", fake_aget_state)
+
+    response = await client.get(f"/tutor/chat/threads/{thread_id}", headers=auth_headers)
+    messages = response.json()["messages"]
+
+    assert messages[0]["role"] == "user"
+    assert messages[0]["need_verified"] is False
+    assert messages[1]["role"] == "assistant"
+    assert messages[1]["need_verified"] is True
 
 
 async def test_get_chat_thread_paginates_messages_scroll_up_style(

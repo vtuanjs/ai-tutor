@@ -1,6 +1,12 @@
 import { useEffect, useRef, useState, type ClipboardEvent } from "react";
-import { Button, Flex, Typography } from "antd";
-import { ArrowUpOutlined, PaperClipOutlined } from "@ant-design/icons";
+import { Button, Flex, message as messageApi, Tooltip, Typography } from "antd";
+import {
+  ArrowUpOutlined,
+  CopyOutlined,
+  LikeOutlined,
+  PaperClipOutlined,
+  WarningOutlined,
+} from "@ant-design/icons";
 import Markdown from "../../../../components/common/Markdown";
 import { useChatThreads } from "../_logic/useChatThreads";
 import { useChatStream } from "../_logic/useChatStream";
@@ -88,6 +94,15 @@ export default function ChatPanel({ chatThreads }: ChatPanelProps) {
     if (file) image.attach(file);
   }
 
+  async function handleCopy(content: string) {
+    try {
+      await navigator.clipboard.writeText(content);
+      messageApi.success("Copied to clipboard");
+    } catch {
+      messageApi.error("Couldn't copy — your browser blocked clipboard access");
+    }
+  }
+
   return (
     <Flex
       vertical
@@ -104,6 +119,24 @@ export default function ChatPanel({ chatThreads }: ChatPanelProps) {
         {messages.map((msg, i) => (
           <div key={i} className={`msg ${msg.role}`}>
             {msg.role === "error" ? msg.content : <Markdown text={msg.content} />}
+            {msg.role === "assistant" && msg.content && (
+              <div className="msg-actions">
+                {msg.need_verified && (
+                  <Tooltip title="This answer came from a fallback reasoning model, not a verified calculator tool — double-check it before relying on it.">
+                    <WarningOutlined className="msg-action-icon msg-action-need-verified" />
+                  </Tooltip>
+                )}
+                <Tooltip title="Copy">
+                  <CopyOutlined
+                    className="msg-action-icon"
+                    onClick={() => handleCopy(msg.content)}
+                  />
+                </Tooltip>
+                <Tooltip title="Feedback">
+                  <LikeOutlined className="msg-action-icon" />
+                </Tooltip>
+              </div>
+            )}
           </div>
         ))}
         {isDragging && <div className="drop-overlay">Drop image to attach</div>}

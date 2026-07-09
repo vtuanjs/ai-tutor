@@ -32,6 +32,11 @@ class RenameThreadRequest(BaseModel):
 class ChatMessage(BaseModel):
     role: str
     content: str
+    # True when an assistant reply came (in full or in part) from
+    # `escalation_tools_agent` — a fallback reasoning model, not a verified
+    # calculator tool (see `tutor_flow.NEED_VERIFIED_KEY`). Always False for
+    # user messages.
+    need_verified: bool = False
 
 
 class ChatThreadSummary(BaseModel):

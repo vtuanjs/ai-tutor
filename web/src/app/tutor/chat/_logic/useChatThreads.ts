@@ -76,7 +76,7 @@ export function useChatThreads() {
       }
       setMessages((prev) => [
         ...prev,
-        { role: "error", content: `Couldn't load conversation: ${err}` },
+        { role: "error", content: `Couldn't load conversation: ${err}`, need_verified: false },
       ]);
     }
   }

@@ -103,10 +103,7 @@ async def test_escalates_and_persists_when_no_similar_match(monkeypatch):
 
     result = await EscalationAgent(gateway=gateway).run("integrate x^2 sin x")
 
-    assert (
-        result
-        == f"Step 1: do X\n\nStep 2: do Y\n\nFinal answer: 42\n\n{agent_module.STABILITY_NOTE}"
-    )
+    assert result == "Step 1: do X\n\nStep 2: do Y\n\nFinal answer: 42"
     assert len(gateway.calls) == 1
     assert gateway.calls[0]["thinking"] is True
 
@@ -140,10 +137,7 @@ async def test_reuses_a_similar_prior_answer_without_calling_the_model(monkeypat
 
     result = await EscalationAgent(gateway=gateway).run("a similar question with 3 and 5")
 
-    assert (
-        result
-        == f"Step 1: cached step\n\nFinal answer: cached answer\n\n{agent_module.STABILITY_NOTE}"
-    )
+    assert result == "Step 1: cached step\n\nFinal answer: cached answer"
     assert gateway.calls == []
     assert backend.save_calls == []
     # A cache hit doesn't generate a fresh audit event — no model call happened.
@@ -193,7 +187,7 @@ async def test_degrades_gracefully_when_no_embedding_available(monkeypatch):
 
     result = await EscalationAgent(gateway=gateway).run("no embedding available")
 
-    assert result == f"Step 1: step\n\nFinal answer: 7\n\n{agent_module.STABILITY_NOTE}"
+    assert result == "Step 1: step\n\nFinal answer: 7"
     assert len(gateway.calls) == 1
     assert backend.save_calls == []
 
@@ -213,7 +207,7 @@ async def test_audit_persistence_failure_does_not_block_the_reply(monkeypatch):
 
     result = await EscalationAgent(gateway=gateway).run("q")
 
-    assert result == f"Step 1: step\n\nFinal answer: 7\n\n{agent_module.STABILITY_NOTE}"
+    assert result == "Step 1: step\n\nFinal answer: 7"
     # source_ref is None when the audit write failed — cache still gets populated.
     assert backend.save_calls[0]["source_ref"] is None
 
@@ -226,14 +220,6 @@ async def test_gateway_error_returns_error_string_not_raise(monkeypatch):
 
     assert result.startswith("Error:")
     assert "unavailable" in result
-
-
-async def test_every_answer_carries_the_stability_note(monkeypatch):
-    _patch_embed(monkeypatch, None)
-    _patch_escalation_store(monkeypatch)
-    gateway = ScriptedModuleGateway(EscalationOutput(steps=["step"], final_answer="1"))
-    result = await EscalationAgent(gateway=gateway).run("q")
-    assert agent_module.STABILITY_NOTE in result
 
 
 async def test_emits_escalating_then_thinking_status_when_escalating(monkeypatch):
