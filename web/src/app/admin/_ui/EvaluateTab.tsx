@@ -7,11 +7,11 @@ import {
   Modal,
   Select,
   Spin,
-  Table,
   Tag,
   Typography,
 } from "antd";
 import type { ColumnsType } from "antd/es/table";
+import BaseTable from "../../../components/common/BaseTable";
 import type {
   EvalCaseResultSummary,
   EvalRunDetail,
@@ -179,25 +179,17 @@ export default function EvaluateTab() {
         Recent runs
       </Typography.Title>
       {runsError && <Alert type="error" message={runsError} showIcon />}
-      <Table<EvalRunSummary>
+      <BaseTable<EvalRunSummary>
         rowKey="id"
         loading={runsLoading}
         columns={runColumns}
         dataSource={runs}
-        pagination={false}
+        paging={{ offset, hasMore, onPrev: prevPage, onNext: nextPage }}
         onRow={(record) => ({
           onClick: () => openRunDetail(record.id),
           style: { cursor: "pointer" },
         })}
       />
-      <Flex gap={8} justify="flex-end">
-        <Button disabled={offset === 0 || runsLoading} onClick={prevPage}>
-          Previous
-        </Button>
-        <Button disabled={!hasMore || runsLoading} onClick={nextPage}>
-          Next
-        </Button>
-      </Flex>
 
       <Modal
         open={openRun !== null || detailLoading}
@@ -239,12 +231,11 @@ export default function EvaluateTab() {
               </Descriptions>
             )}
 
-            <Table<EvalCaseResultSummary>
+            <BaseTable<EvalCaseResultSummary>
               rowKey="id"
               size="small"
               columns={resultColumns}
               dataSource={openRun.results}
-              pagination={false}
             />
           </Flex>
         )}

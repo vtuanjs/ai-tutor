@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { ReloadOutlined } from "@ant-design/icons";
-import { Alert, Button, Flex, Select, Table, Tag, Typography } from "antd";
+import { Alert, Button, Flex, Select, Tag, Typography } from "antd";
 import type { ColumnsType } from "antd/es/table";
+import BaseTable from "../../../components/common/BaseTable";
 import type { SpanSummary } from "../../../lib/types";
 import { type SpanKindFilter, useSpans } from "../_logic/useSpans";
 import SpanDrawer from "./SpanDrawer";
@@ -127,26 +128,17 @@ export default function TracingTab() {
 
       {error && <Alert type="error" message={error} showIcon />}
 
-      <Table<SpanSummary>
+      <BaseTable<SpanSummary>
         rowKey="id"
         loading={loading}
         columns={columns}
         dataSource={items}
-        pagination={false}
+        paging={{ offset, hasMore, onPrev: prevPage, onNext: nextPage }}
         onRow={(record) => ({
           onClick: () => setSelectedSpan(record),
           style: { cursor: "pointer" },
         })}
       />
-
-      <Flex gap={8} justify="flex-end">
-        <Button disabled={offset === 0 || loading} onClick={prevPage}>
-          Previous
-        </Button>
-        <Button disabled={!hasMore || loading} onClick={nextPage}>
-          Next
-        </Button>
-      </Flex>
 
       <SpanDrawer
         span={selectedSpan}

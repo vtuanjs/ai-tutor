@@ -1,6 +1,7 @@
-import { Alert, Button, Flex, Select, Table, Tag, Typography } from "antd";
+import { Alert, Flex, Select, Tag, Typography } from "antd";
 import type { ColumnsType } from "antd/es/table";
 import { useNavigate } from "react-router-dom";
+import BaseTable from "../../../components/common/BaseTable";
 import type { EscalationStatus, EscalationSummary } from "../../../lib/types";
 import { useEscalations } from "../_logic/useEscalations";
 import { STATUS_COLORS, STATUS_OPTIONS } from "./constants";
@@ -72,26 +73,17 @@ export default function EscalationsTab() {
 
       {error && <Alert type="error" message={error} showIcon />}
 
-      <Table<EscalationSummary>
+      <BaseTable<EscalationSummary>
         rowKey="id"
         loading={loading}
         columns={columns}
         dataSource={items}
-        pagination={false}
+        paging={{ offset, hasMore, onPrev: prevPage, onNext: nextPage }}
         onRow={(record) => ({
           onClick: () => navigate(`/admin/escalations/${record.id}`),
           style: { cursor: "pointer" },
         })}
       />
-
-      <Flex gap={8} justify="flex-end">
-        <Button disabled={offset === 0 || loading} onClick={prevPage}>
-          Previous
-        </Button>
-        <Button disabled={!hasMore || loading} onClick={nextPage}>
-          Next
-        </Button>
-      </Flex>
     </Flex>
   );
 }
