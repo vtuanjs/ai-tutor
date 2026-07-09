@@ -491,7 +491,7 @@ class AIGateway:
 def get_gateway() -> AIGateway:
     # The app-wide singleton gets the real logging exporter plus an OTel
     # span exporter (keyless no-op unless OTEL_TRACING_ENABLED is set —
-    # ai_tutor.observability.otel.configure() registers the global
+    # observability.otel.configure() registers the global
     # TracerProvider at startup; see ADR 0008) fanned out via
     # CompositeTracer, and, when REDIS_URL is configured, a real cache
     # backend and circuit-breaker store (storages.redis, the one deliberate

@@ -1,4 +1,4 @@
-"""API tests for the `/admin` eval surface (`ai_tutor.api.admin`): suite
+"""API tests for the `/admin` eval surface (`api.admin`): suite
 list, case list, the selectable-model list, triggering a run, and reading
 run/result detail. The runner (`run_golden_set`) and the background run's DB
 sink (`get_eval_run_store`) are stubbed — no live model calls, no real
@@ -8,7 +8,7 @@ from contextlib import asynccontextmanager
 
 import pytest
 
-from ai_tutor.api import admin as admin_module
+from api import admin as admin_module
 from ai_tutor.evals.runner import EvalResult
 from storages.postgres.models import EvalCaseRow, EvalSuite
 from storages.postgres.store import PostgresEvalCatalogStore, PostgresEvalRunStore

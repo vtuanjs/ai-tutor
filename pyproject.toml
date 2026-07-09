@@ -74,8 +74,9 @@ build-backend = "hatchling.build"
 [tool.hatch.build.targets.wheel]
 packages = [
     "src/ai_tutor",
+    "src/api",
     "src/ai_gateway",
-    "src/platform_api",
+    "src/observability",
     "src/auth",
     "src/storages",
     "src/middlewares",

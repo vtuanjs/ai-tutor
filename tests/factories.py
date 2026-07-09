@@ -1,6 +1,7 @@
 """Shared test-data builders, so the DB-backed tests don't each re-spell the
 same boilerplate row."""
 
+from pkg.utils import uuid7
 from storages import (
     ScoreType,
     SpanKind,
@@ -34,7 +35,15 @@ def make_trace_session(**overrides) -> TraceSession:
 
 
 def make_trace_span(*, session_id: str, **overrides) -> TraceSpan:
-    fields = {"session_id": session_id, "name": "flow_method", "kind": SpanKind.FLOW_METHOD}
+    # `TraceSpan.id` has no default (it's OTel's own span id in production,
+    # set by `_span_to_row`) — tests that don't care about parent/child
+    # linkage just need a unique value here.
+    fields = {
+        "id": uuid7(),
+        "session_id": session_id,
+        "name": "flow_method",
+        "kind": SpanKind.FLOW_METHOD,
+    }
     fields.update(overrides)
     return TraceSpan(**fields)
 

@@ -1,4 +1,4 @@
-"""API tests for the `/admin` escalation-review surface (`ai_tutor.api.admin`):
+"""API tests for the `/admin` escalation-review surface (`api.admin`):
 the admin gate (403 for a plain user), listing with filters/pagination, get,
 and the name/status update including the 404 and duplicate-name cases. Rows
 are seeded directly through the shared in-memory session, same as the rest of

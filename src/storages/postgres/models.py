@@ -25,7 +25,7 @@ DEFAULT_PENDING_ESCALATION_LIMIT = 50
 
 class UserType(StrEnum):
     """Account role. `ADMIN` unlocks the `/admin` escalation-review surface
-    (`ai_tutor.api.admin`, gated by `auth.get_current_admin`); everyone else
+    (`api.admin`, gated by `auth.get_current_admin`); everyone else
     is a plain `USER`. New registrations default to `USER` — an admin is
     seeded, not self-promoted (see `db/seed/`)."""
 
@@ -170,7 +170,7 @@ class ToolEscalation(SQLModel, table=True):
     works against the in-memory SQLite engine `tests/conftest.py` uses for
     every other Postgres-backed test.
 
-    Admin-review fields (managed from `/admin`, `ai_tutor.api.admin`):
+    Admin-review fields (managed from `/admin`, `api.admin`):
     `source` is the product/app that raised the escalation (default
     `ai_tutor`); `name` is a human label an admin gives a triaged row
     (unique, nullable until set); `status` is the review lifecycle
@@ -538,11 +538,18 @@ class TraceSpan(SQLModel, table=True):
     `error` is PII-redacted before it's written, the same stance
     `ai_gateway.tracing.LoggingTracer` holds — no raw prompt/completion text
     ever lands here. `attributes` is a free-form JSON bag for span-kind-specific
-    detail (tool name, cache key shape, ...)."""
+    detail (tool name, cache key shape, ...).
+
+    `id`/`parent_id` are OTel's own span-id space (16 hex chars,
+    `f"{span_id:016x}"`, set by `_span_to_row` — not `pkg.utils.uuid7()`,
+    deliberately: reusing the id OTel already assigned the span means a
+    child's `parent_id` resolves directly against its parent row's `id`, no
+    second join key needed to reconstruct the parent/child tree within one
+    session (`/admin`'s trace waterfall)."""
 
     __tablename__ = "trace_spans"
 
-    id: str = Field(default_factory=uuid7, primary_key=True)
+    id: str = Field(primary_key=True)
     session_id: str = Field(foreign_key="trace_sessions.id", index=True)
     parent_id: str | None = Field(default=None, index=True)
     name: str

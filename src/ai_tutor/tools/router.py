@@ -63,7 +63,7 @@ from ai_tutor.modules.router import (
     ToolDomainChoice,
     default_router_config,
 )
-from ai_tutor.observability.otel import score_current_trace
+from observability.otel import score_current_trace
 from ai_tutor.settings import get_settings as get_tutor_settings
 from ai_tutor.status import StatusStage, emit_status
 from ai_tutor.task_type import TaskType

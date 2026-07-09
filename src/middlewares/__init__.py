@@ -1,5 +1,5 @@
 """Starlette/FastAPI middleware, collected in one top-level package so
-`ai_tutor.api.app` (and any future app) can pull in cross-cutting HTTP
+`api.app` (and any future app) can pull in cross-cutting HTTP
 concerns without them living inside the API layer itself."""
 
 from middlewares.jwt_auth import JWTAuthMiddleware

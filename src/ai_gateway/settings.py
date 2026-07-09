@@ -473,7 +473,7 @@ def get_settings() -> Settings:
 
 def known_model_ids() -> list[str]:
     """Every `"provider:model"` id this app's fallback chains actually use —
-    the source for `GET /admin/evals/models` (`ai_tutor.api.admin`), whose
+    the source for `GET /admin/evals/models` (`api.admin`), whose
     dropdown lets an admin pick a model to run an eval suite against. Built
     by flattening `Settings.model_chains` rather than a `Model`×`Provider`
     cross-product: not every model is valid on every provider (e.g.

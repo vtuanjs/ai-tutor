@@ -85,7 +85,7 @@ def _case_row(case: EvalCase) -> EvalCaseRow:
 
 def case_from_row(row: EvalCaseRow) -> EvalCase:
     """Inverse of `_case_row` — reconstructs a runnable `EvalCase` from a
-    synced `EvalCaseRow`, used by `ai_tutor.api.admin`'s admin-triggered run
+    synced `EvalCaseRow`, used by `api.admin`'s admin-triggered run
     (`POST /admin/evals/runs`) to turn a suite's stored cases back into
     something `run_golden_set` can execute."""
     return EvalCase(

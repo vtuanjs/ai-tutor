@@ -15,7 +15,7 @@ from langchain_core.tools import BaseTool
 from ai_tutor.agents.ai_tutor.context import TutorContext
 from ai_tutor.agents.ai_tutor.memory import condense_history
 from ai_tutor.examples.retriever import ExampleRetriever, format_examples
-from ai_tutor.observability.otel import observe, score_current_trace, update_current_observation
+from observability.otel import observe, score_current_trace, update_current_observation
 from ai_tutor.agents.ai_tutor.state import TutorState
 from ai_tutor.status import StatusStage, emit_status, emit_token
 from ai_gateway import AIGateway, GatewayError, get_gateway

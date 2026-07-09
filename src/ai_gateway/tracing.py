@@ -12,7 +12,7 @@ between the two.
 
 `LoggingTracer` is the first real backend: one JSON line per lifecycle event
 on a dedicated `ai_gateway.tracing` logger, so `get_gateway()` events are
-queryable in `logs/app.log` today (see ai_tutor.api.app's handler setup) with
+queryable in `logs/app.log` today (see api.app's handler setup) with
 no import back into `ai_tutor` — the logger just inherits whatever
 handlers/formatters/context filters (request/thread/user id) the host app
 already attached to the root logger. `event.error` is redacted with
@@ -25,7 +25,7 @@ A cache hit (`ai_gateway.gateway.AIGateway.chat`'s early-return branch, see
 `ai_gateway.cache`) short-circuits *before* the fallback loop, so it never
 emits a `CallEvent` and is invisible to both `LoggingTracer` and the
 LangChain-level auto-instrumentation (TutorFlow's `@observe` spans / the
-LangGraph `CallbackHandler` in ai_tutor.api.app only see an actual
+LangGraph `CallbackHandler` in api.app only see an actual
 `client.ainvoke`, which a cache hit never makes). `GatewayTracer.on_cache_hit`
 is the dedicated hook for that case, logged by `LoggingTracer` like any other
 event — grep `logs/app.log` for `"event": "cache_hit"` — and, unlike the
@@ -138,13 +138,13 @@ class LoggingTracer:
 # (a plain string, e.g. "MODEL_ATTEMPT"/"CACHE_HIT") — the one piece of the
 # Postgres-exporter contract `ai_gateway` needs to know about. It's a bare
 # string constant, not an import of the enum itself (that lives in
-# `ai_tutor`/`storages`, off limits here); `ai_tutor.observability.otel`
+# `ai_tutor`/`storages`, off limits here); `observability.otel`
 # imports this constant and parses the value back into `SpanKind`.
 SPAN_KIND_ATTR = "span.kind"
 _MODEL_ATTEMPT_KIND = "MODEL_ATTEMPT"
 _CACHE_HIT_KIND = "CACHE_HIT"
 
-# Score name the Postgres exporter (`ai_tutor.observability.otel`) derives
+# Score name the Postgres exporter (`observability.otel`) derives
 # from a `MODEL_ATTEMPT` span's `cost_usd` attribute — kept here (rather
 # than inline in the exporter) since it's the shared name both sides of that
 # split (`ai_gateway`'s span attribute, `ai_tutor`'s score row) must agree on.
@@ -158,13 +158,14 @@ class OtelTracer:
     `.claude/rules/architecture.md`); defaults to
     `opentelemetry.trace.get_tracer(...)`, which returns a proxy that
     forwards to whatever `TracerProvider` is registered globally
-    (`ai_tutor.observability.otel.configure()` sets it at startup). Either
-    way this class needs no reference to `ai_tutor` at all, and is a safe
+    (`observability.otel.configure()` sets it at startup). Either
+    way this class needs no reference to `observability` (or `ai_tutor`) at
+    all, and is a safe
     no-op when tracing isn't configured — the ambient default tracer drops
     every span. A span carries `cost_usd` as a plain attribute rather than
     emitting a score directly (`ai_gateway` cannot call
-    `ai_tutor.observability.otel.score_current_trace` — that would violate
-    the no-`ai_tutor`-imports rule); the Postgres exporter derives the
+    `observability.otel.score_current_trace` — that would make it depend on
+    a sibling standalone package); the Postgres exporter derives the
     `cost_usd` `TraceScore` from a `MODEL_ATTEMPT` span's attribute instead,
     the same "compute it once, for free" value `LangfuseCostTracer` used to
     score directly."""

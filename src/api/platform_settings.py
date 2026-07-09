@@ -1,6 +1,7 @@
-"""Settings for the generic (non-tutor-specific) API layer, kept separate
-from `ai_tutor.settings.TutorSettings` so this package stays reusable by any
-future feature module without pulling in tutor policy."""
+"""Settings for the generic (non-tutor-specific) part of the `api` gateway
+(`api.platform`), kept separate from `ai_tutor.settings.TutorSettings` so
+these routes stay reusable by any future feature module without pulling in
+tutor policy."""
 
 from functools import lru_cache
 

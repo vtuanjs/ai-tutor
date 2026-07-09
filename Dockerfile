@@ -1,5 +1,5 @@
 # Production backend image: installs locked Python deps and runs the
-# FastAPI app (ai_tutor.api.app) with uvicorn on :3000 — no --reload, no
+# FastAPI app (api.app) with uvicorn on :3000 — no --reload, no
 # dev/test dependency groups. The web UI is a separate image (see
 # web/Dockerfile) that calls this one directly (no proxy) — see
 # local/docker-compose.yml's "app" profile. Not used by `just dev`, which
@@ -40,4 +40,4 @@ USER app
 
 EXPOSE 3000
 
-CMD ["uvicorn", "ai_tutor.api.app:app", "--host", "0.0.0.0", "--port", "3000", "--workers", "4"]
+CMD ["uvicorn", "api.app:app", "--host", "0.0.0.0", "--port", "3000", "--workers", "4"]

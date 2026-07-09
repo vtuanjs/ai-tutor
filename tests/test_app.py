@@ -11,8 +11,8 @@ from langchain_core.messages import AIMessage, HumanMessage
 from langgraph.checkpoint.memory import InMemorySaver
 
 from ai_gateway import GatewayError
-from ai_tutor.api import app as app_module
-from ai_tutor.api import service as service_module
+from api import app as app_module
+from api import service as service_module
 from ai_tutor.status import emit_status
 
 

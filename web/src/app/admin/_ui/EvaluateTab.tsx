@@ -135,6 +135,10 @@ export default function EvaluateTab() {
 
   return (
     <Flex vertical gap={16}>
+      <Typography.Title level={3} style={{ margin: 0 }}>
+        Evaluations
+      </Typography.Title>
+
       <Typography.Title level={5} style={{ margin: 0 }}>
         Run a suite
       </Typography.Title>

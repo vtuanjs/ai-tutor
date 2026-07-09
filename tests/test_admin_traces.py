@@ -1,4 +1,4 @@
-"""API tests for the `/admin` sessions/traces surface (`ai_tutor.api.admin`):
+"""API tests for the `/admin` sessions/traces surface (`api.admin`):
 the admin gate, listing sessions with filters/pagination, and the session
 detail view's span/score waterfall. Rows are seeded directly through the
 shared in-memory session, same as `test_admin.py`/`test_trace_store.py`."""
@@ -118,3 +118,36 @@ async def test_get_session_requires_admin(client, auth_headers, db_session_facto
     session_id = await _seed_session(db_session_factory)
     response = await client.get(f"/admin/sessions/{session_id}", headers=auth_headers)
     assert response.status_code == 403
+
+
+async def test_list_spans_requires_admin(client, auth_headers):
+    response = await client.get("/admin/spans", headers=auth_headers)
+    assert response.status_code == 403
+
+
+async def test_list_spans_returns_rows_flat_across_sessions(
+    client, admin_headers, db_session_factory
+):
+    session_id = await _seed_session(db_session_factory, kind=TraceSessionKind.CHAT)
+    await _seed_span(db_session_factory, session_id=session_id, name="chat_reply")
+
+    response = await client.get("/admin/spans", headers=admin_headers)
+    assert response.status_code == 200
+    body = response.json()
+    assert body["has_more"] is False
+    assert len(body["items"]) == 1
+    assert body["items"][0]["name"] == "chat_reply"
+    assert body["items"][0]["session_id"] == session_id
+
+
+async def test_list_spans_filters_by_kind(client, admin_headers, db_session_factory):
+    session_id = await _seed_session(db_session_factory)
+    await _seed_span(
+        db_session_factory, session_id=session_id, name="chat_reply", kind="FLOW_METHOD"
+    )
+    await _seed_span(db_session_factory, session_id=session_id, name="tool_call", kind="TOOL")
+
+    response = await client.get("/admin/spans?kind=TOOL", headers=admin_headers)
+    body = response.json()
+    assert len(body["items"]) == 1
+    assert body["items"][0]["name"] == "tool_call"

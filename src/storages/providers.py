@@ -1,6 +1,6 @@
 """FastAPI dependency providers: the single place that decides which
 `storages.interface` implementation backs the app. Callers (e.g.
-`auth.dependencies`, `ai_tutor.api.app`) depend on `UserStore`/
+`auth.dependencies`, `api.app`) depend on `UserStore`/
 `ChatThreadStore`/`RefreshTokenStore` — never on `PostgresUserStore` or a
 session directly — so swapping backends or substituting a fake in tests
 means overriding these functions, not touching every call site.
@@ -80,7 +80,7 @@ async def get_escalation_store_dep(
     session: AsyncSession = Depends(get_session),
 ) -> EscalationStore:
     """Request-scoped `EscalationStore` for the `/admin` API
-    (`ai_tutor.api.admin`) — the ordinary `Depends(get_session)` shape, unlike
+    (`api.admin`) — the ordinary `Depends(get_session)` shape, unlike
     the `get_escalation_store` async context manager below, which exists for
     the CLI where there's no ambient request session to inject."""
     return PostgresEscalationStore(session)

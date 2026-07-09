@@ -1,0 +1,115 @@
+import { useState } from "react";
+import { Alert, Button, Descriptions, Flex, Spin, Table, Tag, Typography } from "antd";
+import type { ColumnsType } from "antd/es/table";
+import { useNavigate, useParams } from "react-router-dom";
+import type { SessionSummary } from "../../../../lib/types";
+import { useThreadDetail } from "../../_logic/useThreadSessions";
+import TraceDrawer from "../../_ui/TraceDrawer";
+
+const KIND_COLORS: Record<string, string> = {
+  CHAT: "blue",
+  HINT: "gold",
+  SOLUTION: "purple",
+  EVAL: "green",
+};
+
+// Full page for one conversation (Langfuse's Session detail): every trace
+// (turn) in the thread, each clickable into a Drawer (TraceDrawer) with that
+// trace's own span/score waterfall — no further page navigation.
+export default function ThreadDetailPage() {
+  const { threadId = "" } = useParams();
+  const navigate = useNavigate();
+  const { group, loading, error } = useThreadDetail(threadId);
+  const [selectedTraceId, setSelectedTraceId] = useState<string | null>(null);
+
+  if (loading) {
+    return (
+      <Flex align="center" justify="center" style={{ minHeight: 400 }}>
+        <Spin size="large" />
+      </Flex>
+    );
+  }
+
+  if (!group) {
+    return (
+      <Flex vertical gap={16} style={{ maxWidth: 1100, margin: "0 auto" }}>
+        <Alert type="error" message={error || "Session not found"} showIcon />
+        <Button onClick={() => navigate("/admin/sessions")}>Back to list</Button>
+      </Flex>
+    );
+  }
+
+  const columns: ColumnsType<SessionSummary> = [
+    {
+      title: "Kind",
+      dataIndex: "kind",
+      width: 110,
+      render: (kind: string) => <Tag color={KIND_COLORS[kind] ?? "default"}>{kind}</Tag>,
+    },
+    {
+      title: "Started",
+      dataIndex: "started_at",
+      width: 180,
+      render: (value: string) => new Date(value).toLocaleString(),
+    },
+    { title: "Spans", dataIndex: "span_count", width: 90 },
+    {
+      title: "Cost",
+      dataIndex: "total_cost_usd",
+      width: 100,
+      render: (value: number | null) => (value == null ? "—" : `$${value.toFixed(4)}`),
+    },
+    {
+      title: "Tokens",
+      dataIndex: "total_tokens",
+      width: 100,
+      render: (value: number | null) => value ?? "—",
+    },
+  ];
+
+  return (
+    <Flex vertical gap={16} style={{ maxWidth: 1200, margin: "0 auto" }}>
+      <Flex align="center" justify="space-between">
+        <Typography.Title level={3} style={{ margin: 0 }}>
+          Session
+        </Typography.Title>
+        <Button onClick={() => navigate("/admin/sessions")}>Back to list</Button>
+      </Flex>
+
+      <Descriptions bordered column={2} size="small">
+        <Descriptions.Item label="Thread">
+          <Typography.Text code>{group.threadId}</Typography.Text>
+        </Descriptions.Item>
+        <Descriptions.Item label="User">{group.userId ?? "—"}</Descriptions.Item>
+        <Descriptions.Item label="Traces">{group.turns.length}</Descriptions.Item>
+        <Descriptions.Item label="Last activity">
+          {new Date(group.lastActivity).toLocaleString()}
+        </Descriptions.Item>
+        <Descriptions.Item label="Total cost">
+          {group.totalCostUsd == null ? "—" : `$${group.totalCostUsd.toFixed(4)}`}
+        </Descriptions.Item>
+        <Descriptions.Item label="Total tokens">{group.totalTokens ?? "—"}</Descriptions.Item>
+      </Descriptions>
+
+      <Typography.Title level={5} style={{ margin: 0 }}>
+        Traces ({group.turns.length})
+      </Typography.Title>
+      <Table<SessionSummary>
+        rowKey="id"
+        columns={columns}
+        dataSource={group.turns}
+        pagination={false}
+        onRow={(turn) => ({
+          onClick: () => setSelectedTraceId(turn.id),
+          style: { cursor: "pointer" },
+        })}
+      />
+
+      <TraceDrawer
+        sessionId={selectedTraceId}
+        open={selectedTraceId !== null}
+        onClose={() => setSelectedTraceId(null)}
+      />
+    </Flex>
+  );
+}

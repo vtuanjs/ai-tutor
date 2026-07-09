@@ -1,18 +1,18 @@
-"""Generic endpoints shared by any feature module mounted on top of this
-stack: liveness/circuit-breaker status and uploaded-file storage. Kept
-tutor-agnostic (no imports from `ai_tutor`) so a future module can reuse this
-router instead of duplicating it — see `ai_tutor.api.app`, which mounts it
-alongside its own tutor-specific routes."""
+"""Generic endpoints of the `api` gateway that carry no tutor-specific logic:
+liveness/circuit-breaker status and uploaded-file storage. Kept tutor-agnostic
+(no imports from `ai_tutor`) so a future feature module could reuse this
+router without duplicating it — `api.app` mounts it alongside the
+tutor-specific routes that do call into `ai_tutor` as a handler."""
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from fastapi.responses import Response
 
 from ai_gateway import get_gateway
+from api.platform_schemas import UploadedFileResponse
+from api.platform_settings import get_upload_settings
 from auth import get_current_user
 from middlewares import user_id_var
 from pkg.utils import uuid7
-from platform_api.schemas import UploadedFileResponse
-from platform_api.settings import get_upload_settings
 from storages import (
     ObjectStore,
     UploadedFileStore,
@@ -74,7 +74,7 @@ async def get_file(
 ) -> Response:
     """Serves a previously uploaded file. 404s (not 403) for a key the
     caller didn't upload, same existence-hiding pattern as
-    `ai_tutor.api.service.get_chat_thread`."""
+    `api.service.get_chat_thread`."""
     user_id_var.set(str(current_user.id))
     uploaded = await uploaded_file_store.get_by_key(key)
     if uploaded is None or uploaded.user_id != current_user.id:

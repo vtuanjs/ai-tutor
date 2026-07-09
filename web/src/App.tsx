@@ -4,9 +4,13 @@ import RequireAuth from "./components/common/RequireAuth";
 import RequireAdmin from "./components/common/RequireAdmin";
 import LoginPage from "./app/login/page";
 import TutorPage from "./app/tutor/page";
-import AdminPage from "./app/admin/page";
+import AdminLayout from "./app/admin/_ui/AdminLayout";
+import TracingTab from "./app/admin/_ui/TracingTab";
+import SessionsTab from "./app/admin/_ui/SessionsTab";
+import EvaluateTab from "./app/admin/_ui/EvaluateTab";
+import EscalationsTab from "./app/admin/_ui/EscalationsTab";
 import EscalationDetailPage from "./app/admin/escalations/detail/page";
-import SessionDetailPage from "./app/admin/sessions/detail/page";
+import ThreadDetailPage from "./app/admin/sessions/thread/page";
 import { initAuth } from "./lib/auth";
 
 export default function App() {
@@ -23,31 +27,19 @@ export default function App() {
           element={
             <RequireAuth>
               <RequireAdmin>
-                <AdminPage />
+                <AdminLayout />
               </RequireAdmin>
             </RequireAuth>
           }
-        />
-        <Route
-          path="/admin/escalations/:id"
-          element={
-            <RequireAuth>
-              <RequireAdmin>
-                <EscalationDetailPage />
-              </RequireAdmin>
-            </RequireAuth>
-          }
-        />
-        <Route
-          path="/admin/sessions/:id"
-          element={
-            <RequireAuth>
-              <RequireAdmin>
-                <SessionDetailPage />
-              </RequireAdmin>
-            </RequireAuth>
-          }
-        />
+        >
+          <Route index element={<Navigate to="tracing" replace />} />
+          <Route path="tracing" element={<TracingTab />} />
+          <Route path="sessions" element={<SessionsTab />} />
+          <Route path="sessions/:threadId" element={<ThreadDetailPage />} />
+          <Route path="evaluate" element={<EvaluateTab />} />
+          <Route path="escalations" element={<EscalationsTab />} />
+          <Route path="escalations/:id" element={<EscalationDetailPage />} />
+        </Route>
         <Route
           path="/*"
           element={

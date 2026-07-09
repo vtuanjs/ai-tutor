@@ -150,7 +150,7 @@ class PostgresSpanProcessor(_SpanProcessor):
     through nested `await`s within one task. A span with no session either
     way (nothing opened one in this call's context) is dropped rather than
     written with a null FK — `TraceSpan.session_id` is required, and until
-    `ai_tutor.api.service` opens a root session per request (P4.2), no
+    `api.service` opens a root session per request (P4.2), no
     caller sets it."""
 
     def __init__(self, trace_store_factory: TraceStoreFactory):
@@ -219,7 +219,10 @@ def _span_to_row(span: ReadableSpan, session_id: str, attrs: dict) -> TraceSpan:
     except ValueError:
         kind = SpanKind.FLOW_METHOD
 
+    span_id = f"{span.context.span_id:016x}" if span.context else uuid7()
+
     return TraceSpan(
+        id=span_id,
         session_id=session_id,
         parent_id=f"{span.parent.span_id:016x}" if span.parent else None,
         name=span.name,
@@ -242,7 +245,7 @@ def set_current_session(session_id: str | None) -> object:
     """Bind `session_id` onto the current context so spans started within it
     (and `score_current_trace` calls) attribute to that session. Returns the
     `contextvars.Token` for `reset_current_session`. Used by
-    `ai_tutor.api.service` to open a root session per graph invocation (P4.2)
+    `api.service` to open a root session per graph invocation (P4.2)
     and directly by tests."""
     return _current_session_id.set(session_id)
 
@@ -260,7 +263,7 @@ async def open_session(
     request_id: str | None = None,
 ) -> AsyncIterator[str | None]:
     """Open a root `trace_sessions` row for one logical interaction (a
-    chat/hint/solution graph invocation — `ai_tutor.api.service`) and bind
+    chat/hint/solution graph invocation — `api.service`) and bind
     it as the current session for the `async with` block, so every span/
     score produced inside — by `observe()`, by `ai_gateway`'s `OtelTracer`,
     by `score_current_trace` — attributes to it. Yields `None` (a no-op)
@@ -418,16 +421,19 @@ def update_current_observation(
 ) -> None:
     """Stamp the span currently in scope with human-readable input/output,
     same role as `langfuse_utils.update_current_observation`. A no-op when
-    tracing isn't configured."""
+    tracing isn't configured. Both are PII-redacted before truncation — same
+    stance `_span_to_row` already holds for `error` — since these land
+    verbatim in `trace_spans.attributes` (student questions/answers can carry
+    emails, phone numbers, etc.)."""
     if not _enabled():
         return
     span = trace.get_current_span()
     if not span.get_span_context().is_valid:
         return
     if input is not None:
-        span.set_attribute("input", str(input)[:2000])
+        span.set_attribute("input", redact_pii(str(input))[0][:2000])
     if output is not None:
-        span.set_attribute("output", str(output)[:2000])
+        span.set_attribute("output", redact_pii(str(output))[0][:2000])
 
 
 def update_current_span(*, name: str | None = None, metadata: dict | None = None) -> None:

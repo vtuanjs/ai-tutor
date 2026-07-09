@@ -91,7 +91,7 @@ graph_builder.add_edge("generate_solution", END)
 graph = graph_builder.compile()
 
 # `graph_builder` is compiled a second time by the custom FastAPI app
-# (`ai_tutor.api.app`) with a Postgres-backed checkpointer, so a `thread_id`
+# (`api.app`) with a Postgres-backed checkpointer, so a `thread_id`
 # in the invoke config persists conversation state (e.g. `messages`) across
 # process restarts for `/tutor/chat/stream` and follow-up questions. `graph`
 # above stays checkpointer-free for the stateless hints/solution endpoints

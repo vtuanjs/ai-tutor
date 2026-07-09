@@ -47,7 +47,7 @@ export default function EscalationDetailPage() {
 
   if (loading) {
     return (
-      <Flex align="center" justify="center" style={{ minHeight: "100vh" }}>
+      <Flex align="center" justify="center" style={{ minHeight: 400 }}>
         <Spin size="large" />
       </Flex>
     );
@@ -55,9 +55,9 @@ export default function EscalationDetailPage() {
 
   if (!detail) {
     return (
-      <Flex vertical gap={16} style={{ padding: 24, maxWidth: 900, margin: "0 auto" }}>
+      <Flex vertical gap={16} style={{ maxWidth: 900, margin: "0 auto" }}>
         <Alert type="error" message={error || "Escalation not found"} showIcon />
-        <Button onClick={() => navigate("/admin")}>Back to list</Button>
+        <Button onClick={() => navigate("/admin/escalations")}>Back to list</Button>
       </Flex>
     );
   }
@@ -67,12 +67,12 @@ export default function EscalationDetailPage() {
   }
 
   return (
-    <Flex vertical gap={16} style={{ padding: 24, maxWidth: 900, margin: "0 auto" }}>
+    <Flex vertical gap={16} style={{ maxWidth: 900, margin: "0 auto" }}>
       <Flex align="center" justify="space-between">
         <Typography.Title level={3} style={{ margin: 0 }}>
           Escalation
         </Typography.Title>
-        <Button onClick={() => navigate("/admin")}>Back to list</Button>
+        <Button onClick={() => navigate("/admin/escalations")}>Back to list</Button>
       </Flex>
 
       <Descriptions bordered column={1} size="small">

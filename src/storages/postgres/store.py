@@ -33,6 +33,7 @@ from storages.postgres.models import (
     FewShotExample,
     RefreshToken,
     SemanticCacheEntry,
+    SpanKind,
     ToolEscalation,
     TraceScore,
     TraceSession,
@@ -932,6 +933,26 @@ class PostgresTraceStore:
             .order_by(TraceScore.created_at)
         )
         return list(result.all())
+
+    async def list_spans(
+        self,
+        *,
+        kind: SpanKind | None = None,
+        limit: int,
+        offset: int,
+    ) -> tuple[Sequence[TraceSpan], bool]:
+        # Newest first; fetch one extra to answer `has_more` without a
+        # COUNT(*), same pattern as `PostgresSessionStore.list`. Flat across
+        # every session — the Langfuse "Tracing" table is an observation
+        # list, not a trace list.
+        stmt = select(TraceSpan)
+        if kind is not None:
+            stmt = stmt.where(TraceSpan.kind == kind)
+        result = await self._session.exec(
+            stmt.order_by(sa.desc(TraceSpan.started_at)).limit(limit + 1).offset(offset)
+        )
+        rows = result.all()
+        return rows[:limit], len(rows) > limit
 
 
 class PostgresEvalCatalogStore:

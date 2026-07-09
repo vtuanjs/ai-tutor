@@ -21,6 +21,7 @@ from storages.postgres.models import (
     EvalSuite,
     ExampleOutputField,
     RefreshToken,
+    SpanKind,
     ToolEscalation,
     TraceScore,
     TraceSession,
@@ -346,7 +347,7 @@ class EscalationStore(Protocol):
     `list_pending`/`mark_promoted`/`delete` back the maintenance CLI
     (`ai_tutor.tools.escalation.admin`, `just list-escalations` /
     `promote-escalation` / `delete-escalation`); `list_all`/`get`/`update`
-    back the `/admin` review UI (`ai_tutor.api.admin`)."""
+    back the `/admin` review UI (`api.admin`)."""
 
     async def save(
         self,
@@ -395,7 +396,7 @@ class SessionStore(Protocol):
     """Contract for `trace_sessions` — one row per logical interaction, the
     root every span/score hangs off. See `storages.postgres.models.
     TraceSession` for field meanings. A root session is opened by
-    `ai_tutor.api.service` (chat/hint/solution) or the eval runner; the OTel
+    `api.service` (chat/hint/solution) or the eval runner; the OTel
     Postgres exporter updates roll-ups on end. `list`/`get` back the `/admin`
     sessions view."""
 
@@ -427,7 +428,9 @@ class TraceStore(Protocol):
     """Contract for `trace_spans`/`trace_scores`. `add_spans`/`add_scores` are
     the OTel Postgres exporter's bulk write path; the `*_for_session` reads
     back a session's waterfall for `/admin`. Kept separate from `SessionStore`
-    so the exporter can append spans without touching session lifecycle."""
+    so the exporter can append spans without touching session lifecycle.
+    `list_spans` backs the flat, cross-session observation list (Langfuse's
+    "Tracing" table — one row per span, not per session)."""
 
     async def add_spans(self, spans: Sequence[TraceSpan]) -> None: ...
 
@@ -436,6 +439,14 @@ class TraceStore(Protocol):
     async def spans_for_session(self, session_id: str) -> Sequence[TraceSpan]: ...
 
     async def scores_for_session(self, session_id: str) -> Sequence[TraceScore]: ...
+
+    async def list_spans(
+        self,
+        *,
+        kind: SpanKind | None = None,
+        limit: int,
+        offset: int,
+    ) -> tuple[Sequence[TraceSpan], bool]: ...
 
 
 class EvalCatalogStore(Protocol):

@@ -1,10 +1,10 @@
 """Admin-only REST surface for reviewing the `tool_escalations` audit trail
 (`ai_tutor.tools.escalation`), running golden-set evals (`ai_tutor.evals`),
-and browsing OTel sessions/traces (`ai_tutor.observability.otel`, ADR 0008)
+and browsing OTel sessions/traces (`observability.otel`, ADR 0008)
 from the dashboard. Every route is gated by `auth.get_current_admin`, so only
 an `ADMIN` account reaches it; the web `/admin` area (`web/src/app/admin`) is
 the primary client. Thin Depends-wiring over `storages` Protocols, same shape
-throughout `ai_tutor.api` — no business logic beyond mapping ORM rows to the
+throughout `api` — no business logic beyond mapping ORM rows to the
 wire schemas and translating the not-found / duplicate-name cases to HTTP.
 """
 
@@ -14,7 +14,7 @@ from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, s
 from sqlalchemy.exc import IntegrityError
 
 from ai_gateway.settings import known_model_ids
-from ai_tutor.api.schemas import (
+from api.schemas import (
     EscalationDetail,
     EscalationPage,
     EscalationSummary,
@@ -29,6 +29,7 @@ from ai_tutor.api.schemas import (
     SessionDetail,
     SessionPage,
     SessionSummary,
+    SpanPage,
     SpanSummary,
     TriggerEvalRunRequest,
     UpdateEscalationRequest,
@@ -51,6 +52,7 @@ from storages import (
     EvalRun,
     EvalRunStore,
     SessionStore,
+    SpanKind,
     ToolEscalation,
     TraceSessionKind,
     TraceStore,
@@ -81,6 +83,7 @@ _SESSION_NOT_FOUND = HTTPException(status.HTTP_404_NOT_FOUND, detail="Session no
 DEFAULT_ESCALATION_LIST_LIMIT = 20
 DEFAULT_EVAL_RUN_LIST_LIMIT = 20
 DEFAULT_SESSION_LIST_LIMIT = 20
+DEFAULT_SPAN_LIST_LIMIT = 50
 
 
 def _to_detail(row: ToolEscalation) -> EscalationDetail:
@@ -287,3 +290,19 @@ async def get_session_detail(
         spans=[SpanSummary.model_validate(row, from_attributes=True) for row in spans],
         scores=[ScoreSummary.model_validate(row, from_attributes=True) for row in scores],
     )
+
+
+@router.get("/spans", response_model=SpanPage)
+async def list_spans(
+    kind: SpanKind | None = Query(None),
+    limit: int = Query(DEFAULT_SPAN_LIST_LIMIT, ge=1, le=200),
+    offset: int = Query(0, ge=0),
+    trace_store: TraceStore = Depends(get_trace_store_dep),
+) -> SpanPage:
+    """Flat, cross-session observation list — Langfuse's "Tracing" table.
+    One row per span (chat_reply, tool_call, a model attempt, ...), not per
+    trace/session; `SpanSummary.session_id` links a row back to its trace
+    (`GET /admin/sessions/{id}`)."""
+    rows, has_more = await trace_store.list_spans(kind=kind, limit=limit, offset=offset)
+    items = [SpanSummary.model_validate(row, from_attributes=True) for row in rows]
+    return SpanPage(items=items, has_more=has_more)

@@ -262,3 +262,11 @@ class SessionDetail(SessionSummary):
 class SessionPage(BaseModel):
     items: list[SessionSummary]
     has_more: bool
+
+
+class SpanPage(BaseModel):
+    """Flat, cross-session page of spans — Langfuse's "Tracing" table (one
+    row per observation, not per trace/session)."""
+
+    items: list[SpanSummary]
+    has_more: bool

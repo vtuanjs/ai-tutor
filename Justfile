@@ -80,7 +80,7 @@ ollama-down:
 
 # Run the FastAPI app on :3000 (--reload)
 dev:
-    uv run uvicorn ai_tutor.api.app:app --reload --port 3000
+    uv run uvicorn api.app:app --reload --port 3000
 
 # Vite dev server for the React+antd web UI on :8000 (hot reload; calls the
 # backend on :3000 directly — run `just dev` alongside)

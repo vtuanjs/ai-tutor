@@ -19,7 +19,7 @@ from ai_tutor.agents.ai_tutor.context import TutorContext
 from ai_tutor.agents.ai_tutor.graph import default_context
 from ai_tutor.agents.ai_tutor.state import RoutingCommand, TutorState
 from ai_gateway import GatewayError, image_content_block
-from ai_tutor.api.schemas import (
+from api.schemas import (
     ChatMessage,
     ChatRequest,
     ChatThreadDetail,
@@ -27,12 +27,12 @@ from ai_tutor.api.schemas import (
     ChatThreadSummary,
     QuestionRequest,
 )
-from ai_tutor.observability.otel import open_session, trace_callbacks
+from observability.otel import open_session, trace_callbacks
 from ai_tutor.modules.hint import HintOutput
 from ai_tutor.modules.solution import SolutionOutput
 from middlewares import request_id_var, thread_id_var, user_id_var
 from pkg.utils import uuid7
-from platform_api import FILES_PATH_PREFIX
+from api.platform import FILES_PATH_PREFIX
 from storages import ChatThreadOwner, ChatThreadStore, ObjectStore, User
 from storages.postgres.models import TraceSessionKind
 

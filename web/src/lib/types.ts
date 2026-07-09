@@ -148,6 +148,13 @@ export interface SessionPage {
   has_more: boolean;
 }
 
+// Flat, cross-session observation list — Langfuse's "Tracing" table (one row
+// per span, not per trace). Mirrors ai_tutor.api.schemas.SpanPage.
+export interface SpanPage {
+  items: SpanSummary[];
+  has_more: boolean;
+}
+
 // Admin evals types — mirror ai_tutor.api.schemas'
 // EvalSuiteSummary/EvalCaseSummary/EvalModelsResponse/TriggerEvalRunRequest/
 // EvalRunSummary/EvalCaseResultSummary/EvalRunDetail/EvalRunPage.

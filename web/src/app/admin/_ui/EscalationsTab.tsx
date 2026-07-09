@@ -47,6 +47,10 @@ export default function EscalationsTab() {
 
   return (
     <Flex vertical gap={16}>
+      <Typography.Title level={3} style={{ margin: 0 }}>
+        Escalations
+      </Typography.Title>
+
       <Flex gap={12} wrap="wrap">
         <Select
           allowClear

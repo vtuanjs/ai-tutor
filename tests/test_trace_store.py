@@ -95,6 +95,7 @@ class TestSpansAndScores:
         await traces.add_spans(
             [
                 TraceSpan(
+                    id="span-model-attempt",
                     session_id=session.id,
                     name="openrouter:openai/gpt-4o",
                     kind=SpanKind.MODEL_ATTEMPT,
@@ -107,6 +108,7 @@ class TestSpansAndScores:
                     duration_ms=850.0,
                 ),
                 TraceSpan(
+                    id="span-chat-reply",
                     session_id=session.id,
                     name="chat_reply",
                     kind=SpanKind.FLOW_METHOD,
@@ -145,6 +147,57 @@ class TestSpansAndScores:
         assert {r.name for r in rows} == {"cost_usd", "router_degraded"}
         numeric = next(r for r in rows if r.name == "cost_usd")
         assert numeric.value_num == pytest.approx(0.002)
+
+    async def test_list_spans_flat_across_sessions_newest_first(self, sessions, traces):
+        a = await _new_session(sessions)
+        b = await _new_session(sessions)
+        await traces.add_spans(
+            [
+                TraceSpan(
+                    id="span-a", session_id=a.id, name="chat_reply", kind=SpanKind.FLOW_METHOD
+                ),
+                TraceSpan(id="span-b", session_id=b.id, name="tool_call", kind=SpanKind.TOOL),
+            ]
+        )
+        rows, has_more = await traces.list_spans(limit=10, offset=0)
+        assert {r.session_id for r in rows} == {a.id, b.id}
+        assert has_more is False
+
+    async def test_list_spans_filters_by_kind(self, sessions, traces):
+        session = await _new_session(sessions)
+        await traces.add_spans(
+            [
+                TraceSpan(
+                    id="span-flow",
+                    session_id=session.id,
+                    name="chat_reply",
+                    kind=SpanKind.FLOW_METHOD,
+                ),
+                TraceSpan(
+                    id="span-tool", session_id=session.id, name="tool_call", kind=SpanKind.TOOL
+                ),
+            ]
+        )
+        rows, _ = await traces.list_spans(kind=SpanKind.TOOL, limit=10, offset=0)
+        assert len(rows) == 1
+        assert rows[0].kind == SpanKind.TOOL
+
+    async def test_list_spans_paginates(self, sessions, traces):
+        session = await _new_session(sessions)
+        await traces.add_spans(
+            [
+                TraceSpan(
+                    id=f"span-{i}",
+                    session_id=session.id,
+                    name=f"span-{i}",
+                    kind=SpanKind.FLOW_METHOD,
+                )
+                for i in range(3)
+            ]
+        )
+        rows, has_more = await traces.list_spans(limit=2, offset=0)
+        assert len(rows) == 2
+        assert has_more is True
 
     async def test_scores_scoped_to_session(self, sessions, traces):
         a = await _new_session(sessions)

@@ -28,7 +28,7 @@ from ai_tutor.agents.ai_tutor.context import TutorContext
 from ai_tutor.agents.ai_tutor.flows.tutor_flow import GUARDRAIL_REFUSAL, TutorFlow
 from ai_tutor.agents.ai_tutor.graph import default_context
 from ai_tutor.agents.ai_tutor.state import RoutingCommand, TutorState
-from ai_tutor.observability.otel import (
+from observability.otel import (
     observe,
     score_current_trace,
     trace_callbacks,
@@ -549,7 +549,7 @@ async def run_golden_set(
 async def persist_run_results(
     run_id: str, results: list[EvalResult], *, run_store: EvalRunStore
 ) -> None:
-    """Optional DB sink for an admin-triggered run (`ai_tutor.api.admin`,
+    """Optional DB sink for an admin-triggered run (`api.admin`,
     `POST /admin/evals/runs`) — writes one `EvalCaseResult` per result, then
     marks the `EvalRun` `DONE` with aggregated `criterion_means`/counts, so
     the runs list/detail views don't need to re-aggregate on every read.
@@ -628,7 +628,7 @@ def single_model_context(model_id: str) -> TutorContext:
     falling back to a model that can — the point, when the question being
     asked is "is this specific model good or bad," not "does the fallback
     chain work." Shared by the CLI (`evals/__main__.py`, env `EVAL_MODEL`)
-    and the admin-triggered run (`ai_tutor.api.admin`, `POST
+    and the admin-triggered run (`api.admin`, `POST
     /admin/evals/runs {model, judge_model}`)."""
     chain = [model_id]
     return TutorContext(

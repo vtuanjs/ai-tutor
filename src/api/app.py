@@ -12,7 +12,7 @@ and the sidebar can list/restore threads.
 
 This module owns app wiring only (logging setup, lifespan, middleware,
 routes) — routes are thin Depends-wiring that delegate to
-`ai_tutor.api.service` for the actual request handling.
+`api.service` for the actual request handling.
 """
 
 import logging
@@ -30,23 +30,23 @@ from sse_starlette.sse import EventSourceResponse
 from ai_gateway.embeddings import prewarm_embeddings
 from ai_gateway.settings import get_settings as get_gateway_settings
 from ai_tutor.agents.ai_tutor.graph import graph, graph_builder
-from ai_tutor.api import service
-from ai_tutor.api.admin import router as admin_router
-from ai_tutor.api.schemas import (
+from ai_tutor.modules.hint import HintOutput
+from ai_tutor.modules.solution import SolutionOutput
+from ai_tutor.settings import get_settings as get_tutor_settings
+from api import service
+from api.admin import router as admin_router
+from api.platform import router as platform_router
+from api.schemas import (
     ChatRequest,
     ChatThreadDetail,
     ChatThreadPage,
     QuestionRequest,
     RenameThreadRequest,
 )
-from ai_tutor.modules.hint import HintOutput
-from ai_tutor.modules.solution import SolutionOutput
-from ai_tutor.settings import get_settings as get_tutor_settings
 from auth import get_current_user
 from auth.router import router as auth_router
 from middlewares import JWTAuthMiddleware, RequestContextFilter, RequestIDMiddleware
 from pkg.logging_utils import configure_app_logging
-from platform_api import router as platform_api_router
 from storages import ChatThreadStore, ObjectStore, User, get_chat_thread_store, get_object_store
 from storages.rustfs import ensure_bucket
 
@@ -56,7 +56,7 @@ from storages.rustfs import ensure_bucket
 # Attach our handler/level directly instead so file logging actually works.
 _settings = get_gateway_settings()
 configure_app_logging(
-    log_dir=Path(__file__).resolve().parents[3] / "logs",
+    log_dir=Path(__file__).resolve().parents[2] / "logs",
     level=_settings.log_level,
     max_bytes=_settings.log_max_bytes,
     backup_count=_settings.log_backup_count,
@@ -123,7 +123,7 @@ app.add_middleware(
 )
 app.add_middleware(RequestIDMiddleware)
 app.include_router(auth_router)
-app.include_router(platform_api_router)
+app.include_router(platform_router)
 app.include_router(admin_router)
 
 

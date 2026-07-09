@@ -1,4 +1,4 @@
-"""Tests for `ai_tutor.observability.otel` — the OTel-backed observability
+"""Tests for `observability.otel` — the OTel-backed observability
 seam (ADR 0008). No real Postgres/network: spans/scores are written through
 `PostgresTraceStore` on the in-memory SQLite fixture, same as
 `test_trace_store.py`."""
@@ -13,7 +13,7 @@ from ai_tutor.agents.ai_tutor.context import TutorContext
 from ai_tutor.agents.ai_tutor.flows.tutor_flow import TutorFlow
 from ai_tutor.agents.ai_tutor.state import RoutingCommand, TutorState
 from ai_tutor.modules.hint import HintOutput
-from ai_tutor.observability import otel
+from observability import otel
 from storages.postgres.models import SpanKind, TraceSession, TraceSessionKind
 from storages.postgres.store import PostgresSessionStore, PostgresTraceStore
 from tests.test_tool_loop import ScriptedGateway
@@ -171,6 +171,36 @@ class TestEnabledWritesSpansAndScores:
         assert rows[0].kind == SpanKind.TOOL
         assert rows[0].name.endswith("do_work")
 
+    async def test_nested_spans_link_parent_to_child_via_span_id(
+        self, monkeypatch, sqlite_trace_store_factory, session_row
+    ):
+        monkeypatch.setenv(otel._ENV_FLAG, "1")
+        otel.configure(trace_store_factory=sqlite_trace_store_factory)
+
+        token = otel.set_current_session(session_row.id)
+        before = asyncio.all_tasks()
+        try:
+
+            @otel.observe(name="child", kind=SpanKind.TOOL)
+            def child():
+                return "done"
+
+            @otel.observe(name="parent")
+            def parent():
+                return child()
+
+            assert parent() == "done"
+            await _drain_background_writes(before)
+        finally:
+            otel.reset_current_session(token)
+
+        async with sqlite_trace_store_factory() as store:
+            rows = await store.spans_for_session(session_row.id)
+        parent_row = next(r for r in rows if r.name == "parent")
+        child_row = next(r for r in rows if r.name == "child")
+        assert parent_row.id is not None
+        assert child_row.parent_id == parent_row.id
+
     async def test_span_without_session_is_dropped(self, monkeypatch, sqlite_trace_store_factory):
         monkeypatch.setenv(otel._ENV_FLAG, "1")
         otel.configure(trace_store_factory=sqlite_trace_store_factory)
@@ -216,7 +246,7 @@ class TestEnabledWritesSpansAndScores:
 
 class TestSessionAssembly:
     """P4.4: a live flow run (through `open_session`, exactly as
-    `ai_tutor.api.service.invoke_graph`/`stream_chat_events` use it) produces
+    `api.service.invoke_graph`/`stream_chat_events` use it) produces
     one `trace_sessions` row with child spans and scores — the end-to-end
     path `observe()`/`score_current_trace` were built for."""
 

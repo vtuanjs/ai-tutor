@@ -13,7 +13,7 @@ from sqlalchemy.pool import StaticPool
 from sqlmodel import SQLModel
 from sqlmodel.ext.asyncio.session import AsyncSession
 
-from ai_tutor.api import app as app_module
+from api import app as app_module
 from auth.settings import get_auth_settings
 from storages import get_object_store, get_session
 
