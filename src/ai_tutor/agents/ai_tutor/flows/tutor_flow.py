@@ -15,7 +15,12 @@ from langchain_core.tools import BaseTool
 from ai_tutor.agents.ai_tutor.context import TutorContext
 from ai_tutor.agents.ai_tutor.memory import condense_history
 from ai_tutor.examples.retriever import ExampleRetriever, format_examples
-from observability.otel import observe, score_current_trace, update_current_observation
+from observability.otel import (
+    observe,
+    score_current_trace,
+    update_current_observation,
+    update_current_span,
+)
 from ai_tutor.agents.ai_tutor.state import TutorState
 from ai_tutor.status import StatusStage, emit_status, emit_token
 from ai_gateway import AIGateway, GatewayError, get_gateway
@@ -25,7 +30,7 @@ from ai_tutor.modules.base import ModuleConfig
 from ai_tutor.modules.hint import HintInput, HintModule, HintOutput
 from ai_tutor.modules.solution import SolutionInput, SolutionModule, SolutionOutput
 from ai_tutor.settings import get_settings as get_tutor_settings
-from ai_tutor.tool_names import DomainToolName
+from ai_tutor.tool_names import DomainToolName, ToolDomain
 from ai_tutor.tools import DOMAIN_TOOLS, TOOL_REGISTRY, resolve_tools
 from ai_tutor.tools.escalation.agent import STABILITY_NOTE
 from ai_tutor.tools.router import ToolRouter, ToolSelection
@@ -231,6 +236,12 @@ class TutorFlow:
 
         query = self._latest_user_text(history)
         selection = await self._resolve_chat_tools(history)
+        update_current_span(
+            metadata={
+                "tool_domain_matched": selection.domain_matched,
+                "tool_domain": selection.domain.value if selection.domain else None,
+            }
+        )
         tools = selection.tools
         tools_by_name = {tool.name: tool for tool in tools}
         messages: list = [SystemMessage(content=self.context.chat_system_prompt)]
@@ -326,7 +337,9 @@ class TutorFlow:
                 # and `tool_choice` nudges.
                 if round_num == 0 and selection.domain_matched:
                     escalation_query = self._escalation_query(query, summary, recent)
-                    forced = await self._force_escalation(escalation_query, tools_by_name)
+                    forced = await self._force_escalation(
+                        escalation_query, tools_by_name, domain=selection.domain
+                    )
                     if forced is not None:
                         request, observation = forced
                         final = AIMessage(content=str(observation.content))
@@ -346,7 +359,9 @@ class TutorFlow:
             messages.append(reply)
             produced.append(reply)
             for call in reply.tool_calls:
-                observation = await self._run_tool_call(call, tools_by_name)
+                observation = await self._run_tool_call(
+                    call, tools_by_name, domain=selection.domain
+                )
                 logger.info(
                     "tool-loop round %d: tool %s result=%r",
                     round_num,
@@ -441,7 +456,7 @@ class TutorFlow:
         return AIMessage(content="".join(chunks), tool_calls=tool_calls)
 
     async def _force_escalation(
-        self, query: str, tools_by_name: dict[str, BaseTool]
+        self, query: str, tools_by_name: dict[str, BaseTool], *, domain: ToolDomain | None = None
     ) -> tuple[AIMessage, ToolMessage] | None:
         """Invoke `escalation_tools_agent` ourselves — without asking the
         model — and return the synthetic tool-call request plus its
@@ -453,7 +468,7 @@ class TutorFlow:
             return None
         call = {"name": DomainToolName.ESCALATION.value, "args": {"query": query}, "id": uuid7()}
         logger.info("tool-loop: model skipped tools on a matched domain; forcing escalation")
-        observation = await self._run_tool_call(call, tools_by_name)
+        observation = await self._run_tool_call(call, tools_by_name, domain=domain)
         request = AIMessage(content="", tool_calls=[call])
         return request, observation
 
@@ -563,28 +578,58 @@ class TutorFlow:
                 )
                 return
 
-    async def _run_tool_call(self, call: dict, tools_by_name: dict[str, BaseTool]) -> ToolMessage:
+    async def _run_tool_call(
+        self,
+        call: dict,
+        tools_by_name: dict[str, BaseTool],
+        *,
+        domain: ToolDomain | None = None,
+    ) -> ToolMessage:
         """Emit the right status for one requested tool call (delegating for a
         domain tool, calling_tool otherwise), execute it, and return the
         observation — shared by `chat_reply`'s loop and the hint/solution
-        tool-context pre-round, which then do their own bookkeeping."""
+        tool-context pre-round, which then do their own bookkeeping. `domain`
+        is the router's matched `ToolDomain` (`ToolSelection.domain`), stamped
+        onto the tool-call span so a trace shows which domain routing
+        resolved to, not just which tool ran."""
         name = call["name"]
         if name in _DOMAIN_TOOL_NAMES:
             emit_status(StatusStage.DELEGATING, agent=name)
         else:
             emit_status(StatusStage.CALLING_TOOL, tool=name)
-        content = await self._execute_tool(tools_by_name, name, call["args"])
+        content = await self._execute_tool(tools_by_name, name, call["args"], domain=domain)
         return ToolMessage(content=content, tool_call_id=call["id"], name=name)
 
     @observe(name="tool_call", kind=SpanKind.TOOL)
-    async def _execute_tool(self, tools_by_name: dict[str, BaseTool], name: str, args: dict) -> str:
+    async def _execute_tool(
+        self,
+        tools_by_name: dict[str, BaseTool],
+        name: str,
+        args: dict,
+        *,
+        domain: ToolDomain | None = None,
+    ) -> str:
+        # Span starts named "tool_call" (the `@observe` default, since the
+        # tool name isn't known until the call arrives) — rename + tag it
+        # here so the trace waterfall shows which tool actually ran and which
+        # domain the 2-layer router matched it under.
+        update_current_span(
+            name=f"tool_call:{name}",
+            metadata={"tool_name": name, "tool_domain": domain.value if domain else None},
+        )
         tool = tools_by_name.get(name)
         if tool is None:
-            return f"Error: unknown tool {name!r}."
+            result = f"Error: unknown tool {name!r}."
+            update_current_observation(input=args, output=result)
+            return result
         try:
-            return str(await tool.ainvoke(args))
+            result = str(await tool.ainvoke(args))
+            update_current_observation(input=args, output=result)
+            return result
         except Exception as exc:  # noqa: BLE001 — surfaced to the model
-            return f"Error: tool {name!r} failed: {exc}"
+            result = f"Error: tool {name!r} failed: {exc}"
+            update_current_observation(input=args, output=result)
+            return result
 
     async def _apply_input_guardrails(self, history: list) -> AIMessage | None:
         """Run configured guardrails over the latest user message, rewriting
@@ -656,6 +701,12 @@ class TutorFlow:
         convert units). Returns the concatenated tool results as plain text,
         or None if none were called."""
         selection = await self.tool_router.select_tools(query=question, raw_tool_names=tool_names)
+        update_current_span(
+            metadata={
+                "tool_domain_matched": selection.domain_matched,
+                "tool_domain": selection.domain.value if selection.domain else None,
+            }
+        )
         tools = selection.tools
         tools_by_name = {tool.name: tool for tool in tools}
         parts = [f"Question:\n{question}"]
@@ -701,7 +752,9 @@ class TutorFlow:
                 break
             messages.append(reply)
             for call in reply.tool_calls:
-                observation = await self._run_tool_call(call, tools_by_name)
+                observation = await self._run_tool_call(
+                    call, tools_by_name, domain=selection.domain
+                )
                 results.append(f"{observation.name}: {observation.content}")
                 messages.append(observation)
         return "\n".join(results) if results else None

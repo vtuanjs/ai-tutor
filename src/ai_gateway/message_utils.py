@@ -4,6 +4,7 @@ provider client — no provider SDK calls, no gateway state."""
 from typing import Any, Sequence
 
 from langchain_core.messages import BaseMessage, SystemMessage, ToolMessage
+from pydantic import BaseModel
 
 from ai_gateway.providers import Provider
 from pkg.utils import wrap_untrusted_data
@@ -108,3 +109,67 @@ def apply_prompt_caching(
         result[i] = SystemMessage(content=blocks)
         break
     return result
+
+
+def _content_text(content: Any) -> str:
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        return " ".join(
+            part.get("text", "")
+            for part in content
+            if isinstance(part, dict) and part.get("type") == "text"
+        )
+    return str(content) if content else ""
+
+
+def format_messages_for_trace(messages: Sequence[BaseMessage] | str) -> str:
+    """Human-readable rendering of an entire message list — "ROLE: text" per
+    message (system prompt included), blank-line separated — for tracing
+    (`ai_gateway.tracing.CallEvent.input`). Distinct from the flow-level
+    `observability.otel.update_current_observation`, which only ever
+    captures the latest user turn's text: this renders the *exact* prompt
+    one gateway attempt saw, system prompt and history included, since
+    that's what a `MODEL_ATTEMPT` span exists to explain. The caller
+    (`AIGateway.chat`/`stream`) passes the pre-`wrap_tool_outputs`/
+    `apply_prompt_caching` messages — same content, without those wire-format
+    wrappers cluttering the trace."""
+    if isinstance(messages, str):
+        return messages
+    lines = [
+        f"{message.__class__.__name__.removesuffix('Message').upper() or 'MESSAGE'}: "
+        f"{_content_text(message.content)}"
+        for message in messages
+    ]
+    return "\n\n".join(lines)
+
+
+def result_text(result: Any) -> str | None:
+    """Human-readable text of a `chat()`/`_invoke_with_retry` result, for
+    tracing (`CallEvent.output`) — an `AIMessage`'s content, or a structured
+    `BaseModel`'s JSON. When the model's whole reply *is* a tool-call
+    request (common: `content` is empty, the request lives in
+    `tool_calls`), that's rendered too — this is the one place a
+    `model_attempt` span shows what the model actually decided to call,
+    standing in for the `PydanticToolsParser`-style parsing step LangChain
+    runs internally, which this project doesn't auto-instrument (ADR 0008 —
+    see `ai_gateway.tracing.trace_callbacks`).
+
+    Checked in this order, not `isinstance(result, BaseModel)` first: a
+    LangChain `AIMessage`/`AIMessageChunk` *is itself* a `BaseModel`
+    subclass, so that check alone would dump its full internal JSON
+    (`additional_kwargs`, `response_metadata`, ...) instead of just the
+    reply text — `content`/`tool_calls` are only ever present on a message,
+    never on a `schema=` structured-output instance, so checking for them
+    first disambiguates the two."""
+    content = getattr(result, "content", None)
+    tool_calls = getattr(result, "tool_calls", None)
+    if content is None and tool_calls is None:
+        if isinstance(result, BaseModel):
+            return result.model_dump_json()
+        return None
+    text = _content_text(content)
+    if tool_calls:
+        calls = "; ".join(f"{call.get('name')}({call.get('args')})" for call in tool_calls)
+        return f"{text}\n[tool_calls: {calls}]" if text else f"[tool_calls: {calls}]"
+    return text or None

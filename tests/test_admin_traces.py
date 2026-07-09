@@ -3,6 +3,8 @@ the admin gate, listing sessions with filters/pagination, and the session
 detail view's span/score waterfall. Rows are seeded directly through the
 shared in-memory session, same as `test_admin.py`/`test_trace_store.py`."""
 
+import pytest
+
 from storages import TraceSessionKind
 from tests.factories import make_trace_score, make_trace_session, make_trace_span
 
@@ -107,6 +109,46 @@ async def test_get_session_returns_detail_with_spans_and_scores(
     assert body["spans"][0]["cost_usd"] == 0.002
     assert len(body["scores"]) == 1
     assert body["scores"][0]["name"] == "prompt_version"
+    # Roll-up totals are computed live from `trace_spans`, not read off
+    # `TraceSession`'s own (always-null) columns — see
+    # `TraceStore.aggregate_for_sessions`.
+    assert body["span_count"] == 1
+    assert body["total_cost_usd"] == 0.002
+
+
+async def test_list_sessions_includes_live_span_aggregates(
+    client, admin_headers, db_session_factory
+):
+    session_id = await _seed_session(db_session_factory, kind=TraceSessionKind.CHAT)
+    await _seed_span(
+        db_session_factory,
+        session_id=session_id,
+        name="model_attempt",
+        kind="MODEL_ATTEMPT",
+        input_tokens=100,
+        output_tokens=20,
+        cost_usd=0.002,
+    )
+    await _seed_span(db_session_factory, session_id=session_id, name="chat_reply")
+
+    response = await client.get("/admin/sessions", headers=admin_headers)
+    assert response.status_code == 200
+    item = response.json()["items"][0]
+    assert item["span_count"] == 2
+    assert item["total_cost_usd"] == pytest.approx(0.002)
+    assert item["total_tokens"] == 120
+
+
+async def test_list_sessions_session_with_no_spans_has_zero_count(
+    client, admin_headers, db_session_factory
+):
+    await _seed_session(db_session_factory, kind=TraceSessionKind.CHAT)
+
+    response = await client.get("/admin/sessions", headers=admin_headers)
+    item = response.json()["items"][0]
+    assert item["span_count"] == 0
+    assert item["total_cost_usd"] is None
+    assert item["total_tokens"] is None
 
 
 async def test_get_missing_session_404s(client, admin_headers):

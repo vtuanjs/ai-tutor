@@ -1,5 +1,6 @@
 import { Descriptions, Drawer, Flex, Tag, Typography } from "antd";
 import type { SpanSummary } from "../../../lib/types";
+import { splitSpanAttributes } from "../_logic/spanAttributes";
 
 const SPAN_KIND_COLORS: Record<string, string> = {
   GATEWAY_CALL: "geekblue",
@@ -26,7 +27,7 @@ export default function SpanDrawer({
 }) {
   if (!span) return null;
 
-  const { input, output, ...rest } = span.attributes;
+  const { input, output, metadata, rest } = splitSpanAttributes(span.attributes);
 
   return (
     <Drawer
@@ -90,6 +91,22 @@ export default function SpanDrawer({
           <div>
             <Typography.Text type="secondary">Output</Typography.Text>
             <pre style={{ whiteSpace: "pre-wrap", margin: 0 }}>{String(output)}</pre>
+          </div>
+        )}
+        {Object.keys(metadata).length > 0 && (
+          <div>
+            <Typography.Text type="secondary">Metadata</Typography.Text>
+            <Descriptions
+              bordered
+              size="small"
+              column={1}
+              style={{ marginTop: 4 }}
+              items={Object.entries(metadata).map(([key, value]) => ({
+                key,
+                label: key,
+                children: value,
+              }))}
+            />
           </div>
         )}
         {Object.keys(rest).length > 0 && (

@@ -35,8 +35,10 @@ from ai_gateway.client_factory import build_chat_model, parse_provider, structur
 from ai_gateway.errors import AllProvidersFailedError
 from ai_gateway.message_utils import (
     apply_prompt_caching,
+    format_messages_for_trace,
     messages_have_image,
     prompt_chars,
+    result_text,
     usage_from_result,
     wrap_tool_outputs,
 )
@@ -162,6 +164,7 @@ class AIGateway:
         ceiling — see `models.py`.
         """
         chars = prompt_chars(messages)
+        trace_input = format_messages_for_trace(messages)
         candidates = candidate_models(
             self._settings,
             model_chain,
@@ -181,7 +184,7 @@ class AIGateway:
                 messages, model_chain=candidates, temperature=temperature, schema=schema
             )
             if cached is not None:
-                self._tracer.on_cache_hit(candidates)
+                self._tracer.on_cache_hit(candidates, input=trace_input, output=result_text(cached))
                 return cached
 
         self._tracer.on_call_start(candidates, prompt_chars=chars)
@@ -222,6 +225,7 @@ class AIGateway:
                         "failure",
                         latency_ms=(time.monotonic() - start) * 1000,
                         error=f"{type(exc).__name__}: {exc}",
+                        input=trace_input,
                     )
                 )
                 logger.warning("Model %s failed, trying next in chain: %s", model_id, exc)
@@ -239,6 +243,8 @@ class AIGateway:
                     input_tokens=input_tokens,
                     output_tokens=output_tokens,
                     cost_usd=estimate_cost_usd(model_id, input_tokens, output_tokens),
+                    input=trace_input,
+                    output=result_text(result),
                 )
             )
             self._tracer.on_call_end(succeeded=True, attempts=len(attempts) + 1)
@@ -290,6 +296,7 @@ class AIGateway:
         yielded, matching the pre-tools contract.
         """
         chars = prompt_chars(messages)
+        trace_input = format_messages_for_trace(messages)
         candidates = candidate_models(
             self._settings,
             model_chain,
@@ -348,6 +355,8 @@ class AIGateway:
                         latency_ms=(time.monotonic() - start) * 1000,
                         ttft_ms=ttft_ms,
                         error=f"{type(exc).__name__}: {exc}",
+                        input=trace_input,
+                        output=result_text(accumulated) if accumulated else None,
                     )
                 )
                 if emitted:
@@ -366,6 +375,8 @@ class AIGateway:
                     "success",
                     latency_ms=(time.monotonic() - start) * 1000,
                     ttft_ms=ttft_ms,
+                    input=trace_input,
+                    output=result_text(accumulated) if accumulated else None,
                 )
             )
             self._tracer.on_call_end(succeeded=True, attempts=len(attempts) + 1)

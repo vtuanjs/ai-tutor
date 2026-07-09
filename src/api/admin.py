@@ -261,16 +261,34 @@ async def get_eval_run(
     )
 
 
+def _with_aggregate(summary: SessionSummary, aggregate: dict | None) -> SessionSummary:
+    """Overlay real span/cost/token totals (computed live from `trace_spans`)
+    onto a `SessionSummary` built from `TraceSession`'s own roll-up columns,
+    which are always `None`/`0` — see `TraceStore.aggregate_for_sessions`."""
+    if aggregate is None:
+        return summary.model_copy(update={"span_count": 0})
+    return summary.model_copy(update=aggregate)
+
+
 @router.get("/sessions", response_model=SessionPage)
 async def list_sessions(
     kind: TraceSessionKind | None = Query(None),
     user_id: int | None = Query(None),
     limit: int = Query(DEFAULT_SESSION_LIST_LIMIT, ge=1, le=100),
     offset: int = Query(0, ge=0),
-    store: SessionStore = Depends(get_session_store_dep),
+    session_store: SessionStore = Depends(get_session_store_dep),
+    trace_store: TraceStore = Depends(get_trace_store_dep),
 ) -> SessionPage:
-    rows, has_more = await store.list(kind=kind, user_id=user_id, limit=limit, offset=offset)
-    items = [SessionSummary.model_validate(row, from_attributes=True) for row in rows]
+    rows, has_more = await session_store.list(
+        kind=kind, user_id=user_id, limit=limit, offset=offset
+    )
+    aggregates = await trace_store.aggregate_for_sessions([row.id for row in rows])
+    items = [
+        _with_aggregate(
+            SessionSummary.model_validate(row, from_attributes=True), aggregates.get(row.id)
+        )
+        for row in rows
+    ]
     return SessionPage(items=items, has_more=has_more)
 
 
@@ -285,8 +303,12 @@ async def get_session_detail(
         raise _SESSION_NOT_FOUND
     spans = await trace_store.spans_for_session(session_id)
     scores = await trace_store.scores_for_session(session_id)
+    aggregates = await trace_store.aggregate_for_sessions([session_id])
+    summary = _with_aggregate(
+        SessionSummary.model_validate(session, from_attributes=True), aggregates.get(session_id)
+    )
     return SessionDetail(
-        **SessionSummary.model_validate(session, from_attributes=True).model_dump(),
+        **summary.model_dump(),
         spans=[SpanSummary.model_validate(row, from_attributes=True) for row in spans],
         scores=[ScoreSummary.model_validate(row, from_attributes=True) for row in scores],
     )

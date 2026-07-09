@@ -84,7 +84,25 @@ def configure(
     real `storages.providers.get_trace_store`/`get_session_store` factories;
     tests call this directly with factories bound to the in-memory SQLite
     fixture so no module stays wired to a real Postgres connection between
-    test runs."""
+    test runs.
+
+    Also registers the provider as OTel's *global* one
+    (`trace.set_tracer_provider`) — `ai_gateway.tracing.OtelTracer` (a
+    standalone package that must not import this one, see
+    `.claude/rules/architecture.md`) has no other way to reach this
+    provider; its default constructor arg is exactly
+    `opentelemetry.trace.get_tracer(...)`, the global-lookup API, per that
+    class's own docstring ("forwards to whatever TracerProvider is
+    registered globally"). Without this call every `model_attempt`/
+    `cache_hit` span `OtelTracer` emits binds to the ambient no-op provider
+    and is silently dropped — never reaching `PostgresSpanProcessor`, so
+    `/admin` traces never show a model call, only the `FLOW_METHOD`/`TOOL`
+    spans created directly through this module's own `_tracer()`. OTel's
+    global registration is set-once-per-process (a second call just logs a
+    warning and is ignored) — fine for the real lazy-once-per-app-lifetime
+    call this function is designed for; `tests/test_otel_tracing.py`'s
+    `_reset_otel_state` fixture resets the OTel-internal globals too, so
+    each test still gets its own registered provider."""
     global _provider, _trace_store_factory, _session_store_factory
 
     if trace_store_factory is None:
@@ -101,6 +119,7 @@ def configure(
     provider = TracerProvider(resource=Resource.create({"service.name": _TRACER_NAME}))
     provider.add_span_processor(PostgresSpanProcessor(trace_store_factory))
     _provider = provider
+    trace.set_tracer_provider(provider)
 
 
 def _ensure_configured() -> TracerProvider | None:
@@ -271,11 +290,14 @@ async def open_session(
     best-effort, same as every other function here: a tracing outage must
     never block the request it's wrapping. Roll-up aggregates
     (`total_cost_usd`/`total_tokens`/`span_count`) are left `None`/`0` on
-    close for now — spans/scores are written by fire-and-forget background
-    tasks that may still be in flight when the session closes, so an
-    accurate count isn't available synchronously; a real rollup is future
-    work (P6, once `/admin` needs it) rather than a `finish()` polling loop
-    here."""
+    close deliberately, not just left over from an earlier cut: spans/scores
+    are written by fire-and-forget background tasks that may still be in
+    flight when the session closes, so a `finish()`-time count is never
+    reliable. `/admin` doesn't read these columns — `GET /admin/sessions*`
+    computes the same aggregates live from `trace_spans`
+    (`TraceStore.aggregate_for_sessions`, a `SUM`/`COUNT ... GROUP BY
+    session_id` query) at read time instead, once every write has long since
+    landed."""
     if not _enabled():
         yield None
         return

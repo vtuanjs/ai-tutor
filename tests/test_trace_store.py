@@ -210,3 +210,84 @@ class TestSpansAndScores:
             ]
         )
         assert await traces.scores_for_session(b.id) == []
+
+    async def test_aggregate_for_sessions_sums_cost_and_tokens_counts_all_spans(
+        self, sessions, traces
+    ):
+        session = await _new_session(sessions)
+        await traces.add_spans(
+            [
+                TraceSpan(
+                    id="span-attempt-1",
+                    session_id=session.id,
+                    name="model_attempt",
+                    kind=SpanKind.MODEL_ATTEMPT,
+                    input_tokens=100,
+                    output_tokens=20,
+                    cost_usd=0.002,
+                ),
+                TraceSpan(
+                    id="span-attempt-2",
+                    session_id=session.id,
+                    name="model_attempt",
+                    kind=SpanKind.MODEL_ATTEMPT,
+                    input_tokens=50,
+                    output_tokens=10,
+                    cost_usd=0.001,
+                ),
+                TraceSpan(
+                    id="span-flow",
+                    session_id=session.id,
+                    name="chat_reply",
+                    kind=SpanKind.FLOW_METHOD,
+                ),
+            ]
+        )
+
+        aggregates = await traces.aggregate_for_sessions([session.id])
+
+        agg = aggregates[session.id]
+        assert agg["span_count"] == 3
+        assert agg["total_cost_usd"] == pytest.approx(0.003)
+        assert agg["total_tokens"] == 180
+
+    async def test_aggregate_for_sessions_none_when_no_span_carries_a_value(self, sessions, traces):
+        session = await _new_session(sessions)
+        await traces.add_spans(
+            [
+                TraceSpan(
+                    id="span-flow",
+                    session_id=session.id,
+                    name="chat_reply",
+                    kind=SpanKind.FLOW_METHOD,
+                )
+            ]
+        )
+
+        aggregates = await traces.aggregate_for_sessions([session.id])
+
+        agg = aggregates[session.id]
+        assert agg["span_count"] == 1
+        assert agg["total_cost_usd"] is None
+        assert agg["total_tokens"] is None
+
+    async def test_aggregate_for_sessions_scoped_to_requested_ids(self, sessions, traces):
+        a = await _new_session(sessions)
+        b = await _new_session(sessions)
+        await traces.add_spans(
+            [
+                TraceSpan(
+                    id="span-a", session_id=a.id, name="chat_reply", kind=SpanKind.FLOW_METHOD
+                ),
+                TraceSpan(
+                    id="span-b", session_id=b.id, name="chat_reply", kind=SpanKind.FLOW_METHOD
+                ),
+            ]
+        )
+
+        aggregates = await traces.aggregate_for_sessions([a.id])
+
+        assert set(aggregates) == {a.id}
+
+    async def test_aggregate_for_sessions_empty_ids_returns_empty_dict(self, traces):
+        assert await traces.aggregate_for_sessions([]) == {}

@@ -27,7 +27,7 @@ Work through the layers bottom-up. Use `hint` as the reference implementation at
 
 7. **Settings** (`src/ai_tutor/settings.py`) — give the task a weight in `task_weights` (light = cheap/simple, standard = default, heavy = needs the strongest models). Grant tools in `task_tools` only if the capability should call them. If the capability takes free-form user input, consider granting input guardrails in `task_guardrails` (registry: `ai_gateway/guardrails/__init__.py`).
 
-8. **API** (`src/ai_tutor/api/app.py`) — request model + endpoint following `POST /tutor/hints`; map `AllProvidersFailedError` → 503 via `_invoke`. If the capability should accept an uploaded image, follow the hints/solution pattern: optional `image_path` on the request, hydrated via `_hydrate_image_url` into a `data:` URI state field, with the module's `render_input` returning a multimodal content list.
+8. **API** (`src/api/app.py`) — request model + endpoint following `POST /tutor/hints`; map `AllProvidersFailedError` → 503 via `_invoke`. If the capability should accept an uploaded image, follow the hints/solution pattern: optional `image_path` on the request, hydrated via `_hydrate_image_url` into a `data:` URI state field, with the module's `render_input` returning a multimodal content list.
 
 9. **Tests** — extend `tests/test_graph.py` (routing + validation, stub the flow) and add module/flow tests with `ScriptedGateway` if there's logic beyond a single call. Consider adding an `EvalCase` for the new capability in `evals/__main__.py` — CI's eval job gates on `CRITERION_THRESHOLDS`.
 

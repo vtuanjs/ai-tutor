@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { getJSON } from "../../../lib/api";
 import type { SessionPage, SessionSummary } from "../../../lib/types";
 
@@ -53,28 +53,25 @@ export function useThreadSessions() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    let cancelled = false;
-    async function load() {
-      setLoading(true);
-      setError(null);
-      try {
-        const params = new URLSearchParams({ kind: "CHAT", limit: String(FETCH_LIMIT) });
-        const page = await getJSON<SessionPage>(`/admin/sessions?${params.toString()}`);
-        if (!cancelled) setGroups(groupByThread(page.items));
-      } catch (err) {
-        if (!cancelled) setError(String(err));
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const params = new URLSearchParams({ kind: "CHAT", limit: String(FETCH_LIMIT) });
+      const page = await getJSON<SessionPage>(`/admin/sessions?${params.toString()}`);
+      setGroups(groupByThread(page.items));
+    } catch (err) {
+      setError(String(err));
+    } finally {
+      setLoading(false);
     }
-    load();
-    return () => {
-      cancelled = true;
-    };
   }, []);
 
-  return { groups, loading, error };
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  return { groups, loading, error, reload: load };
 }
 
 // Same fetch-and-group as useThreadSessions, narrowed to one thread — backs
@@ -85,29 +82,24 @@ export function useThreadDetail(threadId: string) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    let cancelled = false;
-    async function load() {
-      setLoading(true);
-      setError(null);
-      try {
-        const params = new URLSearchParams({ kind: "CHAT", limit: String(FETCH_LIMIT) });
-        const page = await getJSON<SessionPage>(`/admin/sessions?${params.toString()}`);
-        if (!cancelled) {
-          const groups = groupByThread(page.items);
-          setGroup(groups.find((g) => g.threadId === threadId) ?? null);
-        }
-      } catch (err) {
-        if (!cancelled) setError(String(err));
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const params = new URLSearchParams({ kind: "CHAT", limit: String(FETCH_LIMIT) });
+      const page = await getJSON<SessionPage>(`/admin/sessions?${params.toString()}`);
+      const groups = groupByThread(page.items);
+      setGroup(groups.find((g) => g.threadId === threadId) ?? null);
+    } catch (err) {
+      setError(String(err));
+    } finally {
+      setLoading(false);
     }
-    load();
-    return () => {
-      cancelled = true;
-    };
   }, [threadId]);
 
-  return { group, loading, error };
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  return { group, loading, error, reload: load };
 }

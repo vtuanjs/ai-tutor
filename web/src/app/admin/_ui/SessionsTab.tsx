@@ -1,4 +1,5 @@
-import { Alert, Table, Typography } from "antd";
+import { ReloadOutlined } from "@ant-design/icons";
+import { Alert, Button, Flex, Table, Typography } from "antd";
 import type { ColumnsType } from "antd/es/table";
 import { useNavigate } from "react-router-dom";
 import { type ThreadGroup, useThreadSessions } from "../_logic/useThreadSessions";
@@ -9,7 +10,7 @@ import { type ThreadGroup, useThreadSessions } from "../_logic/useThreadSessions
 // clicking a trace there opens a Drawer (TraceDrawer), same as Langfuse.
 export default function SessionsTab() {
   const navigate = useNavigate();
-  const { groups, loading, error } = useThreadSessions();
+  const { groups, loading, error, reload } = useThreadSessions();
 
   const columns: ColumnsType<ThreadGroup> = [
     {
@@ -52,9 +53,14 @@ export default function SessionsTab() {
 
   return (
     <>
-      <Typography.Title level={3} style={{ margin: 0, marginBottom: 16 }}>
-        Sessions
-      </Typography.Title>
+      <Flex align="center" justify="space-between" style={{ marginBottom: 16 }}>
+        <Typography.Title level={3} style={{ margin: 0 }}>
+          Sessions
+        </Typography.Title>
+        <Button icon={<ReloadOutlined />} onClick={reload} loading={loading}>
+          Refresh
+        </Button>
+      </Flex>
 
       {error && <Alert type="error" message={error} showIcon style={{ marginBottom: 16 }} />}
 

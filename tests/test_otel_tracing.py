@@ -6,8 +6,10 @@ seam (ADR 0008). No real Postgres/network: spans/scores are written through
 import asyncio
 from contextlib import asynccontextmanager
 
+import opentelemetry.trace as otel_trace_api
 import pytest
-from langchain_core.messages import AIMessage
+from langchain_core.messages import AIMessage, HumanMessage
+from opentelemetry.util._once import Once
 
 from ai_tutor.agents.ai_tutor.context import TutorContext
 from ai_tutor.agents.ai_tutor.flows.tutor_flow import TutorFlow
@@ -16,7 +18,7 @@ from ai_tutor.modules.hint import HintOutput
 from observability import otel
 from storages.postgres.models import SpanKind, TraceSession, TraceSessionKind
 from storages.postgres.store import PostgresSessionStore, PostgresTraceStore
-from tests.test_tool_loop import ScriptedGateway
+from tests.test_tool_loop import ScriptedGateway, tool_call_message
 
 
 async def _drain_background_writes(before: set):
@@ -30,6 +32,19 @@ async def _drain_background_writes(before: set):
         await asyncio.gather(*new_tasks)
 
 
+def _reset_global_tracer_provider() -> None:
+    """`otel.configure()` now registers its provider as OTel's process-global
+    one (`trace.set_tracer_provider`) so `ai_gateway.tracing.OtelTracer`'s
+    default `get_tracer()` can find it — but the OTel SDK only honors the
+    *first* `set_tracer_provider` call per process (later calls just log a
+    warning and no-op). Reset the SDK's own globals between tests too, or
+    only the first test to call `configure()` would ever actually register,
+    and every later test's spans would silently bind to that first test's
+    (by-then-closed) store."""
+    otel_trace_api._TRACER_PROVIDER = None
+    otel_trace_api._TRACER_PROVIDER_SET_ONCE = Once()
+
+
 @pytest.fixture(autouse=True)
 def _reset_otel_state():
     """Every test starts from a clean slate — `configure()` mutates module
@@ -37,10 +52,12 @@ def _reset_otel_state():
     otel._provider = None
     otel._trace_store_factory = None
     otel._session_store_factory = None
+    _reset_global_tracer_provider()
     yield
     otel._provider = None
     otel._trace_store_factory = None
     otel._session_store_factory = None
+    _reset_global_tracer_provider()
 
 
 @pytest.fixture
@@ -244,6 +261,102 @@ class TestEnabledWritesSpansAndScores:
         otel.score_current_trace(name="cost_usd", value=0.05)  # no session bound, must not raise
 
 
+class TestGlobalTracerProviderWiring:
+    """Regression coverage for the bug where `ai_gateway.tracing.OtelTracer`'s
+    spans (`model_attempt`/`cache_hit`) never reached `trace_spans`:
+    `configure()` built a `TracerProvider` but never registered it as OTel's
+    process-global one, so `OtelTracer`'s default `get_tracer()` (a
+    standalone package — it can't import this module to get the provider
+    directly) resolved to the ambient no-op provider and silently dropped
+    every span it created."""
+
+    async def test_configure_registers_the_global_tracer_provider(
+        self, monkeypatch, sqlite_trace_store_factory
+    ):
+        monkeypatch.setenv(otel._ENV_FLAG, "1")
+        otel.configure(trace_store_factory=sqlite_trace_store_factory)
+        assert otel_trace_api.get_tracer_provider() is otel._provider
+
+    async def test_ai_gateway_otel_tracer_spans_land_in_store(
+        self, monkeypatch, sqlite_trace_store_factory, session_row
+    ):
+        from ai_gateway.tracing import CallEvent, OtelTracer
+
+        monkeypatch.setenv(otel._ENV_FLAG, "1")
+        otel.configure(trace_store_factory=sqlite_trace_store_factory)
+
+        # Same default construction `get_gateway()` uses — no explicit
+        # tracer, so it resolves through the global lookup this test exists
+        # to verify.
+        tracer = OtelTracer()
+        token = otel.set_current_session(session_row.id)
+        before = asyncio.all_tasks()
+        try:
+            tracer.on_attempt(
+                CallEvent(
+                    model_id="openrouter:openai/gpt-4o",
+                    provider="openrouter",
+                    outcome="success",
+                    input_tokens=10,
+                    output_tokens=5,
+                    cost_usd=0.001,
+                )
+            )
+            await _drain_background_writes(before)
+        finally:
+            otel.reset_current_session(token)
+
+        async with sqlite_trace_store_factory() as store:
+            rows = await store.spans_for_session(session_row.id)
+        assert len(rows) == 1
+        assert rows[0].kind == SpanKind.MODEL_ATTEMPT
+        assert rows[0].model_id == "openrouter:openai/gpt-4o"
+        assert rows[0].cost_usd == pytest.approx(0.001)
+
+
+class TestToolRoutingSpanMetadata:
+    """Regression coverage for the vector-search-candidates trace gap: Layer
+    1a/Layer 2 (`ai_tutor.tools.router.ToolRouter`) only ever showed the
+    final domain/tool pick, never what the embedding search actually
+    returned as candidates before Layer 1b confirmed (or rejected) one."""
+
+    async def test_domain_and_tool_candidates_land_on_the_current_span(
+        self, monkeypatch, sqlite_trace_store_factory, session_row
+    ):
+        from ai_tutor.modules.router import RouterOutput
+        from ai_tutor.tools.router import ToolRouter
+        from tests.test_tool_router import ScriptedGateway, _stub_layers
+
+        monkeypatch.setenv(otel._ENV_FLAG, "1")
+        otel.configure(trace_store_factory=sqlite_trace_store_factory)
+        _stub_layers(
+            monkeypatch, domain_candidates=["math", "physics"], tool_names=["is_prime", "calculate"]
+        )
+        gw = ScriptedGateway([RouterOutput(reasoning="r", domain_id="math", confidence=0.9)])
+
+        @otel.observe(name="tool_routing_test")
+        async def run():
+            return await ToolRouter(gateway=gw).select_tools(query="is 7 prime?")
+
+        token = otel.set_current_session(session_row.id)
+        before = asyncio.all_tasks()
+        try:
+            selection = await run()
+            await _drain_background_writes(before)
+        finally:
+            otel.reset_current_session(token)
+
+        assert selection.domain_matched is True
+
+        async with sqlite_trace_store_factory() as store:
+            spans = await store.spans_for_session(session_row.id)
+        span = next(s for s in spans if s.name == "tool_routing_test")
+        assert span.attributes["metadata.domain_candidates"] == "['math', 'physics']"
+        assert span.attributes["metadata.tool_candidates"] == "['is_prime', 'calculate']"
+        assert span.attributes["metadata.router_domain_id"] == "math"
+        assert span.attributes["metadata.router_confidence"] == "0.9"
+
+
 class TestSessionAssembly:
     """P4.4: a live flow run (through `open_session`, exactly as
     `api.service.invoke_graph`/`stream_chat_events` use it) produces
@@ -283,3 +396,39 @@ class TestSessionAssembly:
         assert session.ended_at is not None
         assert any("generate_hints" in s.name for s in spans)
         assert any(sc.name == "prompt_version" for sc in scores)
+
+    async def test_chat_tool_call_span_stamps_tool_name_and_io(
+        self, monkeypatch, file_trace_store_factory, file_session_store_factory
+    ):
+        """A tool-call span must be renamed off the generic `@observe`
+        default to identify which tool actually ran (`TutorFlow.
+        _execute_tool`), with the raw args/result attached as input/output —
+        the trace-waterfall gap `admin` sessions previously had no visibility
+        into (a span literally named "tool_call" with no attributes)."""
+        monkeypatch.setenv(otel._ENV_FLAG, "1")
+        otel.configure(
+            trace_store_factory=file_trace_store_factory,
+            session_store_factory=file_session_store_factory,
+        )
+
+        gateway = ScriptedGateway([tool_call_message(), AIMessage(content="The answer is 20.")])
+        state = TutorState(
+            routing_command=RoutingCommand.CHAT,
+            messages=[HumanMessage(content="What is sqrt(144) + 8?")],
+        )
+        context = TutorContext(chat_tool_names=["calculate", "solve_equation"])
+        flow = TutorFlow(state, context, gateway=gateway)
+
+        before = asyncio.all_tasks()
+        async with otel.open_session(TraceSessionKind.CHAT) as session_id:
+            await flow.chat_reply()
+        await _drain_background_writes(before)
+
+        async with file_trace_store_factory() as store:
+            spans = await store.spans_for_session(session_id)
+
+        tool_span = next(s for s in spans if s.kind == SpanKind.TOOL)
+        assert tool_span.name == "tool_call:calculate"
+        assert tool_span.attributes["metadata.tool_name"] == "calculate"
+        assert "sqrt(144)" in tool_span.attributes["input"]
+        assert tool_span.attributes["output"] == "20"

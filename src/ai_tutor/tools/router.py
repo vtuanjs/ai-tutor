@@ -63,7 +63,7 @@ from ai_tutor.modules.router import (
     ToolDomainChoice,
     default_router_config,
 )
-from observability.otel import score_current_trace
+from observability.otel import score_current_trace, update_current_span
 from ai_tutor.settings import get_settings as get_tutor_settings
 from ai_tutor.status import StatusStage, emit_status
 from ai_tutor.task_type import TaskType
@@ -127,11 +127,17 @@ class ToolSelection:
     paths (escalation-only) and for the `raw_tool_names` bypass. A caller can
     use it to force a tool call (`tool_choice="required"`) when a weak model
     would otherwise ignore the mandatory-tool instruction and answer from its
-    own (unreliable) arithmetic."""
+    own (unreliable) arithmetic.
+
+    `domain` is the matched `ToolDomain` when `domain_matched` is True, else
+    `None` — threaded down into each tool-call span (`TutorFlow._execute_tool`)
+    so a trace shows which domain Layer 1+2 resolved to, not just that some
+    domain matched."""
 
     tools: list[BaseTool] = field(default_factory=list)
     notice: str | None = None
     domain_matched: bool = False
+    domain: ToolDomain | None = None
 
 
 class ToolRouter:
@@ -167,7 +173,7 @@ class ToolRouter:
             # escalation rather than binding the whole domain unfiltered.
             return ToolSelection(tools=[escalation])
 
-        return ToolSelection(tools=[*tools, escalation], domain_matched=True)
+        return ToolSelection(tools=[*tools, escalation], domain_matched=True, domain=domain)
 
     async def _classify(self, query: str) -> ToolDomain | None:
         candidates = await self._retrieve_domain_candidates(query)
@@ -191,6 +197,9 @@ class ToolRouter:
             logger.warning("tool router: confirmation unavailable, domain not found: %s", exc)
             _emit_router_degraded(RouterDegradedCause.CONFIRM_UNAVAILABLE)
             return None
+        update_current_span(
+            metadata={"router_domain_id": output.domain_id, "router_confidence": output.confidence}
+        )
         if not output.domain_id:
             return None
         if output.confidence < settings.router_confidence_threshold:
@@ -220,14 +229,20 @@ class ToolRouter:
             _emit_router_degraded(RouterDegradedCause.DOMAIN_CATALOG_ERROR)
             return []
         by_value = {g.value: g for g in ToolDomain}
-        return [by_value[name] for name in names if name in by_value]
+        candidates = [by_value[name] for name in names if name in by_value]
+        # The raw Layer 1a vector-search result, before Layer 1b confirms
+        # (or rejects) one of these — without this, only the final pick was
+        # ever visible in a trace, never what the embedding search actually
+        # surfaced as candidates.
+        update_current_span(metadata={"domain_candidates": [c.value for c in candidates]})
+        return candidates
 
     async def _retrieve(self, query: str, domain: ToolDomain) -> list[str]:
         settings = get_tutor_settings()
         try:
             embedding = await embed_text(query)
             async with get_tool_catalog_store() as store:
-                return await store.retrieve(
+                names = await store.retrieve(
                     domain_id=domain.value,
                     embedding=embedding,
                     limit=settings.tool_retrieval_limit,
@@ -236,3 +251,8 @@ class ToolRouter:
             logger.warning("tool router: catalog retrieval failed, falling back: %s", exc)
             _emit_router_degraded(RouterDegradedCause.TOOL_CATALOG_ERROR)
             return []
+        # Layer 2's raw vector-search result within the matched domain,
+        # before `TOOL_REGISTRY` resolves names back to live tools — same
+        # "show the candidates, not just the pick" gap as Layer 1a.
+        update_current_span(metadata={"tool_candidates": names})
+        return names

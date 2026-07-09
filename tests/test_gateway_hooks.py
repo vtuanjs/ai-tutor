@@ -65,8 +65,10 @@ class RecordingTracer:
     def on_call_end(self, *, succeeded, attempts):
         self.events.append(("end", succeeded, attempts))
 
-    def on_cache_hit(self, model_chain):
+    def on_cache_hit(self, model_chain, *, input=None, output=None):
         self.events.append(("cache_hit", list(model_chain)))
+        self.cache_hit_input = input
+        self.cache_hit_output = output
 
 
 async def test_cache_hit_skips_model_call():
@@ -286,6 +288,9 @@ async def test_logging_tracer_emits_structured_events(caplog):
     attempt = events[1]
     assert attempt["model_id"] == "openai:gpt-4o-mini"
     assert attempt["outcome"] == "success"
+    # Full prompt/reply text lives on the OTel span, never in plaintext logs.
+    assert "input" not in attempt
+    assert "output" not in attempt
 
 
 async def test_logging_tracer_emits_cache_hit_event(caplog):
@@ -358,13 +363,43 @@ async def test_otel_tracer_emits_model_attempt_span_with_cost():
     await gateway.chat("hi", model_chain=[model_id])
 
     spans = exporter.get_finished_spans()
-    assert len(spans) == 1
-    span = spans[0]
-    assert span.name == "model_attempt"
+    # One `gateway_call` span bounding the fallback-chain attempt sequence,
+    # plus one `model_attempt` span nested under it for this call's single
+    # candidate.
+    assert {s.name for s in spans} == {"gateway_call", "model_attempt"}
+    span = next(s for s in spans if s.name == "model_attempt")
     assert span.attributes["model_id"] == model_id
     assert span.attributes["outcome"] == "success"
     # GPT_4O_MINI pricing: $0.15/$0.60 per million input/output tokens.
     assert span.attributes["cost_usd"] == pytest.approx(0.75)
+    call_span = next(s for s in spans if s.name == "gateway_call")
+    assert call_span.attributes["outcome"] == "success"
+    assert call_span.attributes["attempts"] == 1
+
+
+async def test_otel_tracer_model_attempt_span_carries_input_and_output():
+    # Regression coverage: a `model_attempt` span must show the exact
+    # prompt an attempt saw (system prompt included, not just the flow-level
+    # summary `observability.otel.update_current_observation` captures) and
+    # the parsed reply — the "missing system prompt"/"no input, output"
+    # trace gaps.
+    otel_tracer, exporter = _in_memory_tracer()
+    tracer = OtelTracer(tracer=otel_tracer)
+    model_id = Provider.OPENAI.model_id(Model.GPT_4O_MINI)
+    gateway = make_gateway({model_id: FakeClient(reply="It's 4.")})
+    gateway._tracer = tracer
+
+    from langchain_core.messages import HumanMessage, SystemMessage
+
+    await gateway.chat(
+        [SystemMessage(content="You are a tutor."), HumanMessage(content="What is 2+2?")],
+        model_chain=[model_id],
+    )
+
+    span = next(s for s in exporter.get_finished_spans() if s.name == "model_attempt")
+    assert "You are a tutor." in span.attributes["input"]
+    assert "What is 2+2?" in span.attributes["input"]
+    assert span.attributes["output"] == "It's 4."
 
 
 async def test_otel_tracer_omits_cost_attribute_when_cost_is_none():
@@ -375,7 +410,8 @@ async def test_otel_tracer_omits_cost_attribute_when_cost_is_none():
 
     await gateway.chat("hi", model_chain=["openai:gpt-4o-mini"])
 
-    span = exporter.get_finished_spans()[0]
+    spans = exporter.get_finished_spans()
+    span = next(s for s in spans if s.name == "model_attempt")
     assert "cost_usd" not in span.attributes
 
 
@@ -391,6 +427,11 @@ async def test_otel_tracer_emits_cache_hit_span():
     spans = exporter.get_finished_spans()
     assert len(spans) == 1
     assert spans[0].name == "cache_hit"
+    # A cache hit skips the model call entirely — without `input`/`output`
+    # on the span, "what got served from cache" is invisible in the trace.
+    assert spans[0].attributes["input"] == "hi"
+    assert spans[0].attributes["output"] == "cached"
+    assert list(spans[0].attributes["model_chain"]) == ["openai:gpt-4o-mini"]
 
 
 async def test_otel_tracer_failure_is_swallowed(monkeypatch):

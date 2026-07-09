@@ -2,6 +2,7 @@ import { Alert, Descriptions, Drawer, Flex, Spin, Table, Tag, Typography } from 
 import type { ColumnsType } from "antd/es/table";
 import type { ScoreSummary, SpanSummary } from "../../../lib/types";
 import { useSessionDetail } from "../_logic/useSessionDetail";
+import { splitSpanAttributes } from "../_logic/spanAttributes";
 
 const SPAN_KIND_COLORS: Record<string, string> = {
   GATEWAY_CALL: "geekblue",
@@ -147,6 +148,11 @@ export default function TraceDrawer({
             <Descriptions.Item label="Thread">{detail.thread_id || "—"}</Descriptions.Item>
             <Descriptions.Item label="User">{detail.user_id ?? "—"}</Descriptions.Item>
             <Descriptions.Item label="Request">{detail.request_id || "—"}</Descriptions.Item>
+            <Descriptions.Item label="Spans">{detail.span_count}</Descriptions.Item>
+            <Descriptions.Item label="Cost">
+              {detail.total_cost_usd == null ? "—" : `$${detail.total_cost_usd.toFixed(4)}`}
+            </Descriptions.Item>
+            <Descriptions.Item label="Tokens">{detail.total_tokens ?? "—"}</Descriptions.Item>
           </Descriptions>
 
           <Typography.Title level={5} style={{ margin: 0 }}>
@@ -161,7 +167,7 @@ export default function TraceDrawer({
             expandable={{
               rowExpandable: (span) => Object.keys(span.attributes).length > 0,
               expandedRowRender: (span) => {
-                const { input, output, ...rest } = span.attributes;
+                const { input, output, metadata, rest } = splitSpanAttributes(span.attributes);
                 return (
                   <Flex vertical gap={8}>
                     {input !== undefined && (
@@ -176,10 +182,29 @@ export default function TraceDrawer({
                         <pre style={{ whiteSpace: "pre-wrap", margin: 0 }}>{String(output)}</pre>
                       </div>
                     )}
+                    {Object.keys(metadata).length > 0 && (
+                      <div>
+                        <Typography.Text type="secondary">Metadata</Typography.Text>
+                        <Descriptions
+                          bordered
+                          size="small"
+                          column={1}
+                          style={{ marginTop: 4 }}
+                          items={Object.entries(metadata).map(([key, value]) => ({
+                            key,
+                            label: key,
+                            children: value,
+                          }))}
+                        />
+                      </div>
+                    )}
                     {Object.keys(rest).length > 0 && (
-                      <pre style={{ whiteSpace: "pre-wrap", margin: 0 }}>
-                        {JSON.stringify(rest, null, 2)}
-                      </pre>
+                      <div>
+                        <Typography.Text type="secondary">Attributes</Typography.Text>
+                        <pre style={{ whiteSpace: "pre-wrap", margin: 0 }}>
+                          {JSON.stringify(rest, null, 2)}
+                        </pre>
+                      </div>
                     )}
                   </Flex>
                 );

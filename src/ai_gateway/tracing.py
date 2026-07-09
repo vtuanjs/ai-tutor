@@ -18,8 +18,14 @@ handlers/formatters/context filters (request/thread/user id) the host app
 already attached to the root logger. `event.error` is redacted with
 `pkg.utils.redact_pii` (the same pattern set `ai_gateway.guardrails.PIIRedactor`
 uses) before it's logged, in case a provider ever echoes part of the input
-back in an error message — CallEvent otherwise carries no raw prompt/reply
-text.
+back in an error message. `CallEvent.input`/`.output` (the full prompt this
+attempt saw, system prompt included, and the parsed reply — see
+`message_utils.format_messages_for_trace`/`result_text`) are deliberately
+*not* written to `LoggingTracer`'s payload — full conversation text has no
+business in plaintext log files — only `OtelTracer` attaches them (redacted
++ truncated, same policy `observability.otel.update_current_observation`
+holds at the flow level) onto the `MODEL_ATTEMPT`/`CACHE_HIT` span itself,
+where `/admin`'s access control and redaction actually apply.
 
 A cache hit (`ai_gateway.gateway.AIGateway.chat`'s early-return branch, see
 `ai_gateway.cache`) short-circuits *before* the fallback loop, so it never
@@ -31,14 +37,19 @@ is the dedicated hook for that case, logged by `LoggingTracer` like any other
 event — grep `logs/app.log` for `"event": "cache_hit"` — and, unlike the
 Langfuse-only tracer this replaced, also given its own `OtelTracer` span
 (`cache_hit`), since a cache hit is real information worth seeing in the
-`/admin` waterfall even though it isn't a model attempt.
+`/admin` waterfall even though it isn't a model attempt; that span carries
+the same `input`/`output` attributes a `MODEL_ATTEMPT` span would have, so
+"what got served from cache" is visible without following the FK back to
+whatever earlier call originally populated the cache entry.
 """
 
+import contextvars
 import json
 import logging
 from dataclasses import dataclass
 from typing import Protocol
 
+from opentelemetry import context as otel_context
 from opentelemetry import trace as otel_trace
 
 from pkg.utils import redact_pii
@@ -48,7 +59,12 @@ logger = logging.getLogger(__name__)
 
 @dataclass(frozen=True)
 class CallEvent:
-    """One model attempt inside a gateway call."""
+    """One model attempt inside a gateway call. `input`/`output` (see
+    `message_utils.format_messages_for_trace`/`result_text`) are the exact
+    prompt this attempt saw (system prompt included) and the parsed reply
+    (text, or `[tool_calls: ...]` when the model's whole reply is a tool
+    request) — only `OtelTracer` does anything with them (redacted +
+    truncated onto the span); `LoggingTracer` ignores both."""
 
     model_id: str
     provider: str
@@ -59,6 +75,8 @@ class CallEvent:
     output_tokens: int | None = None
     cost_usd: float | None = None
     ttft_ms: float | None = None  # time to first token; streaming calls only
+    input: str | None = None
+    output: str | None = None
 
 
 class GatewayTracer(Protocol):
@@ -70,7 +88,9 @@ class GatewayTracer(Protocol):
 
     def on_call_end(self, *, succeeded: bool, attempts: int) -> None: ...
 
-    def on_cache_hit(self, model_chain: list[str]) -> None: ...
+    def on_cache_hit(
+        self, model_chain: list[str], *, input: str | None = None, output: str | None = None
+    ) -> None: ...
 
 
 class NullTracer:
@@ -87,7 +107,9 @@ class NullTracer:
     def on_call_end(self, *, succeeded: bool, attempts: int) -> None:
         return None
 
-    def on_cache_hit(self, model_chain: list[str]) -> None:
+    def on_cache_hit(
+        self, model_chain: list[str], *, input: str | None = None, output: str | None = None
+    ) -> None:
         return None
 
 
@@ -130,7 +152,10 @@ class LoggingTracer:
             level, json.dumps({"event": "call_end", "succeeded": succeeded, "attempts": attempts})
         )
 
-    def on_cache_hit(self, model_chain: list[str]) -> None:
+    def on_cache_hit(
+        self, model_chain: list[str], *, input: str | None = None, output: str | None = None
+    ) -> None:
+        # `input`/`output` deliberately omitted — see the module docstring.
         _tracing_logger.info(json.dumps({"event": "cache_hit", "model_chain": model_chain}))
 
 
@@ -143,6 +168,16 @@ class LoggingTracer:
 SPAN_KIND_ATTR = "span.kind"
 _MODEL_ATTEMPT_KIND = "MODEL_ATTEMPT"
 _CACHE_HIT_KIND = "CACHE_HIT"
+_GATEWAY_CALL_KIND = "GATEWAY_CALL"
+
+# Holds the in-flight `gateway_call` span (+ the OTel context token to detach
+# it with) between `on_call_start` and `on_call_end` — a `ContextVar`, not an
+# `OtelTracer` instance attribute, since `get_gateway()` builds exactly one
+# `OtelTracer` shared by every request; concurrent `chat()`/`stream()` calls
+# run in different asyncio tasks and must not see each other's span.
+_call_context: contextvars.ContextVar[tuple[otel_trace.Span, object] | None] = (
+    contextvars.ContextVar("ai_gateway_call_context", default=None)
+)
 
 # Score name the Postgres exporter (`observability.otel`) derives
 # from a `MODEL_ATTEMPT` span's `cost_usd` attribute — kept here (rather
@@ -150,35 +185,72 @@ _CACHE_HIT_KIND = "CACHE_HIT"
 # split (`ai_gateway`'s span attribute, `ai_tutor`'s score row) must agree on.
 _COST_SCORE = "cost_usd"
 
+# Same cap `observability.otel.update_current_observation` applies to a
+# flow-level span's `input`/`output` — kept in sync by convention (`ai_gateway`
+# can't import that module's constant, see `.claude/rules/architecture.md`).
+_TEXT_ATTR_MAX_CHARS = 2000
+
+
+def _text_attr(text: str | None) -> str | None:
+    return redact_pii(text)[0][:_TEXT_ATTR_MAX_CHARS] if text else None
+
 
 class OtelTracer:
-    """Emits each attempt/cache-hit as an OpenTelemetry span via the plain
-    OTel API — replaces `LangfuseCostTracer` (ADR 0008). Takes an optional
-    `tracer` (DI, same shape as `AIGateway(cache=..., tracer=...)` itself —
-    `.claude/rules/architecture.md`); defaults to
+    """Emits each call/attempt/cache-hit as an OpenTelemetry span via the
+    plain OTel API — replaces `LangfuseCostTracer` (ADR 0008). Takes an
+    optional `tracer` (DI, same shape as `AIGateway(cache=..., tracer=...)`
+    itself — `.claude/rules/architecture.md`); defaults to
     `opentelemetry.trace.get_tracer(...)`, which returns a proxy that
     forwards to whatever `TracerProvider` is registered globally
-    (`observability.otel.configure()` sets it at startup). Either
-    way this class needs no reference to `observability` (or `ai_tutor`) at
-    all, and is a safe
-    no-op when tracing isn't configured — the ambient default tracer drops
-    every span. A span carries `cost_usd` as a plain attribute rather than
-    emitting a score directly (`ai_gateway` cannot call
+    (`observability.otel.configure()` sets it at startup). Either way this
+    class needs no reference to `observability` (or `ai_tutor`) at all, and
+    is a safe no-op when tracing isn't configured — the ambient default
+    tracer drops every span. A span carries `cost_usd` as a plain attribute
+    rather than emitting a score directly (`ai_gateway` cannot call
     `observability.otel.score_current_trace` — that would make it depend on
     a sibling standalone package); the Postgres exporter derives the
     `cost_usd` `TraceScore` from a `MODEL_ATTEMPT` span's attribute instead,
     the same "compute it once, for free" value `LangfuseCostTracer` used to
-    score directly."""
+    score directly.
+
+    `on_call_start`/`on_call_end` bound one `GATEWAY_CALL` span per
+    `chat()`/`stream()` invocation (the fallback-chain attempt sequence),
+    with every `on_attempt` call in between nesting its `MODEL_ATTEMPT` span
+    underneath — the same "one call, many attempts (including failed ones)"
+    shape Langfuse's waterfall shows. The two calls aren't nested method
+    calls themselves, so the span is threaded between them via a
+    `ContextVar` (`_call_context`), not a local variable/instance
+    attribute — `OtelTracer` is one long-lived instance shared by every
+    request (`get_gateway()`), so an instance attribute would race across
+    concurrent calls."""
 
     def __init__(self, tracer: otel_trace.Tracer | None = None):
         self._tracer = tracer or otel_trace.get_tracer("ai_gateway.tracing")
 
     def on_call_start(self, model_chain: list[str], *, prompt_chars: int | None = None) -> None:
-        return None
+        # Opens the `GATEWAY_CALL` span bounding one fallback-chain attempt
+        # sequence and attaches it as the *ambient* OTel context (not just
+        # `start_as_current_span`'s `with` block, since this call and
+        # `on_call_end` are two separate, non-nested method calls) so every
+        # `model_attempt` span `on_attempt` creates in between nests under
+        # it — matching Langfuse's waterfall shape (one call, many attempts).
+        try:
+            attributes = {
+                SPAN_KIND_ATTR: _GATEWAY_CALL_KIND,
+                "model_chain": list(model_chain),
+                **({"prompt_chars": prompt_chars} if prompt_chars is not None else {}),
+            }
+            span = self._tracer.start_span("gateway_call", attributes=attributes)
+            token = otel_context.attach(otel_trace.set_span_in_context(span))
+            _call_context.set((span, token))
+        except Exception:  # noqa: BLE001 — measurement must never break the traced call
+            logger.debug("otel gateway_call span start failed", exc_info=True)
 
     def on_attempt(self, event: CallEvent) -> None:
         try:
             error = redact_pii(event.error)[0] if event.error else None
+            input_attr = _text_attr(event.input)
+            output_attr = _text_attr(event.output)
             attributes = {
                 SPAN_KIND_ATTR: _MODEL_ATTEMPT_KIND,
                 "model_id": event.model_id,
@@ -194,6 +266,8 @@ class OtelTracer:
                 **({"cost_usd": event.cost_usd} if event.cost_usd is not None else {}),
                 **({"ttft_ms": event.ttft_ms} if event.ttft_ms is not None else {}),
                 **({"error": error} if error else {}),
+                **({"input": input_attr} if input_attr else {}),
+                **({"output": output_attr} if output_attr else {}),
             }
             span = self._tracer.start_span("model_attempt", attributes=attributes)
             span.end()
@@ -201,13 +275,36 @@ class OtelTracer:
             logger.debug("otel model_attempt span failed", exc_info=True)
 
     def on_call_end(self, *, succeeded: bool, attempts: int) -> None:
-        return None
-
-    def on_cache_hit(self, model_chain: list[str]) -> None:
+        current = _call_context.get()
+        if current is None:
+            return
+        span, token = current
         try:
-            span = self._tracer.start_span(
-                "cache_hit", attributes={SPAN_KIND_ATTR: _CACHE_HIT_KIND}
-            )
+            span.set_attribute("outcome", "success" if succeeded else "failure")
+            span.set_attribute("attempts", attempts)
+            span.end()
+        except Exception:  # noqa: BLE001 — measurement must never break the traced call
+            logger.debug("otel gateway_call span end failed", exc_info=True)
+        finally:
+            try:
+                otel_context.detach(token)
+            except Exception:  # noqa: BLE001 — same best-effort contract
+                logger.debug("otel gateway_call context detach failed", exc_info=True)
+            _call_context.set(None)
+
+    def on_cache_hit(
+        self, model_chain: list[str], *, input: str | None = None, output: str | None = None
+    ) -> None:
+        try:
+            input_attr = _text_attr(input)
+            output_attr = _text_attr(output)
+            attributes = {
+                SPAN_KIND_ATTR: _CACHE_HIT_KIND,
+                "model_chain": list(model_chain),
+                **({"input": input_attr} if input_attr else {}),
+                **({"output": output_attr} if output_attr else {}),
+            }
+            span = self._tracer.start_span("cache_hit", attributes=attributes)
             span.end()
         except Exception:  # noqa: BLE001 — measurement must never break the traced call
             logger.debug("otel cache_hit span failed", exc_info=True)
@@ -240,5 +337,7 @@ class CompositeTracer:
     def on_call_end(self, *, succeeded: bool, attempts: int) -> None:
         self._fan_out("on_call_end", succeeded=succeeded, attempts=attempts)
 
-    def on_cache_hit(self, model_chain: list[str]) -> None:
-        self._fan_out("on_cache_hit", model_chain)
+    def on_cache_hit(
+        self, model_chain: list[str], *, input: str | None = None, output: str | None = None
+    ) -> None:
+        self._fan_out("on_cache_hit", model_chain, input=input, output=output)

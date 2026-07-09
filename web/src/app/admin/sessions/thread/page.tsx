@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { ReloadOutlined } from "@ant-design/icons";
 import { Alert, Button, Descriptions, Flex, Spin, Table, Tag, Typography } from "antd";
 import type { ColumnsType } from "antd/es/table";
 import { useNavigate, useParams } from "react-router-dom";
@@ -19,10 +20,10 @@ const KIND_COLORS: Record<string, string> = {
 export default function ThreadDetailPage() {
   const { threadId = "" } = useParams();
   const navigate = useNavigate();
-  const { group, loading, error } = useThreadDetail(threadId);
+  const { group, loading, error, reload } = useThreadDetail(threadId);
   const [selectedTraceId, setSelectedTraceId] = useState<string | null>(null);
 
-  if (loading) {
+  if (loading && !group) {
     return (
       <Flex align="center" justify="center" style={{ minHeight: 400 }}>
         <Spin size="large" />
@@ -73,7 +74,12 @@ export default function ThreadDetailPage() {
         <Typography.Title level={3} style={{ margin: 0 }}>
           Session
         </Typography.Title>
-        <Button onClick={() => navigate("/admin/sessions")}>Back to list</Button>
+        <Flex gap={8}>
+          <Button icon={<ReloadOutlined />} onClick={reload} loading={loading}>
+            Refresh
+          </Button>
+          <Button onClick={() => navigate("/admin/sessions")}>Back to list</Button>
+        </Flex>
       </Flex>
 
       <Descriptions bordered column={2} size="small">

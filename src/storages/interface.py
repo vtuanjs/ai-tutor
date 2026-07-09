@@ -448,6 +448,20 @@ class TraceStore(Protocol):
         offset: int,
     ) -> tuple[Sequence[TraceSpan], bool]: ...
 
+    async def aggregate_for_sessions(self, session_ids: Sequence[str]) -> dict[str, dict[str, Any]]:
+        """`{session_id: {"span_count": int, "total_cost_usd": float | None,
+        "total_tokens": int | None}}` for each id in `session_ids`, computed
+        live from `trace_spans` (`SUM`/`COUNT` grouped by `session_id`) rather
+        than read off `TraceSession`'s own roll-up columns — those are left
+        `None`/`0` at session-close time (`observability.otel.open_session`)
+        since spans are still being written by fire-and-forget background
+        tasks when the session ends, so they're never a reliable source.
+        `total_cost_usd`/`total_tokens` are `None` (not `0`) when no span in
+        the session carries a value, matching `TraceSpan`'s own null-means-
+        "not applicable to this span kind" convention. A session id with no
+        spans yet is simply absent from the returned dict."""
+        ...
+
 
 class EvalCatalogStore(Protocol):
     """Contract for the DB catalog synced from source (`just sync-evals`):

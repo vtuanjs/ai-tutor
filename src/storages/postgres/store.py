@@ -954,6 +954,42 @@ class PostgresTraceStore:
         rows = result.all()
         return rows[:limit], len(rows) > limit
 
+    async def aggregate_for_sessions(self, session_ids: Sequence[str]) -> dict[str, dict[str, Any]]:
+        if not session_ids:
+            return {}
+        tokens_expr = sa.func.coalesce(TraceSpan.input_tokens, 0) + sa.func.coalesce(
+            TraceSpan.output_tokens, 0
+        )
+        result = await self._session.exec(
+            select(
+                TraceSpan.session_id,
+                sa.func.count(TraceSpan.id),
+                sa.func.sum(TraceSpan.cost_usd),
+                sa.func.sum(
+                    sa.case(
+                        (
+                            sa.or_(
+                                TraceSpan.input_tokens.is_not(None),
+                                TraceSpan.output_tokens.is_not(None),
+                            ),
+                            tokens_expr,
+                        ),
+                        else_=None,
+                    )
+                ),
+            )
+            .where(TraceSpan.session_id.in_(session_ids))
+            .group_by(TraceSpan.session_id)
+        )
+        return {
+            session_id: {
+                "span_count": span_count,
+                "total_cost_usd": total_cost,
+                "total_tokens": total_tokens,
+            }
+            for session_id, span_count, total_cost, total_tokens in result.all()
+        }
+
 
 class PostgresEvalCatalogStore:
     """`eval_suites`/`eval_cases` catalog — see

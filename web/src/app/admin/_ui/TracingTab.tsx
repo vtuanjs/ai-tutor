@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { ReloadOutlined } from "@ant-design/icons";
 import { Alert, Button, Flex, Select, Table, Tag, Typography } from "antd";
 import type { ColumnsType } from "antd/es/table";
 import type { SpanSummary } from "../../../lib/types";
@@ -32,8 +33,18 @@ function preview(value: unknown): string {
 // per span (not per trace); clicking a row opens a Drawer (SpanDrawer) with
 // its full input/output, same peek-not-navigate UX Langfuse uses.
 export default function TracingTab() {
-  const { items, hasMore, loading, error, offset, filters, setKindFilter, nextPage, prevPage } =
-    useSpans();
+  const {
+    items,
+    hasMore,
+    loading,
+    error,
+    offset,
+    filters,
+    setKindFilter,
+    nextPage,
+    prevPage,
+    reload,
+  } = useSpans();
   const [selectedSpan, setSelectedSpan] = useState<SpanSummary | null>(null);
   const [traceSessionId, setTraceSessionId] = useState<string | null>(null);
 
@@ -94,9 +105,14 @@ export default function TracingTab() {
 
   return (
     <Flex vertical gap={16}>
-      <Typography.Title level={3} style={{ margin: 0 }}>
-        Tracing
-      </Typography.Title>
+      <Flex align="center" justify="space-between">
+        <Typography.Title level={3} style={{ margin: 0 }}>
+          Tracing
+        </Typography.Title>
+        <Button icon={<ReloadOutlined />} onClick={reload} loading={loading}>
+          Refresh
+        </Button>
+      </Flex>
 
       <Flex gap={12} wrap="wrap">
         <Select
