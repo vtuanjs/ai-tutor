@@ -247,6 +247,30 @@ class TutorFlow:
         messages: list = [SystemMessage(content=self.context.chat_system_prompt)]
         if selection.notice:
             messages.append(SystemMessage(content=selection.notice))
+        # Same few-shot grounding hint/solution already get (ai_tutor.examples),
+        # reused here so a self-composed explanation (rule 5: a "why"-style
+        # follow-up on an already-established result, answered without a new
+        # tool/escalation call) follows the bank's overview/steps/final-answer
+        # structure instead of free-form prose. Only on a confident
+        # compute-domain match — most chat turns aren't worked-example shaped,
+        # and retrieval is an extra embedding call per turn. Best-effort like
+        # every other example-bank lookup: a miss just omits the block.
+        if selection.domain_matched and query:
+            examples = await self.example_retriever.retrieve(
+                output_field=ExampleOutputField.SOLUTION, question=query
+            )
+            examples_block = format_examples(ExampleOutputField.SOLUTION, examples)
+            if examples_block:
+                messages.append(
+                    SystemMessage(
+                        content=(
+                            "If you explain a step-by-step derivation yourself "
+                            "(not a verbatim tool/escalation quote), structure it "
+                            "like these worked examples — short overview, numbered "
+                            "steps, final answer — instead of free-form prose:\n\n" + examples_block
+                        )
+                    )
+                )
         if summary:
             messages.append(SystemMessage(content=f"Conversation so far (summary):\n{summary}"))
         messages.extend(recent)

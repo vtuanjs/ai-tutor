@@ -683,6 +683,49 @@ async def test_generate_hints_omits_examples_section_when_none_retrieved():
     assert "Similar worked examples" not in final_call_content
 
 
+async def test_chat_reply_injects_solution_examples_on_domain_match():
+    from ai_tutor.examples.bank import ExampleSpec
+    from ai_tutor.modules.solution import SolutionOutput
+    from storages.interface import ExampleOutputField
+
+    gateway = ScriptedGateway([tool_call_message(), AIMessage(content="The answer is 20.")])
+    flow = make_flow(gateway)
+    _force_selection(flow, domain_matched=True)
+    fake_retriever = _FakeExampleRetriever(
+        [
+            ExampleSpec(
+                key="k",
+                question="similar q",
+                solution_output=SolutionOutput(overview="ov", steps=["step1"], final_answer="7"),
+            )
+        ]
+    )
+    flow.example_retriever = fake_retriever
+
+    await flow.chat_reply()
+
+    assert fake_retriever.calls == [
+        {"output_field": ExampleOutputField.SOLUTION, "question": "What is sqrt(144) + 8?"}
+    ]
+    round0_content = "\n".join(m.content for m in gateway.calls[0]["messages"] if m.content)
+    assert "Similar worked examples" in round0_content
+    assert "step1" in round0_content
+
+
+async def test_chat_reply_skips_example_retrieval_when_no_domain_matched():
+    gateway = ScriptedGateway([AIMessage(content="a conceptual answer, no tool needed")])
+    flow = make_flow(gateway)
+    _force_selection(flow, domain_matched=False)
+    fake_retriever = _FakeExampleRetriever([])
+    flow.example_retriever = fake_retriever
+
+    await flow.chat_reply()
+
+    # No compute-domain match -> not worked-example shaped, skip the extra
+    # embedding call entirely rather than retrieving and finding nothing.
+    assert fake_retriever.calls == []
+
+
 async def test_generate_hints_uses_tool_result_when_tools_granted():
     from ai_tutor.modules.hint import HintOutput
 
