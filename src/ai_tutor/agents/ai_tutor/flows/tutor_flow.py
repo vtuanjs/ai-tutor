@@ -483,7 +483,14 @@ class TutorFlow:
         compliance either, so this is a free, deterministic check instead: if
         this turn's escalation result (identified by its fixed
         `STABILITY_NOTE` suffix) didn't survive into the reply, substitute
-        the tool's raw, already-correct text rather than the model's rewrite."""
+        the tool's raw, already-correct text rather than the model's rewrite.
+
+        Only applies when escalation was the *sole* tool this turn — if a
+        domain tool also ran (e.g. a multi-part question needing both
+        `kinetic_energy` and escalation), the escalation result is only part
+        of the answer, so blanket-replacing the reply would silently drop
+        the other tool's contribution. Trust the model's composed reply in
+        that case instead."""
         escalation_result = next(
             (
                 message.content
@@ -493,6 +500,12 @@ class TutorFlow:
             None,
         )
         if escalation_result is None:
+            return reply
+        other_tool_ran = any(
+            isinstance(message, ToolMessage) and message.name != DomainToolName.ESCALATION
+            for message in produced
+        )
+        if other_tool_ran:
             return reply
         if isinstance(reply.content, str) and STABILITY_NOTE in reply.content:
             return reply

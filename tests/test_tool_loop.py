@@ -529,6 +529,25 @@ def test_repair_is_a_no_op_when_escalation_was_not_used_this_turn():
     assert repaired is reply
 
 
+def test_repair_is_a_no_op_when_a_domain_tool_also_ran_this_turn():
+    # A multi-part question (e.g. kinetic energy + pH) can call both a
+    # domain tool and escalation in the same turn. Substituting the reply
+    # with escalation's raw text would silently drop the domain tool's
+    # contribution, so the repair must not fire here even without
+    # `STABILITY_NOTE` in the composed reply.
+    escalation_text = f"The pH is 3.\n\n{STABILITY_NOTE}"
+    flow = make_flow(ScriptedGateway([]))
+    produced = [
+        ToolMessage(content="9 J", tool_call_id="call_ke", name="kinetic_energy"),
+        _escalation_tool_message(escalation_text),
+    ]
+    reply = AIMessage(content="The kinetic energy is 9 J and the pH is 3.")
+
+    repaired = flow._repair_if_escalation_dropped(produced, reply)
+
+    assert repaired is reply
+
+
 async def test_generate_solution_uses_tool_result_when_tools_granted():
     from ai_tutor.modules.solution import SolutionOutput
 
