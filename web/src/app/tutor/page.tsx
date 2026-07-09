@@ -1,10 +1,12 @@
 import { useState } from "react";
-import { Layout } from "antd";
+import { Layout, Select } from "antd";
 import Sidebar from "./_ui/Sidebar";
 import ChatPanel from "./chat/_ui/ChatPanel";
 import HintsPanel from "./hints/_ui/HintsPanel";
 import SolutionPanel from "./solution/_ui/SolutionPanel";
 import { useChatThreads } from "./chat/_logic/useChatThreads";
+
+const PROJECT_OPTIONS = [{ value: "default", label: "AI Tutor" }];
 
 export default function TutorPage() {
   const [collapsed, setCollapsed] = useState(false);
@@ -52,11 +54,23 @@ export default function TutorPage() {
           onNewChat={handleNewChat}
         />
       </Layout.Sider>
-      <Layout.Content className="app-content">
-        {activeTab === "chat" && <ChatPanel chatThreads={chatThreads} />}
-        {activeTab === "hints" && <HintsPanel />}
-        {activeTab === "solution" && <SolutionPanel />}
-      </Layout.Content>
+      <Layout>
+        <div className="app-topbar">
+          <Select
+            variant="borderless"
+            defaultValue="default"
+            options={PROJECT_OPTIONS}
+            className="app-topbar-project-select"
+            popupMatchSelectWidth={false}
+            aria-label="Select project"
+          />
+        </div>
+        <Layout.Content className="app-content">
+          {activeTab === "chat" && <ChatPanel chatThreads={chatThreads} />}
+          {activeTab === "hints" && <HintsPanel />}
+          {activeTab === "solution" && <SolutionPanel />}
+        </Layout.Content>
+      </Layout>
     </Layout>
   );
 }

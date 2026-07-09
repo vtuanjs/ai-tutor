@@ -11,7 +11,7 @@ export default function LoginPage() {
         <Flex vertical gap={16}>
           <div style={{ textAlign: "center" }}>
             <Typography.Title level={3} style={{ marginBottom: 4 }}>
-              AI Tutor
+              AI Platform
             </Typography.Title>
             <Typography.Text type="secondary">Sign in to continue</Typography.Text>
           </div>

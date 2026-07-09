@@ -44,7 +44,7 @@ export default function AdminLayout() {
       <Sider width={240} theme="dark" style={{ display: "flex", flexDirection: "column" }}>
         <div style={{ padding: "20px 20px 8px" }}>
           <Typography.Title level={4} style={{ margin: 0, color: "inherit" }}>
-            AI Tutor
+            AI Platform
           </Typography.Title>
           <Typography.Text type="secondary" style={{ fontSize: 12 }}>
             Admin

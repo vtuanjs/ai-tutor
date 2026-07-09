@@ -11,7 +11,7 @@ test("sends a message and renders the streamed markdown/math reply", async ({ pa
     ],
   });
   await page.goto("/");
-  await expect(page.getByText("AI Tutor")).toBeVisible();
+  await expect(page.getByText("AI Platform")).toBeVisible();
 
   await page.getByPlaceholder("Ask the tutor anything…").fill("What is x squared?");
   await page.getByRole("button", { name: "Send" }).click();
