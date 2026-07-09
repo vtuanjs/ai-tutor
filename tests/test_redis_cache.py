@@ -101,9 +101,16 @@ def test_get_chat_cache_store_disabled_without_url(monkeypatch):
     from storages import providers
     from storages.redis.settings import RedisSettings
 
-    # _env_file=None so a developer's real .env (which may set REDIS_URL)
-    # never leaks into this assertion.
-    monkeypatch.setattr(providers, "get_redis_settings", lambda: RedisSettings(_env_file=None))
+    # _env_file=None so a developer's real .env never leaks into this
+    # assertion; url/circuit_redis_management also pinned explicitly since
+    # pydantic-settings still reads real process env vars (REDIS_URL,
+    # CIRCUIT_REDIS_MANAGEMENT) regardless of _env_file — that only disables
+    # loading a .env file, not env var lookups.
+    monkeypatch.setattr(
+        providers,
+        "get_redis_settings",
+        lambda: RedisSettings(_env_file=None, url="", circuit_redis_management=False),
+    )
     assert providers.get_chat_cache_store() is None
 
 
@@ -115,7 +122,9 @@ def test_get_chat_cache_store_enabled_with_url(monkeypatch):
     monkeypatch.setattr(
         providers,
         "get_redis_settings",
-        lambda: RedisSettings(_env_file=None, url="redis://localhost:6380/0"),
+        lambda: RedisSettings(
+            _env_file=None, url="redis://localhost:6380/0", circuit_redis_management=False
+        ),
     )
     monkeypatch.setattr(providers, "get_redis_client", lambda: FakeRedisClient())
     store = providers.get_chat_cache_store()
@@ -150,11 +159,16 @@ def test_get_circuit_breaker_store_disabled_by_default(monkeypatch):
 
     # Even with REDIS_URL set, circuit-breaker persistence stays off unless
     # CIRCUIT_REDIS_MANAGEMENT is also set — a separate toggle from the
-    # chat-reply cache's REDIS_URL gate.
+    # chat-reply cache's REDIS_URL gate. circuit_redis_management is pinned
+    # explicitly (not left to the RedisSettings default) since
+    # pydantic-settings reads the real CIRCUIT_REDIS_MANAGEMENT env var
+    # regardless of _env_file=None, which only disables loading a .env file.
     monkeypatch.setattr(
         providers,
         "get_redis_settings",
-        lambda: RedisSettings(_env_file=None, url="redis://localhost:6380/0"),
+        lambda: RedisSettings(
+            _env_file=None, url="redis://localhost:6380/0", circuit_redis_management=False
+        ),
     )
     assert providers.get_circuit_breaker_store() is None
 

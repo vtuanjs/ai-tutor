@@ -123,9 +123,14 @@ class TutorSettings(BaseSettings):
     # Minimum cosine similarity (ai_tutor.tools.escalation.agent, via
     # pkg.utils.cosine_similarity) between a new question's embedding and a
     # previously-escalated one, for the escalation tool domain to reuse that
-    # prior answer instead of paying for another stronger-model call.
-    # Configurable via env: ESCALATION_SIMILARITY_THRESHOLD.
-    escalation_similarity_threshold: float = 0.92
+    # prior answer instead of paying for another stronger-model call. Raised
+    # from 0.92: at that threshold the reuse check was serving wrong answers
+    # for near-paraphrases with a different meaning. Numeric operands are
+    # additionally bucketed into the cache namespace (agent.py's
+    # `_numeric_signature`) so this threshold only has to tell apart
+    # same-number reformulations, not screen out different-number problems
+    # itself. Configurable via env: ESCALATION_SIMILARITY_THRESHOLD.
+    escalation_similarity_threshold: float = 0.97
 
     # 2-layer tool routing (ai_tutor.tools.router.ToolRouter) always runs
     # when a task is granted *domain* tool names — there's no disable switch.

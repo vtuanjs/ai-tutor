@@ -101,7 +101,7 @@ async def test_escalates_and_persists_when_no_similar_match(monkeypatch):
     escalation_store = _patch_escalation_store(monkeypatch, FakeEscalationStore("escalation-42"))
     gateway = ScriptedModuleGateway(EscalationOutput(steps=["do X", "do Y"], final_answer="42"))
 
-    result = await EscalationAgent(gateway=gateway).run("a hard question")
+    result = await EscalationAgent(gateway=gateway).run("integrate x^2 sin x")
 
     assert (
         result
@@ -112,16 +112,18 @@ async def test_escalates_and_persists_when_no_similar_match(monkeypatch):
 
     # Audit trail (tool_escalations) gets a row...
     assert len(escalation_store.save_calls) == 1
-    assert escalation_store.save_calls[0]["question"] == "a hard question"
+    assert escalation_store.save_calls[0]["question"] == "integrate x^2 sin x"
     assert escalation_store.save_calls[0]["reply_payload"] == {
         "steps": ["do X", "do Y"],
         "final_answer": "42",
     }
 
     # ...and the semantic cache (a separate table) is populated, linked back
-    # to that audit row via source_ref.
+    # to that audit row via source_ref. The namespace is sharded by the
+    # numbers in the question so a different-operand paraphrase can never
+    # hit this entry (see test_numeric_signature_shards_the_cache_namespace).
     assert len(backend.save_calls) == 1
-    assert backend.save_calls[0]["namespace"] == "EscalationOutput"
+    assert backend.save_calls[0]["namespace"] == "EscalationOutput:2"
     assert backend.save_calls[0]["payload"] == {"steps": ["do X", "do Y"], "final_answer": "42"}
     assert backend.save_calls[0]["embedding"] == [1.0, 0.0, 0.0]
     assert backend.save_calls[0]["source_ref"] == "escalation-42"
@@ -136,7 +138,7 @@ async def test_reuses_a_similar_prior_answer_without_calling_the_model(monkeypat
     escalation_store = _patch_escalation_store(monkeypatch)
     gateway = ScriptedModuleGateway(EscalationOutput(steps=["should not run"], final_answer="x"))
 
-    result = await EscalationAgent(gateway=gateway).run("a similar question")
+    result = await EscalationAgent(gateway=gateway).run("a similar question with 3 and 5")
 
     assert (
         result
@@ -146,6 +148,40 @@ async def test_reuses_a_similar_prior_answer_without_calling_the_model(monkeypat
     assert backend.save_calls == []
     # A cache hit doesn't generate a fresh audit event — no model call happened.
     assert escalation_store.save_calls == []
+    assert backend.find_calls[0]["namespace"] == "EscalationOutput:3,5"
+
+
+async def test_different_operands_never_hit_despite_a_near_identical_embedding(monkeypatch):
+    # Regression test: cosine similarity alone was serving wrong answers for
+    # near-paraphrases that differ only in their numbers — "integrate x^2
+    # sin x" vs "integrate x^3 sin x" embed almost identically. The fake
+    # backend below simulates that: it would return a hit no matter what
+    # namespace it's asked for, so if the real bug were still present this
+    # test would see the (wrong) cached answer served for the "x^3" question.
+    _patch_embed(monkeypatch, [1.0, 0.0, 0.0])
+
+    class NamespaceCheckingBackend(FakeEmbeddingCacheStore):
+        async def find_similar(self, *, namespace, embedding, threshold):
+            self.find_calls.append({"namespace": namespace, "embedding": embedding})
+            return (
+                {"steps": ["cached for x^2"], "final_answer": "wrong for x^3"}
+                if (namespace == "EscalationOutput:2")
+                else None
+            )
+
+    backend = NamespaceCheckingBackend()
+    _patch_backend(monkeypatch, backend)
+    _patch_escalation_store(monkeypatch)
+    gateway = ScriptedModuleGateway(
+        EscalationOutput(steps=["correct for x^3"], final_answer="correct answer")
+    )
+
+    result = await EscalationAgent(gateway=gateway).run("integrate x^3 sin x")
+
+    assert backend.find_calls[0]["namespace"] == "EscalationOutput:3"
+    assert "correct for x^3" in result
+    assert "correct answer" in result
+    assert len(gateway.calls) == 1
 
 
 async def test_degrades_gracefully_when_no_embedding_available(monkeypatch):

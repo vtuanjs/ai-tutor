@@ -15,7 +15,19 @@ is a thinking-mode call — see that module's docstring) with a
 backend — its own `semantic_cache_entries` table, deliberately not the
 `tool_escalations` audit trail (see `storages.postgres.models.
 SemanticCacheEntry` for why merging them was wrong: a cache hit and an
-audit-worthy escalation are different lifecycles). This module records
+audit-worthy escalation are different lifecycles).
+
+Cosine similarity alone was serving wrong answers: two math questions that
+differ only in their operands ("integrate x^2 sin x" vs "integrate x^3 sin
+x") embed almost identically but have different correct answers.
+`_numeric_signature` extracts every number in the query and folds it into
+the cache namespace (`SemanticCache`'s `namespace` param), so a lookup can
+only ever match a prior entry with the exact same numbers — embedding
+similarity then only has to tell apart same-number reformulations, which
+it's good at. This is on top of, not instead of,
+`escalation_similarity_threshold`.
+
+This module records
 *every* run (hit or miss) in the audit trail via `storages.providers.
 get_escalation_store` (already allowed to import `storages`, unlike
 `ai_gateway`) — plus request tracing ids read from `middlewares.
@@ -30,6 +42,8 @@ its cached answer via `storages.providers.invalidate_embedding_cache`.
 wrapped by `ai_tutor.tools.domain_agent.make_domain_tool`, which accepts any
 such object.
 """
+
+import re
 
 from ai_gateway import AIGateway, GatewayError, get_gateway
 from ai_gateway.cache import SemanticCache
@@ -56,6 +70,16 @@ from storages.providers import get_embedding_cache_store, get_escalation_store
 _TOOL_DOMAIN = "escalation"
 
 _UNSET = "-"  # middlewares.request_id.*_var's sentinel default when unset.
+
+_NUMBER_RE = re.compile(r"-?\d+(?:\.\d+)?")
+
+
+def _numeric_signature(query: str) -> str:
+    """Cache-namespace suffix so `SemanticCache` can never bridge two
+    questions with different operands, no matter how close their embeddings
+    are — see the module docstring."""
+    numbers = _NUMBER_RE.findall(query)
+    return ",".join(numbers) if numbers else "_none_"
 
 
 def _optional_str(value: str) -> str | None:
@@ -100,9 +124,14 @@ class EscalationAgent:
         cache = SemanticCache(
             backend=get_embedding_cache_store(), threshold=settings.escalation_similarity_threshold
         )
+        namespace = f"{EscalationOutput.__name__}:{_numeric_signature(query)}"
 
         cached = await cache.get(
-            query, model_chain=model_chain or [], temperature=0.0, schema=EscalationOutput
+            query,
+            model_chain=model_chain or [],
+            temperature=0.0,
+            schema=EscalationOutput,
+            namespace=namespace,
         )
         if cached is not None:
             return _format_answer(cached.steps, cached.final_answer)
@@ -130,6 +159,7 @@ class EscalationAgent:
             model_chain=model_chain or [],
             temperature=0.0,
             schema=EscalationOutput,
+            namespace=namespace,
             source_ref=escalation_id,
         )
         return _format_answer(output.steps, output.final_answer)

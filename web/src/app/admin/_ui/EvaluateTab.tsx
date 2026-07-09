@@ -169,7 +169,6 @@ export default function EvaluateTab() {
         caseId={openCaseId}
         onClose={() => setOpenCaseId(null)}
         onOpenTrace={(sessionId) => {
-          setOpenCaseId(null);
           setTraceSessionId(sessionId);
         }}
       />

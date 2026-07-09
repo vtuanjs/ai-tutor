@@ -104,6 +104,28 @@ async def test_set_stores_reply_dump_under_schema_namespace(monkeypatch):
     ]
 
 
+async def test_get_and_set_honor_an_explicit_namespace_override(monkeypatch):
+    _patch_embed(monkeypatch, [1.0, 0.0])
+    backend = FakeBackend(hit={"answer": "42"})
+    cache = SemanticCache(backend=backend, threshold=0.9)
+
+    result = await cache.get(
+        "q", model_chain=[], temperature=0.0, schema=_Reply, namespace="_Reply:custom"
+    )
+    await cache.set(
+        "q",
+        _Reply(answer="42"),
+        model_chain=[],
+        temperature=0.0,
+        schema=_Reply,
+        namespace="_Reply:custom",
+    )
+
+    assert result == _Reply(answer="42")
+    assert backend.find_calls[0]["namespace"] == "_Reply:custom"
+    assert backend.save_calls[0]["namespace"] == "_Reply:custom"
+
+
 async def test_set_is_a_noop_for_non_basemodel_replies(monkeypatch):
     from langchain_core.messages import AIMessage
 

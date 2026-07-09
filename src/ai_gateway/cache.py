@@ -109,9 +109,15 @@ class SemanticCache:
     `set` only ever round-trip `payload = reply.model_dump(mode="json")` /
     `schema.model_validate(payload)`, never inspecting individual fields —
     so any `BaseModel` output type works without this module knowing its
-    shape. `namespace` (the lookup/storage scope passed to the backend) is
-    the schema's class name, so different structured-output types sharing
-    one backend never collide.
+    shape. `namespace` (the lookup/storage scope passed to the backend)
+    defaults to the schema's class name, so different structured-output
+    types sharing one backend never collide; a caller can pass a narrower
+    `namespace` of its own to shard the lookup further (e.g. so embedding
+    similarity alone can't bridge two prompts a caller knows are
+    non-interchangeable — see `ai_tutor.tools.escalation.agent` sharding by
+    the numbers in the question, since cosine similarity alone rates two
+    otherwise-identical math problems with different operands as a near-1.0
+    match).
 
     No backend configured (the default) always misses and stores nothing,
     so constructing one is behavior-neutral
@@ -131,6 +137,7 @@ class SemanticCache:
         model_chain: Sequence[str],
         temperature: float,
         schema: type[BaseModel] | None = None,
+        namespace: str | None = None,
     ) -> BaseModel | None:
         if self._backend is None or schema is None:
             return None
@@ -138,7 +145,9 @@ class SemanticCache:
         if embedding is None:
             return None
         payload = await self._backend.find_similar(
-            namespace=schema.__name__, embedding=embedding, threshold=self.similarity_threshold
+            namespace=namespace or schema.__name__,
+            embedding=embedding,
+            threshold=self.similarity_threshold,
         )
         if payload is None:
             return None
@@ -152,6 +161,7 @@ class SemanticCache:
         model_chain: Sequence[str],
         temperature: float,
         schema: type[BaseModel] | None = None,
+        namespace: str | None = None,
         source_ref: str | None = None,
     ) -> None:
         # isinstance(reply, BaseModel) alone isn't enough: langchain_core's
@@ -163,7 +173,7 @@ class SemanticCache:
         if embedding is None:
             return None
         await self._backend.save(
-            namespace=schema.__name__,
+            namespace=namespace or schema.__name__,
             embedding=embedding,
             payload=reply.model_dump(mode="json"),
             source_ref=source_ref,
