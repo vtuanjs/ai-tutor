@@ -115,6 +115,15 @@ def build_chat_model(
     kwargs: dict[str, Any] = {"model_provider": provider, "temperature": temperature}
     if max_tokens is not None:
         kwargs["max_tokens"] = max_tokens
+    # AIGateway._invoke_with_retry is the single owner of retry/backoff
+    # (ADR-scoped to the gateway layer). Every LangChain integration except
+    # `langchain-ollama` (no `max_retries` field) defaults to its own
+    # internal retry-on-transient-error loop, which would otherwise retry
+    # silently underneath the gateway's retry/circuit-breaker — doubling
+    # backoff delay and hiding failures from the breaker until both layers
+    # give up.
+    if provider_enum != Provider.OLLAMA:
+        kwargs["max_retries"] = 0
     key_field = PROVIDER_KEY_FIELDS.get(provider_enum) if provider_enum else None
     if key_field and getattr(settings, key_field) and provider_enum != Provider.OLLAMA:
         kwargs["api_key"] = getattr(settings, key_field)

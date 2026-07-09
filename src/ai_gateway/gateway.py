@@ -9,8 +9,11 @@ Responsibilities:
 - Per-model circuit breaker: a model that keeps failing is skipped (fail
   fast) until its recovery window elapses, without penalizing sibling
   models from the same provider.
-- Bounded retry with exponential backoff for transient errors (rate limits,
-  timeouts, 5xx) within a single model attempt.
+- Bounded retry with exponential backoff for transient errors (rate-limit
+  throttling, timeouts, connection errors) within a single model attempt.
+  Server outages (HTTP >=500) and budget/token-limit exhaustion skip retry
+  entirely and fall back to the next model in the chain immediately
+  (`pkg.utils.is_transient`).
 
 Everything provider-shape-specific (client construction, thinking kwargs,
 message transforms) lives in sibling modules — `client_factory`,

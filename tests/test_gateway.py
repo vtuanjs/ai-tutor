@@ -147,6 +147,37 @@ async def test_transient_error_retried_on_same_model():
     assert clients["openai:gpt-4o-mini"].calls == 3
 
 
+async def test_server_error_falls_back_without_retrying_same_model():
+    class InternalServerError(Exception):
+        pass
+
+    clients = {
+        "openai:gpt-4o-mini": FakeClient(failures=99, exc=InternalServerError("500 boom")),
+        "anthropic:claude-haiku-4-5": FakeClient(reply="fallback"),
+    }
+    gateway = make_gateway(clients, llm_max_retries=2)
+    result = await gateway.chat(
+        "hi", model_chain=["openai:gpt-4o-mini", "anthropic:claude-haiku-4-5"]
+    )
+    assert result.content == "fallback"
+    assert clients["openai:gpt-4o-mini"].calls == 1  # no retry despite llm_max_retries=2
+
+
+async def test_budget_exhaustion_falls_back_without_retrying_same_model():
+    clients = {
+        "openai:gpt-4o-mini": FakeClient(
+            failures=99, exc=RateLimitError("insufficient_quota: exceeded your current quota")
+        ),
+        "anthropic:claude-haiku-4-5": FakeClient(reply="fallback"),
+    }
+    gateway = make_gateway(clients, llm_max_retries=2)
+    result = await gateway.chat(
+        "hi", model_chain=["openai:gpt-4o-mini", "anthropic:claude-haiku-4-5"]
+    )
+    assert result.content == "fallback"
+    assert clients["openai:gpt-4o-mini"].calls == 1
+
+
 async def test_all_failed_raises_with_attempt_details():
     clients = {
         "openai:gpt-4o-mini": FakeClient(failures=99, exc=ValueError("boom")),
@@ -493,6 +524,42 @@ async def test_build_chat_model_omits_max_tokens_when_none(monkeypatch):
     settings = Settings(_env_file=None, openai_api_key="sk-test")
     build_chat_model(settings, "openai:gpt-4o-mini", 0.0)
     assert "max_tokens" not in seen_kwargs
+
+
+async def test_build_chat_model_disables_sdk_retries(monkeypatch):
+    """The gateway's own `_invoke_with_retry` is the single retry owner —
+    the underlying SDK client must not retry on its own underneath it."""
+    from ai_gateway.client_factory import build_chat_model
+    from ai_gateway.settings import Settings
+
+    seen_kwargs = {}
+
+    def fake_init_chat_model(model, **kwargs):
+        seen_kwargs.update(kwargs)
+        return "client"
+
+    monkeypatch.setattr("ai_gateway.client_factory.init_chat_model", fake_init_chat_model)
+    settings = Settings(_env_file=None, openai_api_key="sk-test")
+    build_chat_model(settings, "openai:gpt-4o-mini", 0.0)
+    assert seen_kwargs["max_retries"] == 0
+
+
+async def test_build_chat_model_omits_max_retries_for_ollama(monkeypatch):
+    """`langchain-ollama`'s `ChatOllama` has no `max_retries` field —
+    passing it would raise a validation error."""
+    from ai_gateway.client_factory import build_chat_model
+    from ai_gateway.settings import Settings
+
+    seen_kwargs = {}
+
+    def fake_init_chat_model(model, **kwargs):
+        seen_kwargs.update(kwargs)
+        return "client"
+
+    monkeypatch.setattr("ai_gateway.client_factory.init_chat_model", fake_init_chat_model)
+    settings = Settings(_env_file=None)
+    build_chat_model(settings, "ollama:gpt-oss:120b-cloud", 0.0)
+    assert "max_retries" not in seen_kwargs
 
 
 async def test_build_chat_model_rides_openai_wire_format_for_groq(monkeypatch):

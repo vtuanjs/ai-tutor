@@ -522,6 +522,9 @@ class EvalRunStore(Protocol):
 
     async def case_statuses_for_suite(self, suite_id: str) -> SuiteCaseStatuses: ...
 
+    # `EvalCaseResult` is None for a still-RUNNING run that hasn't scored this
+    # case yet — included so a just-triggered run shows up as a pending row
+    # immediately, rather than only appearing once it has a result.
     async def history_for_case(
         self, suite_id: str, case_id: str
-    ) -> Sequence[tuple[EvalRun, EvalCaseResult]]: ...
+    ) -> Sequence[tuple[EvalRun, EvalCaseResult | None]]: ...

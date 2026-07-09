@@ -309,11 +309,11 @@ async def get_eval_case_history(
             judge_model=run.judge_model,
             started_at=run.started_at,
             ended_at=run.ended_at,
-            passed=result.passed,
-            scores=result.scores,
-            duration_ms=result.duration_ms,
-            notes=result.notes,
-            session_id=result.session_id,
+            passed=result.passed if result else None,
+            scores=result.scores if result else {},
+            duration_ms=result.duration_ms if result else None,
+            notes=result.notes if result else None,
+            session_id=result.session_id if result else None,
         )
         for run, result in pairs
     ]

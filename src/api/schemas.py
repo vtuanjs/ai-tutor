@@ -232,7 +232,9 @@ class EvalCaseStatusPage(BaseModel):
 
 class EvalCaseHistoryEntry(BaseModel):
     """One run's outcome for a single case — a row in the per-case history
-    drawer."""
+    drawer. `passed`/`scores`/`duration_ms`/`notes`/`session_id` are None for
+    a still-RUNNING run that hasn't scored this case yet (a pending row, not
+    yet a result)."""
 
     model_config = ConfigDict(protected_namespaces=())
 
@@ -242,7 +244,7 @@ class EvalCaseHistoryEntry(BaseModel):
     judge_model: str | None
     started_at: datetime
     ended_at: datetime | None
-    passed: bool
+    passed: bool | None
     scores: dict[str, float]
     duration_ms: float | None
     notes: str | None

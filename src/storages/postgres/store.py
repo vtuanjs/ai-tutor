@@ -1184,11 +1184,31 @@ class PostgresEvalRunStore:
 
     async def history_for_case(
         self, suite_id: str, case_id: str
-    ) -> Sequence[tuple[EvalRun, EvalCaseResult]]:
+    ) -> Sequence[tuple[EvalRun, EvalCaseResult | None]]:
         result = await self._session.exec(
             select(EvalRun, EvalCaseResult)
             .join(EvalCaseResult, EvalCaseResult.run_id == EvalRun.id)
             .where(EvalRun.suite_id == suite_id, EvalCaseResult.case_id == case_id)
             .order_by(sa.desc(EvalRun.started_at))
         )
-        return list(result.all())
+        pairs: list[tuple[EvalRun, EvalCaseResult | None]] = list(result.all())
+
+        # A run that's still RUNNING and hasn't scored this case yet has no
+        # EvalCaseResult row at all, so the join above can't surface it —
+        # without this, a just-triggered run is invisible until its first
+        # case finishes. Add it as a pending (result=None) entry instead.
+        scored_run_ids = {run.id for run, _ in pairs}
+        running = (
+            await self._session.exec(
+                select(EvalRun).where(EvalRun.suite_id == suite_id, EvalRun.status == "RUNNING")
+            )
+        ).all()
+        for run in running:
+            if run.id in scored_run_ids:
+                continue
+            if run.case_ids is not None and case_id not in run.case_ids:
+                continue
+            pairs.append((run, None))
+
+        pairs.sort(key=lambda pair: pair[0].started_at, reverse=True)
+        return pairs

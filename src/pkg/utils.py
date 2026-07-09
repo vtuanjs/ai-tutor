@@ -10,20 +10,53 @@ from datetime import UTC, datetime
 
 # Exception class names treated as transient (worth retrying on the same
 # provider). Matched by name so we don't import every provider SDK here.
+# Server-side outages (InternalServerError/ServiceUnavailableError/
+# OverloadedError, i.e. HTTP >=500) are deliberately excluded — retrying the
+# same model doesn't fix a provider-side outage, so those fall straight
+# through to the next model in the fallback chain instead (see
+# `is_transient`'s status-code check, which also catches 5xx errors whose
+# class name isn't one of these three).
 _TRANSIENT_ERROR_NAMES = {
     "RateLimitError",
     "APITimeoutError",
     "APIConnectionError",
-    "InternalServerError",
-    "ServiceUnavailableError",
-    "OverloadedError",
     "Timeout",
     "TimeoutError",
     "ConnectionError",
 }
 
+# Case-insensitive substrings that mark an error as permanent for this
+# request no matter its class name — a provider's own outage or a
+# budget/token-limit exhaustion. Retrying the same model can't fix either,
+# so these skip the retry loop and fall back to the next model immediately.
+# Message-matched (rather than a dedicated exception class) because e.g.
+# OpenAI's RateLimitError covers both short-lived throttling (worth a
+# retry) and permanent quota exhaustion (not) with the same class.
+_NON_RETRYABLE_MESSAGE_MARKERS = (
+    "insufficient_quota",
+    "quota",
+    "budget",
+    "context_length_exceeded",
+    "maximum context length",
+    "token limit",
+)
+
 
 def is_transient(exc: Exception) -> bool:
+    """True if worth retrying (with backoff) on the same model.
+
+    HTTP >=500 (duck-typed via `status_code`/`http_status`, since we don't
+    import every provider SDK here) and budget/token-limit exhaustion
+    (message-matched, see `_NON_RETRYABLE_MESSAGE_MARKERS`) are never
+    retried on the same model even if the class name would otherwise
+    match — both fall back to the next model in the chain immediately.
+    """
+    status_code = getattr(exc, "status_code", None) or getattr(exc, "http_status", None)
+    if isinstance(status_code, int) and status_code >= 500:
+        return False
+    message = str(exc).lower()
+    if any(marker in message for marker in _NON_RETRYABLE_MESSAGE_MARKERS):
+        return False
     return type(exc).__name__ in _TRANSIENT_ERROR_NAMES
 
 

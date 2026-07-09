@@ -191,16 +191,37 @@ class TestHistoryForCase:
         assert [run.id for run, _ in pairs] == [run2.id, run1.id]
 
     async def test_empty_for_unknown_case(self, runs):
-        await runs.create_run(EvalRun(suite_id="s-1"))
+        await runs.create_run(EvalRun(suite_id="s-1", status="DONE"))
         assert await runs.history_for_case("s-1", "never-run") == []
 
     async def test_scoped_to_suite(self, runs):
-        run = await runs.create_run(EvalRun(suite_id="s-1"))
+        run = await runs.create_run(EvalRun(suite_id="s-1", status="DONE"))
         await runs.add_result(EvalCaseResult(run_id=run.id, case_id="a", passed=True, scores={}))
-        other_run = await runs.create_run(EvalRun(suite_id="s-2"))
+        other_run = await runs.create_run(EvalRun(suite_id="s-2", status="DONE"))
         await runs.add_result(
             EvalCaseResult(run_id=other_run.id, case_id="a", passed=True, scores={})
         )
 
         pairs = await runs.history_for_case("s-1", "a")
         assert [run.id for run, _ in pairs] == [run.id]
+
+    async def test_running_run_with_no_result_yet_appears_as_pending(self, runs):
+        # A just-triggered run has no EvalCaseResult until its case finishes —
+        # it must still show up immediately as a pending (result=None) entry.
+        run = await runs.create_run(EvalRun(suite_id="s-1", status="RUNNING", case_ids=None))
+
+        pairs = await runs.history_for_case("s-1", "a")
+        assert [(r.id, result) for r, result in pairs] == [(run.id, None)]
+
+    async def test_running_run_scoped_to_its_case_ids(self, runs):
+        await runs.create_run(EvalRun(suite_id="s-1", status="RUNNING", case_ids=["b"]))
+        assert await runs.history_for_case("s-1", "a") == []
+
+    async def test_running_run_not_duplicated_once_its_case_has_a_result(self, runs):
+        run = await runs.create_run(EvalRun(suite_id="s-1", status="RUNNING", case_ids=None))
+        await runs.add_result(EvalCaseResult(run_id=run.id, case_id="a", passed=True, scores={}))
+
+        pairs = await runs.history_for_case("s-1", "a")
+        assert len(pairs) == 1
+        assert pairs[0][1] is not None
+        assert pairs[0][1].passed is True

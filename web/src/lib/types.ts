@@ -257,7 +257,7 @@ export interface EvalCaseHistoryEntry {
   judge_model: string | null;
   started_at: string;
   ended_at: string | null;
-  passed: boolean;
+  passed: boolean | null;
   scores: Record<string, number>;
   duration_ms: number | null;
   notes: string | null;

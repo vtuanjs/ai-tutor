@@ -2,7 +2,7 @@
 
 import pytest
 
-from pkg.utils import cosine_similarity, wrap_untrusted_data
+from pkg.utils import cosine_similarity, is_transient, wrap_untrusted_data
 
 
 class TestCosineSimilarity:
@@ -21,6 +21,45 @@ class TestCosineSimilarity:
 
     def test_scaled_vectors_are_still_identical_direction(self):
         assert cosine_similarity([1.0, 1.0], [2.0, 2.0]) == pytest.approx(1.0)
+
+
+class TestIsTransient:
+    def test_rate_limit_throttling_is_transient(self):
+        assert is_transient(Exception("429 rate limited, try again")) is False  # wrong name
+
+        class RateLimitError(Exception):
+            pass
+
+        assert is_transient(RateLimitError("429 too many requests")) is True
+
+    def test_server_error_name_is_not_retried(self):
+        class InternalServerError(Exception):
+            pass
+
+        assert is_transient(InternalServerError("500 internal server error")) is False
+
+    def test_status_code_500_is_not_retried_regardless_of_class_name(self):
+        class SomeProviderError(Exception):
+            def __init__(self, message, status_code):
+                super().__init__(message)
+                self.status_code = status_code
+
+        assert is_transient(SomeProviderError("boom", status_code=503)) is False
+
+    def test_budget_or_quota_exhaustion_is_not_retried(self):
+        class RateLimitError(Exception):
+            pass
+
+        assert is_transient(RateLimitError("You exceeded your current quota")) is False
+        assert is_transient(RateLimitError("insufficient_quota: please check your plan")) is False
+        assert is_transient(RateLimitError("monthly budget exceeded")) is False
+
+    def test_token_limit_exhaustion_is_not_retried(self):
+        class RateLimitError(Exception):
+            pass
+
+        assert is_transient(RateLimitError("token limit exceeded for this request")) is False
+        assert is_transient(Exception("context_length_exceeded")) is False
 
 
 class TestWrapUntrustedData:
