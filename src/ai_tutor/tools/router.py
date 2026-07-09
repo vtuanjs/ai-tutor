@@ -63,12 +63,13 @@ from ai_tutor.modules.router import (
     ToolDomainChoice,
     default_router_config,
 )
-from observability.otel import score_current_trace, update_current_span
+from observability.otel import observe, score_current_trace, update_current_span
 from ai_tutor.settings import get_settings as get_tutor_settings
 from ai_tutor.status import StatusStage, emit_status
 from ai_tutor.task_type import TaskType
 from ai_tutor.tool_names import DomainToolName, ToolDomain
 from ai_tutor.tools import TOOL_DOMAIN_DESCRIPTIONS, TOOL_REGISTRY, resolve_tools
+from storages.postgres.models import SpanKind
 from storages.providers import get_tool_catalog_store, get_tool_domain_catalog_store
 
 logger = logging.getLogger(__name__)
@@ -214,6 +215,7 @@ class ToolRouter:
         # a model may hallucinate an id outside that set.
         return {g.value: g for g in candidates}.get(output.domain_id)
 
+    @observe(name="tool_domain_retrieval", kind=SpanKind.TOOL_DOMAIN)
     async def _retrieve_domain_candidates(self, query: str) -> list[ToolDomain]:
         settings = get_tutor_settings()
         try:

@@ -4,7 +4,14 @@ import type { SpanPage, SpanSummary } from "../../../lib/types";
 
 const PAGE_SIZE = 20;
 
-export type SpanKindFilter = "FLOW_METHOD" | "TOOL" | "MODEL_ATTEMPT" | "GATEWAY_CALL" | "CACHE_HIT";
+export type SpanKindFilter =
+  | "FLOW_METHOD"
+  | "TOOL"
+  | "TOOL_DOMAIN"
+  | "MODEL_ATTEMPT"
+  | "GATEWAY_CALL"
+  | "KV_CACHE_HIT"
+  | "SEMANTIC_CACHE_HIT";
 
 interface Filters {
   kind: SpanKindFilter | null;

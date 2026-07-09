@@ -5,7 +5,7 @@ description: Look up an OTel trace by session id, span id, or eval run id direct
 
 # Trace lookup
 
-A "trace" here is a `trace_sessions` row (ADR 0008) — one per graph invocation (chat turn / hint / solution / eval case). Its id is what `/admin`'s Sessions/Tracing tabs call the session id, and what `observability.otel.open_session` returns. Everything hangs off it: `trace_spans` (the waterfall — `GATEWAY_CALL`/`MODEL_ATTEMPT`/`FLOW_METHOD`/`TOOL`/`CACHE_HIT`) and `trace_scores` (`cost_usd`, `tool_compliance`, `router_degraded`, eval criteria). Schema: `src/storages/postgres/models.py` (`TraceSession`/`TraceSpan`/`TraceScore`); read contract: `src/storages/interface.py`'s `SessionStore`/`TraceStore`.
+A "trace" here is a `trace_sessions` row (ADR 0008) — one per graph invocation (chat turn / hint / solution / eval case). Its id is what `/admin`'s Sessions/Tracing tabs call the session id, and what `observability.otel.open_session` returns. Everything hangs off it: `trace_spans` (the waterfall — `GATEWAY_CALL`/`MODEL_ATTEMPT`/`FLOW_METHOD`/`TOOL`/`TOOL_DOMAIN`/`KV_CACHE_HIT`/`SEMANTIC_CACHE_HIT`) and `trace_scores` (`cost_usd`, `tool_compliance`, `router_degraded`, eval criteria). Schema: `src/storages/postgres/models.py` (`TraceSession`/`TraceSpan`/`TraceScore`); read contract: `src/storages/interface.py`'s `SessionStore`/`TraceStore`.
 
 ## Prerequisites
 
@@ -67,7 +67,7 @@ If the app is running, the equivalent without psql is `GET /admin/evals/suites/{
 ## Reading the result
 
 - `outcome` on a span is `success | failure | skipped_circuit_open` — `failure`/`skipped_circuit_open` plus a non-null `error` (already PII-redacted, never raw prompt/completion text) is where to start on a bug report.
-- A `MODEL_ATTEMPT` span carries the `ai_gateway.tracing.CallEvent` fields directly (`model_id`, `provider`, tokens, `cost_usd`, `duration_ms`); `GATEWAY_CALL` is the enclosing orchestration span, `FLOW_METHOD` a `TutorFlow` step, `TOOL` a bounded tool-loop execution, `CACHE_HIT` a reply served without a model attempt.
+- A `MODEL_ATTEMPT` span carries the `ai_gateway.tracing.CallEvent` fields directly (`model_id`, `provider`, tokens, `cost_usd`, `duration_ms`); `GATEWAY_CALL` is the enclosing orchestration span, `FLOW_METHOD` a `TutorFlow` step, `TOOL` a bounded tool-loop execution, `TOOL_DOMAIN` the tool router's Layer 1a embedding-ranked domain-candidate lookup, `KV_CACHE_HIT` a reply served from `AIGateway.chat`'s exact-match Redis cache without a model attempt, `SEMANTIC_CACHE_HIT` a reply served from escalation's embedding-similarity cache instead of a fresh `EscalationModule` call.
 - `trace_scores.name = 'router_degraded'` (CATEGORICAL, `value_str` = the cause) means Layer 1/2 tool routing broke at the infrastructure level (embedding/DB error, or the router's model chain exhausted) — distinct from a correct "no domain fits" verdict, which emits nothing.
 - `trace_scores.name = 'tool_compliance'` (BOOLEAN via `value_num` 1.0/0.0) is judge-free: 1.0 the model called a tool on a confident domain match, 0.0 the escalation fallback was force-invoked instead.
 - No rows for a given id: either it hasn't flushed yet (spans are written by fire-and-forget background tasks, `PostgresSpanProcessor`) or `OTEL_TRACING_ENABLED` was unset when the request ran (everything no-ops keyless).

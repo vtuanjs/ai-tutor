@@ -7,7 +7,9 @@ const SPAN_KIND_COLORS: Record<string, string> = {
   MODEL_ATTEMPT: "blue",
   FLOW_METHOD: "purple",
   TOOL: "gold",
-  CACHE_HIT: "green",
+  TOOL_DOMAIN: "orange",
+  KV_CACHE_HIT: "green",
+  SEMANTIC_CACHE_HIT: "cyan",
 };
 
 // Side-panel "peek" for one observation — Langfuse opens a Drawer from the

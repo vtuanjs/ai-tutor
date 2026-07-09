@@ -61,6 +61,8 @@ from ai_tutor.task_type import TaskType
 from ai_tutor.tool_names import DomainToolName
 from ai_tutor.tools.domain_agent import make_domain_tool
 from middlewares.request_id import request_id_var, thread_id_var, user_id_var
+from observability.otel import observe
+from storages.postgres.models import SpanKind
 from storages.providers import get_embedding_cache_store, get_escalation_store
 
 # The escalation table's `tool_domain` label — distinct from the registry
@@ -134,7 +136,7 @@ class EscalationAgent:
             namespace=namespace,
         )
         if cached is not None:
-            return _format_answer(cached.steps, cached.final_answer)
+            return await self._semantic_cache_hit(cached)
 
         emit_status(StatusStage.ESCALATING)
         module = EscalationModule(
@@ -163,6 +165,16 @@ class EscalationAgent:
             source_ref=escalation_id,
         )
         return _format_answer(output.steps, output.final_answer)
+
+    @observe(name="semantic_cache_hit", kind=SpanKind.SEMANTIC_CACHE_HIT)
+    async def _semantic_cache_hit(self, cached: EscalationOutput) -> str:
+        """Wraps only the actual-hit path in its own span — unlike
+        `ai_gateway.tracing.OtelTracer.on_cache_hit` (which fires
+        unconditionally from a dedicated hook), `SemanticCache.get` is called
+        every time and returns `None` on a miss, so gating this on `cached is
+        not None` keeps a `SEMANTIC_CACHE_HIT` span meaning what its name
+        says: an actual reuse, not a lookup attempt."""
+        return _format_answer(cached.steps, cached.final_answer)
 
     async def _record_escalation(
         self, query: str, model_chain: list[str] | None, output: EscalationOutput

@@ -130,7 +130,9 @@ const SPAN_KIND_COLORS: Record<string, string> = {
   MODEL_ATTEMPT: "blue",
   FLOW_METHOD: "purple",
   TOOL: "gold",
-  CACHE_HIT: "green",
+  TOOL_DOMAIN: "orange",
+  KV_CACHE_HIT: "green",
+  SEMANTIC_CACHE_HIT: "cyan",
 };
 
 interface SpanNode extends SpanSummary {
@@ -185,7 +187,7 @@ export default function TraceDrawer({
   open: boolean;
   onClose: () => void;
 }) {
-  const { detail, loading, error } = useSessionDetail(sessionId);
+  const { detail, loading, error } = useSessionDetail(sessionId, open);
   const nodes = detail ? flattenTree(detail.spans) : [];
 
   const [drawerWidth, setDrawerWidth] = useState(DEFAULT_DRAWER_WIDTH);

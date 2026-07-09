@@ -487,13 +487,21 @@ class SpanKind(StrEnum):
     `ai_gateway.tracing.CallEvent` fields (one provider attempt);
     `GATEWAY_CALL` is the enclosing `AIGateway.chat`/`stream` orchestration;
     `FLOW_METHOD` a `TutorFlow` step; `TOOL` a bounded tool-loop execution;
-    `CACHE_HIT` a reply served from cache without a model attempt."""
+    `KV_CACHE_HIT` a reply served from `AIGateway.chat`'s exact-match Redis
+    cache (`ai_gateway.cache.KVCache`) without a model attempt;
+    `SEMANTIC_CACHE_HIT` a reply served from the escalation embedding-
+    similarity cache (`ai_gateway.cache.SemanticCache`) instead of a fresh
+    `EscalationModule` call; `TOOL_DOMAIN` the tool router's Layer 1a
+    embedding-ranked vector lookup (`ToolRouter._retrieve_domain_candidates`)
+    that narrows the query to candidate `ToolDomain`s."""
 
     GATEWAY_CALL = "GATEWAY_CALL"
     MODEL_ATTEMPT = "MODEL_ATTEMPT"
     FLOW_METHOD = "FLOW_METHOD"
     TOOL = "TOOL"
-    CACHE_HIT = "CACHE_HIT"
+    KV_CACHE_HIT = "KV_CACHE_HIT"
+    SEMANTIC_CACHE_HIT = "SEMANTIC_CACHE_HIT"
+    TOOL_DOMAIN = "TOOL_DOMAIN"
 
 
 class ScoreType(StrEnum):

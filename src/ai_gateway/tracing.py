@@ -24,8 +24,8 @@ attempt saw, system prompt included, and the parsed reply — see
 *not* written to `LoggingTracer`'s payload — full conversation text has no
 business in plaintext log files — only `OtelTracer` attaches them (redacted
 + truncated, same policy `observability.otel.update_current_observation`
-holds at the flow level) onto the `MODEL_ATTEMPT`/`CACHE_HIT` span itself,
-where `/admin`'s access control and redaction actually apply.
+holds at the flow level) onto the `MODEL_ATTEMPT`/`KV_CACHE_HIT` span
+itself, where `/admin`'s access control and redaction actually apply.
 
 A cache hit (`ai_gateway.gateway.AIGateway.chat`'s early-return branch, see
 `ai_gateway.cache`) short-circuits *before* the fallback loop, so it never
@@ -36,11 +36,15 @@ LangGraph `CallbackHandler` in api.app only see an actual
 is the dedicated hook for that case, logged by `LoggingTracer` like any other
 event — grep `logs/app.log` for `"event": "cache_hit"` — and, unlike the
 Langfuse-only tracer this replaced, also given its own `OtelTracer` span
-(`cache_hit`), since a cache hit is real information worth seeing in the
-`/admin` waterfall even though it isn't a model attempt; that span carries
-the same `input`/`output` attributes a `MODEL_ATTEMPT` span would have, so
-"what got served from cache" is visible without following the FK back to
-whatever earlier call originally populated the cache entry.
+(`cache_hit`, tagged `KV_CACHE_HIT` — this hook only ever fires for the
+gateway's exact-match `KVCache` slot; the escalation embedding-similarity
+`SemanticCache` hit is a separate `SEMANTIC_CACHE_HIT` span emitted directly
+by `ai_tutor.tools.escalation.agent`, since that cache is used standalone,
+never through this hook), since a cache hit is real information worth
+seeing in the `/admin` waterfall even though it isn't a model attempt; that
+span carries the same `input`/`output` attributes a `MODEL_ATTEMPT` span
+would have, so "what got served from cache" is visible without following
+the FK back to whatever earlier call originally populated the cache entry.
 """
 
 import contextvars
@@ -160,14 +164,14 @@ class LoggingTracer:
 
 
 # Attribute key carrying a span's `storages.postgres.models.SpanKind` value
-# (a plain string, e.g. "MODEL_ATTEMPT"/"CACHE_HIT") — the one piece of the
+# (a plain string, e.g. "MODEL_ATTEMPT"/"KV_CACHE_HIT") — the one piece of the
 # Postgres-exporter contract `ai_gateway` needs to know about. It's a bare
 # string constant, not an import of the enum itself (that lives in
 # `ai_tutor`/`storages`, off limits here); `observability.otel`
 # imports this constant and parses the value back into `SpanKind`.
 SPAN_KIND_ATTR = "span.kind"
 _MODEL_ATTEMPT_KIND = "MODEL_ATTEMPT"
-_CACHE_HIT_KIND = "CACHE_HIT"
+_KV_CACHE_HIT_KIND = "KV_CACHE_HIT"
 _GATEWAY_CALL_KIND = "GATEWAY_CALL"
 
 # Holds the in-flight `gateway_call` span (+ the OTel context token to detach
@@ -299,7 +303,7 @@ class OtelTracer:
             input_attr = _text_attr(input)
             output_attr = _text_attr(output)
             attributes = {
-                SPAN_KIND_ATTR: _CACHE_HIT_KIND,
+                SPAN_KIND_ATTR: _KV_CACHE_HIT_KIND,
                 "model_chain": list(model_chain),
                 **({"input": input_attr} if input_attr else {}),
                 **({"output": output_attr} if output_attr else {}),

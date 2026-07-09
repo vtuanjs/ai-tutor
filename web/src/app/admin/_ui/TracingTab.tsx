@@ -11,9 +11,11 @@ import TraceDrawer from "./TraceDrawer";
 const KIND_OPTIONS: { value: SpanKindFilter; label: string }[] = [
   { value: "FLOW_METHOD", label: "Flow method" },
   { value: "TOOL", label: "Tool" },
+  { value: "TOOL_DOMAIN", label: "Tool domain" },
   { value: "MODEL_ATTEMPT", label: "Model attempt" },
   { value: "GATEWAY_CALL", label: "Gateway call" },
-  { value: "CACHE_HIT", label: "Cache hit" },
+  { value: "KV_CACHE_HIT", label: "KV cache hit" },
+  { value: "SEMANTIC_CACHE_HIT", label: "Semantic cache hit" },
 ];
 
 const SPAN_KIND_COLORS: Record<string, string> = {
@@ -21,7 +23,9 @@ const SPAN_KIND_COLORS: Record<string, string> = {
   MODEL_ATTEMPT: "blue",
   FLOW_METHOD: "purple",
   TOOL: "gold",
-  CACHE_HIT: "green",
+  TOOL_DOMAIN: "orange",
+  KV_CACHE_HIT: "green",
+  SEMANTIC_CACHE_HIT: "cyan",
 };
 
 function preview(value: unknown): string {

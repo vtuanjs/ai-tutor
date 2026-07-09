@@ -21,23 +21,30 @@ const POLL_INTERVAL_MS = 3000;
 export default function EvalCaseDrawer({
   suiteId,
   caseId,
+  paused = false,
   onClose,
   onOpenTrace,
 }: {
   suiteId: string | null;
   caseId: string | null;
+  // True while a drawer above this one (e.g. TraceDrawer) is open on top of
+  // it — this drawer is no longer the thing on screen, so it should stop
+  // polling in the background rather than racing the drawer above it.
+  paused?: boolean;
   onClose: () => void;
   onOpenTrace: (sessionId: string) => void;
 }) {
-  const { detail, loading, error, reload } = useEvalCaseHistory(suiteId, caseId);
+  const { detail, loading, error, reload } = useEvalCaseHistory(suiteId, caseId, !paused);
   const { triggering, error: triggerError, trigger } = useEvalTrigger();
 
   // The backend now creates the EvalRun row (status=RUNNING) synchronously
   // when a run is triggered, and `history_for_case` surfaces it as a pending
   // entry (result=null) even before any case has scored — so a just-
   // triggered run shows up as a real new row immediately, no client-side
-  // tracking needed. Poll only while that's actually still true server-side.
-  const isRunning = detail?.entries.some((entry) => entry.run_status === "RUNNING") ?? false;
+  // tracking needed. Poll only while that's actually still true server-side,
+  // and only while this drawer isn't paused behind another one.
+  const isRunning =
+    !paused && (detail?.entries.some((entry) => entry.run_status === "RUNNING") ?? false);
 
   useEffect(() => {
     if (!isRunning) return;
