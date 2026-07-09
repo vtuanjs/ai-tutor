@@ -1,4 +1,4 @@
-import { Alert, Drawer, Flex, Spin, Tag, Typography } from "antd";
+import { Alert, Button, Drawer, Flex, Spin, Tag, Typography } from "antd";
 import type { ColumnsType } from "antd/es/table";
 import BaseTable from "../../../components/common/BaseTable";
 import type { EvalCaseHistoryEntry, EvalRunStatus } from "../../../lib/types";
@@ -18,14 +18,26 @@ export default function EvalCaseDrawer({
   suiteId,
   caseId,
   onClose,
+  onOpenTrace,
 }: {
   suiteId: string | null;
   caseId: string | null;
   onClose: () => void;
+  onOpenTrace: (sessionId: string) => void;
 }) {
   const { detail, loading, error } = useEvalCaseHistory(suiteId, caseId);
 
   const columns: ColumnsType<EvalCaseHistoryEntry> = [
+    {
+      title: "Run",
+      dataIndex: "run_id",
+      width: 140,
+      render: (runId: string) => (
+        <Typography.Text copyable={{ text: runId }} style={{ fontFamily: "monospace", fontSize: 12 }}>
+          {runId.slice(0, 8)}…
+        </Typography.Text>
+      ),
+    },
     {
       title: "Run status",
       dataIndex: "run_status",
@@ -49,22 +61,28 @@ export default function EvalCaseDrawer({
     {
       title: "Model",
       dataIndex: "model",
+      width: 160,
       ellipsis: true,
       render: (value: string | null) => value || "settings-driven",
     },
     {
       title: "Judge",
       dataIndex: "judge_model",
+      width: 160,
       ellipsis: true,
       render: (value: string | null) => value || "settings-driven",
     },
     {
       title: "Scores",
       key: "scores",
-      render: (_: unknown, entry: EvalCaseHistoryEntry) =>
-        Object.entries(entry.scores).map(([criterion, value]) => (
-          <Tag key={criterion}>{`${criterion}: ${value.toFixed(2)}`}</Tag>
-        )),
+      width: 260,
+      render: (_: unknown, entry: EvalCaseHistoryEntry) => (
+        <Flex wrap="wrap" gap={4}>
+          {Object.entries(entry.scores).map(([criterion, value]) => (
+            <Tag key={criterion}>{`${criterion}: ${value.toFixed(2)}`}</Tag>
+          ))}
+        </Flex>
+      ),
     },
     {
       title: "Duration",
@@ -75,9 +93,40 @@ export default function EvalCaseDrawer({
     {
       title: "Notes",
       dataIndex: "notes",
+      width: 200,
       ellipsis: true,
       render: (value: string | null) =>
         value || <Typography.Text type="secondary">—</Typography.Text>,
+    },
+    {
+      title: "Session",
+      dataIndex: "session_id",
+      width: 140,
+      render: (sessionId: string | null) =>
+        sessionId ? (
+          <Typography.Text
+            copyable={{ text: sessionId }}
+            style={{ fontFamily: "monospace", fontSize: 12 }}
+          >
+            {sessionId.slice(0, 8)}…
+          </Typography.Text>
+        ) : (
+          <Typography.Text type="secondary">—</Typography.Text>
+        ),
+    },
+    {
+      title: "Trace",
+      key: "trace",
+      width: 90,
+      fixed: "right",
+      render: (_: unknown, entry: EvalCaseHistoryEntry) =>
+        entry.session_id ? (
+          <Button size="small" onClick={() => onOpenTrace(entry.session_id!)}>
+            View
+          </Button>
+        ) : (
+          <Typography.Text type="secondary">—</Typography.Text>
+        ),
     },
   ];
 
@@ -85,7 +134,7 @@ export default function EvalCaseDrawer({
     <Drawer
       open={caseId !== null}
       onClose={onClose}
-      width={800}
+      width={1100}
       title={caseId ? `History — ${caseId}` : "History"}
     >
       {loading && (
@@ -100,6 +149,7 @@ export default function EvalCaseDrawer({
           size="small"
           columns={columns}
           dataSource={detail.entries}
+          scroll={{ x: "max-content" }}
         />
       )}
     </Drawer>

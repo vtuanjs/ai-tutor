@@ -247,6 +247,7 @@ export interface EvalCaseStatusSummary {
 
 export interface EvalCaseStatusPage {
   items: EvalCaseStatusSummary[];
+  has_more: boolean;
 }
 
 export interface EvalCaseHistoryEntry {

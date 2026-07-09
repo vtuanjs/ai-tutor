@@ -56,7 +56,9 @@ def stub_run_golden_set(monkeypatch):
     calls, deterministic pass/fail the tests can assert on."""
     calls = []
 
-    async def _fake(cases, *, context=None, judge_model_chain=None, concurrency=5):
+    async def _fake(
+        cases, *, context=None, judge_model_chain=None, concurrency=5, eval_run_id=None
+    ):
         calls.append({"cases": list(cases), "context": context, "concurrency": concurrency})
         return [
             EvalResult(
@@ -229,6 +231,24 @@ class TestCaseStatuses:
         assert all(c["status"] == "NEVER_RUN" for c in body.values())
         assert all(c["last_run_id"] is None for c in body.values())
 
+    async def test_case_statuses_paginates(self, client, admin_headers, db_session_factory):
+        suite = await _seed_suite(db_session_factory, case_ids=("case-1", "case-2", "case-3"))
+        response = await client.get(
+            f"/admin/evals/suites/{suite.id}/case-statuses?limit=2&offset=0",
+            headers=admin_headers,
+        )
+        body = response.json()
+        assert len(body["items"]) == 2
+        assert body["has_more"] is True
+
+        response = await client.get(
+            f"/admin/evals/suites/{suite.id}/case-statuses?limit=2&offset=2",
+            headers=admin_headers,
+        )
+        body = response.json()
+        assert len(body["items"]) == 1
+        assert body["has_more"] is False
+
     async def test_completed_run_updates_status_to_passed(
         self, client, admin_headers, db_session_factory, stub_run_golden_set
     ):
@@ -246,7 +266,9 @@ class TestCaseStatuses:
     async def test_failed_result_shows_failed(
         self, client, admin_headers, db_session_factory, monkeypatch
     ):
-        async def _fake_fail(cases, *, context=None, judge_model_chain=None, concurrency=5):
+        async def _fake_fail(
+            cases, *, context=None, judge_model_chain=None, concurrency=5, eval_run_id=None
+        ):
             return [
                 EvalResult(
                     case_id=case.id, passed=False, scores={}, provider="stub", model="stub:m"

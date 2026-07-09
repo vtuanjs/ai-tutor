@@ -227,6 +227,7 @@ class EvalCaseStatusSummary(BaseModel):
 
 class EvalCaseStatusPage(BaseModel):
     items: list[EvalCaseStatusSummary]
+    has_more: bool
 
 
 class EvalCaseHistoryEntry(BaseModel):

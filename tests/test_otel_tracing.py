@@ -14,7 +14,9 @@ from opentelemetry.util._once import Once
 from ai_tutor.agents.ai_tutor.context import TutorContext
 from ai_tutor.agents.ai_tutor.flows.tutor_flow import TutorFlow
 from ai_tutor.agents.ai_tutor.state import RoutingCommand, TutorState
+from ai_tutor.evals.runner import EvalCase, run_golden_set
 from ai_tutor.modules.hint import HintOutput
+from ai_tutor.task_type import TaskType
 from observability import otel
 from storages.postgres.models import SpanKind, TraceSession, TraceSessionKind
 from storages.postgres.store import PostgresSessionStore, PostgresTraceStore
@@ -432,3 +434,63 @@ class TestSessionAssembly:
         assert tool_span.attributes["metadata.tool_name"] == "calculate"
         assert "sqrt(144)" in tool_span.attributes["input"]
         assert tool_span.attributes["output"] == "20"
+
+
+class TestEvalCaseSessions:
+    """Each eval case run opens its own `trace_sessions` row (`kind=EVAL`,
+    `user_id=None`) so a failed case can drill down to its trace —
+    `ai_tutor.evals.runner.run_golden_set`/`_score_case`."""
+
+    async def test_run_golden_set_opens_a_session_per_case(
+        self, monkeypatch, file_trace_store_factory, file_session_store_factory
+    ):
+        monkeypatch.setenv(otel._ENV_FLAG, "1")
+        otel.configure(
+            trace_store_factory=file_trace_store_factory,
+            session_store_factory=file_session_store_factory,
+        )
+
+        gateway = ScriptedGateway(
+            [AIMessage(content="no tool needed"), HintOutput(hints=["a hint"])]
+        )
+        case = EvalCase(
+            id="hint-case",
+            task=TaskType.HINT,
+            question="Solve x^2 - 5x + 6 = 0",
+            expected_answer="x = 2",
+            criteria=["answer_not_in_hints"],
+        )
+
+        before = asyncio.all_tasks()
+        results = await run_golden_set(
+            [case], gateway=gateway, context=TutorContext(), eval_run_id="run-123"
+        )
+        await _drain_background_writes(before)
+
+        assert len(results) == 1
+        session_id = results[0].session_id
+        assert session_id is not None
+
+        async with file_session_store_factory() as store:
+            session = await store.get(session_id)
+        assert session is not None
+        assert session.kind == TraceSessionKind.EVAL
+        assert session.user_id is None
+        assert session.eval_run_id == "run-123"
+
+        async with file_trace_store_factory() as store:
+            spans = await store.spans_for_session(session_id)
+        assert any(s.name == "eval:hint-case" for s in spans)
+
+    async def test_disabled_tracing_leaves_session_id_none(self, monkeypatch):
+        monkeypatch.delenv(otel._ENV_FLAG, raising=False)
+        gateway = ScriptedGateway([AIMessage(content="no tool needed"), HintOutput(hints=["h"])])
+        case = EvalCase(
+            id="hint-case",
+            task=TaskType.HINT,
+            question="Solve x^2 - 5x + 6 = 0",
+            expected_answer="x = 2",
+            criteria=["answer_not_in_hints"],
+        )
+        results = await run_golden_set([case], gateway=gateway, context=TutorContext())
+        assert results[0].session_id is None

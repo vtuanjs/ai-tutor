@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Alert, Button, Flex, Select, Tag, Typography } from "antd";
 import type { ColumnsType } from "antd/es/table";
 import BaseTable from "../../../components/common/BaseTable";
@@ -7,6 +7,7 @@ import { useEvalSuites } from "../_logic/useEvalSuites";
 import { useEvalCaseStatuses } from "../_logic/useEvalCaseStatuses";
 import { useEvalTrigger } from "../_logic/useEvalTrigger";
 import EvalCaseDrawer from "./EvalCaseDrawer";
+import TraceDrawer from "./TraceDrawer";
 
 const CASE_STATUS_COLORS: Record<EvalCaseStatusValue, string> = {
   NEVER_RUN: "default",
@@ -33,14 +34,28 @@ export default function EvaluateTab() {
   const [judgeModel, setJudgeModel] = useState<string | null>(null);
   const [selectedCaseIds, setSelectedCaseIds] = useState<string[]>([]);
   const [openCaseId, setOpenCaseId] = useState<string | null>(null);
+  const [traceSessionId, setTraceSessionId] = useState<string | null>(null);
 
   const {
     items: cases,
+    hasMore,
     loading: casesLoading,
     error: casesError,
+    offset,
+    pageSize,
+    goToPage,
     reload,
+    resetPage,
   } = useEvalCaseStatuses(suiteId);
   const { triggering, error: triggerError, trigger } = useEvalTrigger();
+
+  // Default to the first suite once loaded, so the case list isn't blank on
+  // first render — an admin shouldn't have to pick a suite just to see it.
+  useEffect(() => {
+    if (suiteId === null && suites.length > 0) {
+      setSuiteId(suites[0].id);
+    }
+  }, [suiteId, suites]);
 
   async function handleRun() {
     if (!suiteId) return;
@@ -97,6 +112,7 @@ export default function EvaluateTab() {
           onChange={(value) => {
             setSuiteId(value);
             setSelectedCaseIds([]);
+            resetPage();
           }}
         />
         <Select
@@ -131,6 +147,13 @@ export default function EvaluateTab() {
         loading={casesLoading}
         columns={columns}
         dataSource={cases}
+        paging={{
+          offset,
+          pageSize,
+          hasMore,
+          itemCount: cases.length,
+          onPageChange: goToPage,
+        }}
         rowSelection={{
           selectedRowKeys: selectedCaseIds,
           onChange: (keys) => setSelectedCaseIds(keys as string[]),
@@ -141,7 +164,20 @@ export default function EvaluateTab() {
         })}
       />
 
-      <EvalCaseDrawer suiteId={suiteId} caseId={openCaseId} onClose={() => setOpenCaseId(null)} />
+      <EvalCaseDrawer
+        suiteId={suiteId}
+        caseId={openCaseId}
+        onClose={() => setOpenCaseId(null)}
+        onOpenTrace={(sessionId) => {
+          setOpenCaseId(null);
+          setTraceSessionId(sessionId);
+        }}
+      />
+      <TraceDrawer
+        sessionId={traceSessionId}
+        open={traceSessionId !== null}
+        onClose={() => setTraceSessionId(null)}
+      />
     </Flex>
   );
 }

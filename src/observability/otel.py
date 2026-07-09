@@ -280,10 +280,14 @@ async def open_session(
     user_id: int | None = None,
     thread_id: str | None = None,
     request_id: str | None = None,
+    eval_run_id: str | None = None,
 ) -> AsyncIterator[str | None]:
     """Open a root `trace_sessions` row for one logical interaction (a
-    chat/hint/solution graph invocation — `api.service`) and bind
-    it as the current session for the `async with` block, so every span/
+    chat/hint/solution graph invocation — `api.service`; or one eval case run
+    — `ai_tutor.evals.runner._score_case`, `kind=EVAL`, `user_id=None`,
+    `eval_run_id` set when the case ran as part of an admin-triggered
+    `EvalRun`) and bind it as the current session for the `async with` block,
+    so every span/
     score produced inside — by `observe()`, by `ai_gateway`'s `OtelTracer`,
     by `score_current_trace` — attributes to it. Yields `None` (a no-op)
     when tracing isn't configured or opening/closing the session fails —
@@ -311,7 +315,13 @@ async def open_session(
     try:
         async with factory() as store:
             row = await store.create(
-                TraceSession(kind=kind, user_id=user_id, thread_id=thread_id, request_id=request_id)
+                TraceSession(
+                    kind=kind,
+                    user_id=user_id,
+                    thread_id=thread_id,
+                    request_id=request_id,
+                    eval_run_id=eval_run_id,
+                )
             )
             session_id = row.id
     except Exception:  # noqa: BLE001 — opening a session must never break the request

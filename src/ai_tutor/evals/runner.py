@@ -30,6 +30,7 @@ from ai_tutor.agents.ai_tutor.graph import default_context
 from ai_tutor.agents.ai_tutor.state import RoutingCommand, TutorState
 from observability.otel import (
     observe,
+    open_session,
     score_current_trace,
     trace_callbacks,
     update_current_span,
@@ -42,7 +43,7 @@ from ai_tutor.tools import TOOL_DOMAIN_OF
 from ai_tutor.task_type import TaskType
 from pkg.utils import naive_utcnow, uuid7
 from storages.interface import EvalRunStore
-from storages.postgres.models import EvalCaseResult
+from storages.postgres.models import EvalCaseResult, TraceSessionKind
 
 # Default number of cases run concurrently by `run_golden_set` — each case is
 # an independent live-model round trip (the slow part), bounded so a large
@@ -142,6 +143,10 @@ class EvalResult(BaseModel):
     # Wall-clock time to run the case's flow *and* score every criterion
     # (judge calls included) — reported for passing and failing cases alike.
     duration_ms: float = 0.0
+    # The OTel `trace_sessions` row `_score_case` opened around this case's
+    # run — `None` when tracing isn't configured (`open_session` no-ops).
+    # Lets a failed case's admin-facing result drill down to its full trace.
+    session_id: str | None = None
 
 
 class _RunOutput(BaseModel):
@@ -515,6 +520,7 @@ async def run_golden_set(
     judge_model_chain: list[str] | None = None,
     on_result: Callable[[EvalResult], None] | None = None,
     concurrency: int = DEFAULT_EVAL_CONCURRENCY,
+    eval_run_id: str | None = None,
 ) -> list[EvalResult]:
     """Run each case through its flow and score it against its criteria.
 
@@ -527,7 +533,12 @@ async def run_golden_set(
     actually protect a shared provider from a concurrent burst. `on_result`
     is invoked with each `EvalResult` as its case finishes — with
     `concurrency > 1` that can be out of `cases` order, but the returned list
-    always matches `cases` order."""
+    always matches `cases` order. Each case runs inside its own OTel
+    `trace_sessions` row (`kind=EVAL`, `user_id=None` — no human triggered
+    this specific case) so a failed case's result can drill down to its full
+    trace; `eval_run_id` (set by `api.admin`'s admin-triggered path, `None`
+    from `just eval`/CI) links that session back to the `EvalRun` it belongs
+    to, when there is one."""
     resolved_gateway = _traced_gateway(gateway)
     judge = (
         _make_judge(resolved_gateway, judge_model_chain)
@@ -537,8 +548,14 @@ async def run_golden_set(
     semaphore = asyncio.Semaphore(concurrency)
 
     async def _run_bounded(case: EvalCase) -> EvalResult:
-        async with semaphore:
+        async with (
+            semaphore,
+            open_session(
+                TraceSessionKind.EVAL, user_id=None, eval_run_id=eval_run_id
+            ) as session_id,
+        ):
             result = await _score_case(case, resolved_gateway, context, judge)
+            result.session_id = session_id
         if on_result is not None:
             on_result(result)
         return result
@@ -562,6 +579,7 @@ async def persist_run_results(
                 id=uuid7(),
                 run_id=run_id,
                 case_id=result.case_id,
+                session_id=result.session_id,
                 passed=result.passed,
                 scores=result.scores,
                 provider=result.provider,

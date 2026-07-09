@@ -41,9 +41,13 @@ export default function AdminLayout() {
 
   return (
     <Layout style={{ minHeight: "100vh" }}>
-      <Sider width={240} theme="dark">
+      <Sider
+        width={240}
+        theme="dark"
+        style={{ position: "sticky", top: 0, insetInlineStart: 0, height: "100vh", overflow: "auto" }}
+      >
         <div className="app-sidebar-wrap">
-          <Flex vertical justify="space-between" style={{ height: "100%" }}>
+          <Flex vertical justify="space-between" style={{ minHeight: "100%" }}>
             <Flex vertical gap={12} className="app-sidebar-top">
               <div style={{ padding: "20px 20px 8px" }}>
                 <Typography.Title level={4} style={{ margin: 0, color: "inherit" }}>

@@ -1,6 +1,6 @@
 ---
 name: trace
-description: Look up an OTel trace by session id (or a specific span id) directly in Postgres — session summary, full span waterfall, and scores. Use when debugging a request/thread from its trace/session id, or investigating a `router_degraded`/`tool_compliance` score, cost spike, or error span.
+description: Look up an OTel trace by session id, span id, or eval run id directly in Postgres — session summary, full span waterfall, and scores. Use when debugging a request/thread from its trace/session id, tracing a failed eval case from its run id, or investigating a `router_degraded`/`tool_compliance` score, cost spike, or error span.
 ---
 
 # Trace lookup
@@ -40,6 +40,29 @@ psql "$DSN" -c "SELECT * FROM trace_spans WHERE id = '<span_id>';"
 ```
 
 Once you have that row's `session_id`, run the session-id lookup above to see it in context (siblings, parent chain, session-level scores).
+
+## Look up by eval run id
+
+An admin-triggered eval run (`POST /admin/evals/runs`, `EvalRun.id` — the `run_id` shown in `/admin`'s Evaluate tab and its per-case history drawer, `EvalCaseResult.run_id`) fans out into one `trace_sessions` row *per case* (`kind = 'EVAL'`, `user_id = NULL`), each stamped with `eval_run_id` back to the run (`ai_tutor.evals.runner.run_golden_set` opens one `open_session(TraceSessionKind.EVAL, eval_run_id=...)` per case — see `_score_case`). List every case's session for a run, then drill into whichever one you care about with the session-id lookup above:
+
+```bash
+RUN_ID="<paste eval run id>"
+
+# One row per case that ran under this EvalRun, with its session id
+psql "$DSN" -c "SELECT id AS session_id, started_at, ended_at, total_cost_usd, total_tokens FROM trace_sessions WHERE eval_run_id = '$RUN_ID' ORDER BY started_at;"
+
+# Same, joined to the pass/fail outcome and scores for each case
+psql "$DSN" -c "
+  SELECT r.case_id, r.passed, r.session_id, r.duration_ms, r.notes
+  FROM eval_case_results r
+  WHERE r.run_id = '$RUN_ID'
+  ORDER BY r.case_id;
+"
+```
+
+`eval_case_results.session_id` is the same id as `trace_sessions.id` above (set by `ai_tutor.evals.runner.persist_run_results`) — either query gets you to the session id to feed into the session-id lookup section. A `NULL` `session_id` on a result means `OTEL_TRACING_ENABLED` was unset when that run executed, not a broken link.
+
+If the app is running, the equivalent without psql is `GET /admin/evals/suites/{suite_id}/cases/{case_id}/history` (each entry carries `session_id`) — the same data the case history drawer's "Session"/"Trace" columns show.
 
 ## Reading the result
 

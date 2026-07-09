@@ -91,6 +91,7 @@ _SESSION_NOT_FOUND = HTTPException(status.HTTP_404_NOT_FOUND, detail="Session no
 # `service.DEFAULT_THREAD_LIST_LIMIT`'s role for the chat sidebar.
 DEFAULT_ESCALATION_LIST_LIMIT = 20
 DEFAULT_EVAL_RUN_LIST_LIMIT = 20
+DEFAULT_EVAL_CASE_LIST_LIMIT = 20
 DEFAULT_SESSION_LIST_LIMIT = 20
 DEFAULT_SPAN_LIST_LIMIT = 50
 
@@ -163,6 +164,7 @@ async def _run_eval_background(
             context=context,
             judge_model_chain=judge_chain,
             concurrency=min(DEFAULT_EVAL_CONCURRENCY, len(cases)),
+            eval_run_id=run_id,
         )
     except Exception:  # noqa: BLE001 — a run must end up DONE or ERROR, never stuck RUNNING
         logger.exception("eval run %s failed", run_id)
@@ -274,6 +276,8 @@ async def get_eval_run(
 @router.get("/evals/suites/{suite_id}/case-statuses", response_model=EvalCaseStatusPage)
 async def list_eval_case_statuses(
     suite_id: str,
+    limit: int = Query(DEFAULT_EVAL_CASE_LIST_LIMIT, ge=1, le=200),
+    offset: int = Query(0, ge=0),
     catalog_store: EvalCatalogStore = Depends(get_eval_catalog_store_dep),
     run_store: EvalRunStore = Depends(get_eval_run_store_dep),
 ) -> EvalCaseStatusPage:
@@ -281,10 +285,15 @@ async def list_eval_case_statuses(
     if suite is None:
         raise _SUITE_NOT_FOUND
     rows = await catalog_store.cases_for_suite(suite_id)
+    page_rows = rows[offset : offset + limit]
+    has_more = offset + limit < len(rows)
+    # Status is derived from every run of the suite regardless of which page
+    # of cases is being rendered — cheap enough at golden-set scale, and
+    # keeps the store method's shape (whole-suite) simple.
     statuses = await run_store.case_statuses_for_suite(suite_id)
 
     items = []
-    for row in rows:
+    for row in page_rows:
         entry = statuses.by_case_id.get(row.case_id)
         in_progress = statuses.all_in_progress or row.case_id in statuses.running_case_ids
         if entry is None:
@@ -319,7 +328,7 @@ async def list_eval_case_statuses(
                 last_model=last_model,
             )
         )
-    return EvalCaseStatusPage(items=items)
+    return EvalCaseStatusPage(items=items, has_more=has_more)
 
 
 @router.get(
