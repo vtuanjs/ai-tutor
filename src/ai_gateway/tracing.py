@@ -28,18 +28,18 @@ LangChain-level auto-instrumentation (TutorFlow's `@observe` spans / the
 LangGraph `CallbackHandler` in ai_tutor.api.app only see an actual
 `client.ainvoke`, which a cache hit never makes). `GatewayTracer.on_cache_hit`
 is the dedicated hook for that case, logged by `LoggingTracer` like any other
-event — grep `logs/app.log` for `"event": "cache_hit"`. Not reported to
-Langfuse: a cache hit isn't a model attempt Langfuse's own instrumentation
-would otherwise show, and duplicating that signal into a second tracing
-backend wasn't worth the added surface for what the structured logs already
-cover.
+event — grep `logs/app.log` for `"event": "cache_hit"` — and, unlike the
+Langfuse-only tracer this replaced, also given its own `OtelTracer` span
+(`cache_hit`), since a cache hit is real information worth seeing in the
+`/admin` waterfall even though it isn't a model attempt.
 """
 
 import json
 import logging
-import os
 from dataclasses import dataclass
 from typing import Protocol
+
+from opentelemetry import trace as otel_trace
 
 from pkg.utils import redact_pii
 
@@ -134,59 +134,88 @@ class LoggingTracer:
         _tracing_logger.info(json.dumps({"event": "cache_hit", "model_chain": model_chain}))
 
 
+# Attribute key carrying a span's `storages.postgres.models.SpanKind` value
+# (a plain string, e.g. "MODEL_ATTEMPT"/"CACHE_HIT") — the one piece of the
+# Postgres-exporter contract `ai_gateway` needs to know about. It's a bare
+# string constant, not an import of the enum itself (that lives in
+# `ai_tutor`/`storages`, off limits here); `ai_tutor.observability.otel`
+# imports this constant and parses the value back into `SpanKind`.
+SPAN_KIND_ATTR = "span.kind"
+_MODEL_ATTEMPT_KIND = "MODEL_ATTEMPT"
+_CACHE_HIT_KIND = "CACHE_HIT"
+
+# Score name the Postgres exporter (`ai_tutor.observability.otel`) derives
+# from a `MODEL_ATTEMPT` span's `cost_usd` attribute — kept here (rather
+# than inline in the exporter) since it's the shared name both sides of that
+# split (`ai_gateway`'s span attribute, `ai_tutor`'s score row) must agree on.
 _COST_SCORE = "cost_usd"
 
 
-class LangfuseCostTracer:
-    """Attaches each successful attempt's `cost_usd` as a deterministic,
-    judge-free NUMERIC score on the Langfuse trace currently in scope (the
-    enclosing `@observe`/LangChain-callback span from `ai_tutor.langfuse_utils
-    .langfuse_callbacks()` / `TutorFlow`'s `@observe` decorators) — the same
-    "compute it once, for free, no model cost" pattern as
-    `tool_compliance`/`router_degraded` (`ai_tutor.tools.router`,
-    `ai_tutor.agents.ai_tutor.flows.tutor_flow`), just emitted from the
-    gateway itself since `cost_usd` is only ever known there (`CallEvent`
-    never leaves `ai_gateway`). Same keyless-safe, best-effort contract as
-    `ai_tutor.langfuse_utils.score_current_trace` — duplicated rather than
-    imported because `ai_gateway` must not depend on `ai_tutor` (see
-    `.claude/rules/architecture.md`); `langfuse` itself is a base dependency,
-    not a tutor-specific one, so importing the SDK directly here is in
-    bounds. A no-op tracer (this file's own `LoggingTracer` already covers
-    structured-log persistence) when `LANGFUSE_PUBLIC_KEY` isn't set, or when
-    an attempt has no `cost_usd` (schema/tool/stream calls, or a failed
-    attempt)."""
+class OtelTracer:
+    """Emits each attempt/cache-hit as an OpenTelemetry span via the plain
+    OTel API — replaces `LangfuseCostTracer` (ADR 0008). Takes an optional
+    `tracer` (DI, same shape as `AIGateway(cache=..., tracer=...)` itself —
+    `.claude/rules/architecture.md`); defaults to
+    `opentelemetry.trace.get_tracer(...)`, which returns a proxy that
+    forwards to whatever `TracerProvider` is registered globally
+    (`ai_tutor.observability.otel.configure()` sets it at startup). Either
+    way this class needs no reference to `ai_tutor` at all, and is a safe
+    no-op when tracing isn't configured — the ambient default tracer drops
+    every span. A span carries `cost_usd` as a plain attribute rather than
+    emitting a score directly (`ai_gateway` cannot call
+    `ai_tutor.observability.otel.score_current_trace` — that would violate
+    the no-`ai_tutor`-imports rule); the Postgres exporter derives the
+    `cost_usd` `TraceScore` from a `MODEL_ATTEMPT` span's attribute instead,
+    the same "compute it once, for free" value `LangfuseCostTracer` used to
+    score directly."""
+
+    def __init__(self, tracer: otel_trace.Tracer | None = None):
+        self._tracer = tracer or otel_trace.get_tracer("ai_gateway.tracing")
 
     def on_call_start(self, model_chain: list[str], *, prompt_chars: int | None = None) -> None:
         return None
 
     def on_attempt(self, event: CallEvent) -> None:
-        if event.outcome != "success" or event.cost_usd is None:
-            return
-        if not os.environ.get("LANGFUSE_PUBLIC_KEY"):
-            return
         try:
-            from langfuse import get_client
-
-            get_client().score_current_trace(
-                name=_COST_SCORE,
-                value=event.cost_usd,
-                data_type="NUMERIC",
-                comment=event.model_id,
-            )
+            error = redact_pii(event.error)[0] if event.error else None
+            attributes = {
+                SPAN_KIND_ATTR: _MODEL_ATTEMPT_KIND,
+                "model_id": event.model_id,
+                "provider": event.provider,
+                "outcome": event.outcome,
+                **({"latency_ms": event.latency_ms} if event.latency_ms is not None else {}),
+                **({"input_tokens": event.input_tokens} if event.input_tokens is not None else {}),
+                **(
+                    {"output_tokens": event.output_tokens}
+                    if event.output_tokens is not None
+                    else {}
+                ),
+                **({"cost_usd": event.cost_usd} if event.cost_usd is not None else {}),
+                **({"ttft_ms": event.ttft_ms} if event.ttft_ms is not None else {}),
+                **({"error": error} if error else {}),
+            }
+            span = self._tracer.start_span("model_attempt", attributes=attributes)
+            span.end()
         except Exception:  # noqa: BLE001 — measurement must never break the traced call
-            logger.debug("langfuse cost score failed", exc_info=True)
+            logger.debug("otel model_attempt span failed", exc_info=True)
 
     def on_call_end(self, *, succeeded: bool, attempts: int) -> None:
         return None
 
     def on_cache_hit(self, model_chain: list[str]) -> None:
-        return None
+        try:
+            span = self._tracer.start_span(
+                "cache_hit", attributes={SPAN_KIND_ATTR: _CACHE_HIT_KIND}
+            )
+            span.end()
+        except Exception:  # noqa: BLE001 — measurement must never break the traced call
+            logger.debug("otel cache_hit span failed", exc_info=True)
 
 
 class CompositeTracer:
     """Fans one lifecycle event out to several `GatewayTracer`s. Lets
     `get_gateway()` combine `LoggingTracer` (structured logs, always on)
-    with `LangfuseCostTracer` (Langfuse score, keyless no-op) without either
+    with `OtelTracer` (OTel spans, keyless no-op) without either
     backend knowing about the other. A sub-tracer raising never breaks the
     call path or the remaining sub-tracers — each is isolated individually,
     on top of each backend's own internal best-effort contract."""

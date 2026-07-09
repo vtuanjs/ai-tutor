@@ -96,11 +96,12 @@ async def test_answer_check_requires_expected_answer():
     assert "requires expected_answer" in result.notes
 
 
-async def test_case_run_threads_langfuse_callbacks_into_gateway_call():
+async def test_case_run_threads_trace_callbacks_into_gateway_call():
     """Eval cases call flows directly rather than through the graph, so
-    there's no ambient graph.ainvoke(config={"callbacks": ...}) for Langfuse
-    tracing to attach to — the runner must thread it in explicitly (see
-    ai_tutor.langfuse_utils.langfuse_callbacks, reused from api/service.py)."""
+    there's no ambient graph.ainvoke(config={"callbacks": ...}) for tracing
+    to attach to — the runner must thread it in explicitly (see
+    ai_tutor.observability.otel.trace_callbacks, same call-site role
+    api/service.py uses it for)."""
     gateway = ScriptedGateway([_NO_TOOL_NEEDED, HintOutput(hints=["A hint."])])
     await run_one(hint_case(["answer_not_in_hints"]), gateway)
     assert "callbacks" in gateway.calls[-1]["config"]

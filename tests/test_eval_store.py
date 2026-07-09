@@ -1,0 +1,137 @@
+"""Tests for PostgresEvalCatalogStore / PostgresEvalRunStore — in-memory
+SQLite, no real Postgres, same rule the rest of the storage-layer tests
+follow."""
+
+import pytest
+
+from pkg.utils import naive_utcnow
+from storages.postgres.models import (
+    EvalCaseResult,
+    EvalCaseRow,
+    EvalRun,
+    EvalSuite,
+)
+from storages.postgres.store import PostgresEvalCatalogStore, PostgresEvalRunStore
+
+
+@pytest.fixture
+async def catalog(sqlite_session_factory):
+    async with sqlite_session_factory() as session:
+        yield PostgresEvalCatalogStore(session)
+
+
+@pytest.fixture
+async def runs(sqlite_session_factory):
+    async with sqlite_session_factory() as session:
+        yield PostgresEvalRunStore(session)
+
+
+def _case(case_id: str, *, chash: str = "h1") -> EvalCaseRow:
+    return EvalCaseRow(
+        suite_id="",  # set by upsert_suite
+        case_id=case_id,
+        task="CHAT",
+        question=f"question {case_id}",
+        expected_answer="5",
+        criteria=["tool_was_called", "answer_correct"],
+        content_hash=chash,
+    )
+
+
+class TestCatalogUpsert:
+    async def test_creates_suite_with_cases(self, catalog):
+        suite = EvalSuite(name="golden", description="seed", content_hash="v1")
+        await catalog.upsert_suite(suite, [_case("a"), _case("b")])
+
+        suites = await catalog.list_suites()
+        assert [s.name for s in suites] == ["golden"]
+        cases = await catalog.cases_for_suite(suites[0].id)
+        assert {c.case_id for c in cases} == {"a", "b"}
+        assert cases[0].criteria == ["tool_was_called", "answer_correct"]
+
+    async def test_unchanged_hash_skips_rewrite(self, catalog):
+        suite = EvalSuite(name="golden", content_hash="v1")
+        await catalog.upsert_suite(suite, [_case("a")])
+        first = (await catalog.list_suites())[0]
+
+        # Same content_hash -> no-op; a differing case list must NOT be applied.
+        await catalog.upsert_suite(
+            EvalSuite(name="golden", content_hash="v1"), [_case("a"), _case("b")]
+        )
+        cases = await catalog.cases_for_suite(first.id)
+        assert {c.case_id for c in cases} == {"a"}
+
+    async def test_changed_hash_replaces_cases(self, catalog):
+        await catalog.upsert_suite(EvalSuite(name="golden", content_hash="v1"), [_case("a")])
+        suite_id = (await catalog.list_suites())[0].id
+
+        await catalog.upsert_suite(
+            EvalSuite(name="golden", description="updated", content_hash="v2"),
+            [_case("b"), _case("c")],
+        )
+        suites = await catalog.list_suites()
+        assert len(suites) == 1  # still one suite, updated in place
+        assert suites[0].description == "updated"
+        assert suites[0].id == suite_id  # identity preserved
+        cases = await catalog.cases_for_suite(suite_id)
+        assert {c.case_id for c in cases} == {"b", "c"}  # old case 'a' gone
+
+
+class TestEvalRuns:
+    async def test_run_lifecycle_and_results(self, runs):
+        run = await runs.create_run(
+            EvalRun(suite_id="s-1", triggered_by=1, model="openrouter:openai/gpt-4o")
+        )
+        assert run.status == "RUNNING"
+
+        await runs.add_result(
+            EvalCaseResult(
+                run_id=run.id,
+                case_id="a",
+                passed=True,
+                scores={"answer_correct": 1.0},
+                provider="openrouter",
+                model="openrouter:openai/gpt-4o",
+                duration_ms=1200.0,
+            )
+        )
+        await runs.add_result(
+            EvalCaseResult(run_id=run.id, case_id="b", passed=False, scores={"answer_correct": 0.0})
+        )
+        await runs.finish_run(
+            run.id,
+            status="DONE",
+            passed_count=1,
+            total_count=2,
+            criterion_means={"answer_correct": 0.5},
+            ended_at=naive_utcnow(),
+        )
+
+        finished = await runs.get_run(run.id)
+        assert finished.status == "DONE"
+        assert finished.passed_count == 1
+        assert finished.total_count == 2
+        assert finished.criterion_means == {"answer_correct": 0.5}
+
+        results = await runs.results_for_run(run.id)
+        assert {r.case_id: r.passed for r in results} == {"a": True, "b": False}
+
+    async def test_list_runs_filters_by_suite_and_paginates(self, runs):
+        await runs.create_run(EvalRun(suite_id="s-1"))
+        await runs.create_run(EvalRun(suite_id="s-1"))
+        await runs.create_run(EvalRun(suite_id="s-2"))
+
+        rows, has_more = await runs.list_runs(suite_id="s-1", limit=1, offset=0)
+        assert len(rows) == 1
+        assert has_more is True
+        assert all(r.suite_id == "s-1" for r in rows)
+
+    async def test_finish_missing_run_is_noop(self, runs):
+        await runs.finish_run(
+            "nope",
+            status="DONE",
+            passed_count=0,
+            total_count=0,
+            criterion_means={},
+            ended_at=naive_utcnow(),
+        )

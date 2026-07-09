@@ -6,6 +6,7 @@ import LoginPage from "./app/login/page";
 import TutorPage from "./app/tutor/page";
 import AdminPage from "./app/admin/page";
 import EscalationDetailPage from "./app/admin/escalations/detail/page";
+import SessionDetailPage from "./app/admin/sessions/detail/page";
 import { initAuth } from "./lib/auth";
 
 export default function App() {
@@ -33,6 +34,16 @@ export default function App() {
             <RequireAuth>
               <RequireAdmin>
                 <EscalationDetailPage />
+              </RequireAdmin>
+            </RequireAuth>
+          }
+        />
+        <Route
+          path="/admin/sessions/:id"
+          element={
+            <RequireAuth>
+              <RequireAdmin>
+                <SessionDetailPage />
               </RequireAdmin>
             </RequireAuth>
           }

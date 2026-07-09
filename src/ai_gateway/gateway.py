@@ -49,9 +49,9 @@ from ai_gateway.tracing import (
     CallEvent,
     CompositeTracer,
     GatewayTracer,
-    LangfuseCostTracer,
     LoggingTracer,
     NullTracer,
+    OtelTracer,
 )
 from pkg.utils import exponential_backoff_delay, is_transient, parse_model_id
 from storages.providers import get_chat_cache_store, get_circuit_breaker_store
@@ -489,17 +489,19 @@ class AIGateway:
 
 @lru_cache
 def get_gateway() -> AIGateway:
-    # The app-wide singleton gets the real logging exporter plus a Langfuse
-    # cost-score exporter (keyless no-op without LANGFUSE_PUBLIC_KEY) fanned
-    # out via CompositeTracer, and, when REDIS_URL is configured, a real
-    # cache backend and circuit-breaker store (storages.redis, the one
-    # deliberate exception to ai_gateway otherwise not depending on storages
-    # — see storages.interface.ChatCacheStore/CircuitBreakerStore);
-    # `AIGateway()` constructed directly (tests, ad hoc scripts) still
-    # defaults to `NullTracer` and no cache/store (None), so nothing outside
-    # the app's own gateway logs, scores, or persists breaker state anywhere.
+    # The app-wide singleton gets the real logging exporter plus an OTel
+    # span exporter (keyless no-op unless OTEL_TRACING_ENABLED is set —
+    # ai_tutor.observability.otel.configure() registers the global
+    # TracerProvider at startup; see ADR 0008) fanned out via
+    # CompositeTracer, and, when REDIS_URL is configured, a real cache
+    # backend and circuit-breaker store (storages.redis, the one deliberate
+    # exception to ai_gateway otherwise not depending on storages — see
+    # storages.interface.ChatCacheStore/CircuitBreakerStore); `AIGateway()`
+    # constructed directly (tests, ad hoc scripts) still defaults to
+    # `NullTracer` and no cache/store (None), so nothing outside the app's
+    # own gateway logs, spans, or persists breaker state anywhere.
     return AIGateway(
         cache=get_chat_cache_store(),
-        tracer=CompositeTracer([LoggingTracer(), LangfuseCostTracer()]),
+        tracer=CompositeTracer([LoggingTracer(), OtelTracer()]),
         circuit_breaker_store=get_circuit_breaker_store(),
     )

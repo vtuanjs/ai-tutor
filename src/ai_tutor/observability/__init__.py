@@ -1,3 +1,3 @@
-"""Repo-owned observability config (Langfuse score configs + dashboard
-widgets) as versioned code, applied to whatever server the env points at.
-See `langfuse_monitoring` for why this layer exists."""
+"""In-app observability: OpenTelemetry-backed tracing/scoring
+(`ai_tutor.observability.otel`), exported into our own Postgres tables and
+browsable in `/admin` (ADR 0008, `docs/tracing-in-admin.md`)."""

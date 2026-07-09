@@ -7,11 +7,15 @@ import pytest
 from langchain_core.messages import AIMessage
 from pydantic import BaseModel
 
+from opentelemetry.sdk.trace import TracerProvider
+from opentelemetry.sdk.trace.export import SimpleSpanProcessor
+from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
+
 from ai_gateway.cache import SemanticCache
 from ai_gateway.gateway import get_gateway
 from ai_gateway.models import Model
 from ai_gateway.providers import Provider
-from ai_gateway.tracing import CompositeTracer, LangfuseCostTracer, LoggingTracer, NullTracer
+from ai_gateway.tracing import CompositeTracer, LoggingTracer, NullTracer, OtelTracer
 
 from tests.test_gateway import FakeClient, make_gateway
 
@@ -238,7 +242,7 @@ async def test_get_gateway_wires_logging_tracer():
         tracer = get_gateway()._tracer
         assert isinstance(tracer, CompositeTracer)
         assert any(isinstance(t, LoggingTracer) for t in tracer._tracers)
-        assert any(isinstance(t, LangfuseCostTracer) for t in tracer._tracers)
+        assert any(isinstance(t, OtelTracer) for t in tracer._tracers)
     finally:
         get_gateway.cache_clear()
 
@@ -324,31 +328,28 @@ async def test_logging_tracer_redacts_pii_from_error(caplog):
     assert "<EMAIL_1>" in attempt["error"]
 
 
-async def test_langfuse_cost_tracer_is_keyless_no_op(monkeypatch):
-    monkeypatch.delenv("LANGFUSE_PUBLIC_KEY", raising=False)
-    calls = []
-    monkeypatch.setattr("langfuse.get_client", lambda: calls.append(1))
+def _in_memory_tracer():
+    exporter = InMemorySpanExporter()
+    provider = TracerProvider()
+    provider.add_span_processor(SimpleSpanProcessor(exporter))
+    return provider.get_tracer("test"), exporter
 
-    tracer = LangfuseCostTracer()
+
+async def test_otel_tracer_is_a_no_op_without_a_configured_provider():
+    # OtelTracer() with no injected tracer falls back to the OTel API's
+    # ambient default — a no-op when no TracerProvider is registered
+    # globally, same keyless-is-free contract LangfuseCostTracer held.
+    tracer = OtelTracer()
     gateway = make_gateway({"openai:gpt-4o-mini": FakeClient(reply="ok")})
     gateway._tracer = tracer
 
-    await gateway.chat("hi", model_chain=["openai:gpt-4o-mini"])
+    result = await gateway.chat("hi", model_chain=["openai:gpt-4o-mini"])
+    assert result.content == "ok"
 
-    assert calls == []
 
-
-async def test_langfuse_cost_tracer_scores_cost_when_configured(monkeypatch):
-    monkeypatch.setenv("LANGFUSE_PUBLIC_KEY", "pk-test")
-    scores = []
-
-    class FakeClient_:
-        def score_current_trace(self, **kwargs):
-            scores.append(kwargs)
-
-    monkeypatch.setattr("langfuse.get_client", lambda: FakeClient_())
-
-    tracer = LangfuseCostTracer()
+async def test_otel_tracer_emits_model_attempt_span_with_cost():
+    otel_tracer, exporter = _in_memory_tracer()
+    tracer = OtelTracer(tracer=otel_tracer)
     usage = {"input_tokens": 1_000_000, "output_tokens": 1_000_000, "total_tokens": 2_000_000}
     model_id = Provider.OPENAI.model_id(Model.GPT_4O_MINI)
     gateway = make_gateway({model_id: FakeClient(reply="hi", usage_metadata=usage)})
@@ -356,39 +357,48 @@ async def test_langfuse_cost_tracer_scores_cost_when_configured(monkeypatch):
 
     await gateway.chat("hi", model_chain=[model_id])
 
-    assert len(scores) == 1
-    assert scores[0]["name"] == "cost_usd"
-    assert scores[0]["value"] == pytest.approx(0.75)
-    assert scores[0]["data_type"] == "NUMERIC"
-    assert scores[0]["comment"] == model_id
+    spans = exporter.get_finished_spans()
+    assert len(spans) == 1
+    span = spans[0]
+    assert span.name == "model_attempt"
+    assert span.attributes["model_id"] == model_id
+    assert span.attributes["outcome"] == "success"
+    # GPT_4O_MINI pricing: $0.15/$0.60 per million input/output tokens.
+    assert span.attributes["cost_usd"] == pytest.approx(0.75)
 
 
-async def test_langfuse_cost_tracer_skips_when_cost_is_none(monkeypatch):
-    monkeypatch.setenv("LANGFUSE_PUBLIC_KEY", "pk-test")
-    scores = []
-    monkeypatch.setattr(
-        "langfuse.get_client",
-        lambda: type("C", (), {"score_current_trace": lambda self, **kw: scores.append(kw)})(),
-    )
-
-    tracer = LangfuseCostTracer()
+async def test_otel_tracer_omits_cost_attribute_when_cost_is_none():
+    otel_tracer, exporter = _in_memory_tracer()
+    tracer = OtelTracer(tracer=otel_tracer)
     gateway = make_gateway({"openai:gpt-4o-mini": FakeClient(reply="hi")})
     gateway._tracer = tracer
 
     await gateway.chat("hi", model_chain=["openai:gpt-4o-mini"])
 
-    assert scores == []
+    span = exporter.get_finished_spans()[0]
+    assert "cost_usd" not in span.attributes
 
 
-async def test_langfuse_cost_tracer_failure_is_swallowed(monkeypatch):
-    monkeypatch.setenv("LANGFUSE_PUBLIC_KEY", "pk-test")
+async def test_otel_tracer_emits_cache_hit_span():
+    otel_tracer, exporter = _in_memory_tracer()
+    tracer = OtelTracer(tracer=otel_tracer)
+    gateway = make_gateway({"openai:gpt-4o-mini": FakeClient(reply="fresh")})
+    gateway._cache = RecordingCache(hit=AIMessage(content="cached"))
+    gateway._tracer = tracer
 
-    def _boom():
-        raise RuntimeError("langfuse down")
+    await gateway.chat("hi", model_chain=["openai:gpt-4o-mini"])
 
-    monkeypatch.setattr("langfuse.get_client", _boom)
+    spans = exporter.get_finished_spans()
+    assert len(spans) == 1
+    assert spans[0].name == "cache_hit"
 
-    tracer = LangfuseCostTracer()
+
+async def test_otel_tracer_failure_is_swallowed(monkeypatch):
+    class BoomTracer:
+        def start_span(self, *args, **kwargs):
+            raise RuntimeError("otel down")
+
+    tracer = OtelTracer(tracer=BoomTracer())
     usage = {"input_tokens": 100, "output_tokens": 100, "total_tokens": 200}
     model_id = Provider.OPENAI.model_id(Model.GPT_4O_MINI)
     gateway = make_gateway({model_id: FakeClient(reply="hi", usage_metadata=usage)})

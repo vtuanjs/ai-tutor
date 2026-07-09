@@ -18,7 +18,6 @@ NOISY_LOGGERS = (
     "httpx",
     "urllib3",
     "watchfiles",
-    "langfuse",
     "asyncio",
     "sse_starlette",
     "langgraph",

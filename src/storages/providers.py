@@ -18,11 +18,15 @@ from storages.interface import (
     CircuitBreakerStore,
     EmbeddingCacheStore,
     EscalationStore,
+    EvalCatalogStore,
+    EvalRunStore,
     FewShotExampleStore,
     ObjectStore,
     RefreshTokenStore,
+    SessionStore,
     ToolCatalogStore,
     ToolDomainCatalogStore,
+    TraceStore,
     UploadedFileStore,
     UserStore,
 )
@@ -30,10 +34,14 @@ from storages.postgres import (
     PostgresChatThreadStore,
     PostgresEmbeddingCacheStore,
     PostgresEscalationStore,
+    PostgresEvalCatalogStore,
+    PostgresEvalRunStore,
     PostgresFewShotExampleStore,
     PostgresRefreshTokenStore,
+    PostgresSessionStore,
     PostgresToolCatalogStore,
     PostgresToolDomainCatalogStore,
+    PostgresTraceStore,
     PostgresUploadedFileStore,
     PostgresUserStore,
     get_session,
@@ -76,6 +84,37 @@ async def get_escalation_store_dep(
     the `get_escalation_store` async context manager below, which exists for
     the CLI where there's no ambient request session to inject."""
     return PostgresEscalationStore(session)
+
+
+async def get_session_store_dep(
+    session: AsyncSession = Depends(get_session),
+) -> SessionStore:
+    """Request-scoped `SessionStore` for the `/admin` sessions view — ordinary
+    `Depends(get_session)` shape, like `get_escalation_store_dep`. The trace
+    *write* path (the OTel Postgres exporter) uses the `get_session_store`
+    context manager below instead, having no ambient request session."""
+    return PostgresSessionStore(session)
+
+
+async def get_trace_store_dep(
+    session: AsyncSession = Depends(get_session),
+) -> TraceStore:
+    """Request-scoped `TraceStore` for the `/admin` waterfall reads."""
+    return PostgresTraceStore(session)
+
+
+async def get_eval_catalog_store_dep(
+    session: AsyncSession = Depends(get_session),
+) -> EvalCatalogStore:
+    """Request-scoped `EvalCatalogStore` for the `/admin` suite list."""
+    return PostgresEvalCatalogStore(session)
+
+
+async def get_eval_run_store_dep(
+    session: AsyncSession = Depends(get_session),
+) -> EvalRunStore:
+    """Request-scoped `EvalRunStore` for triggering runs + reading results."""
+    return PostgresEvalRunStore(session)
 
 
 async def get_object_store() -> ObjectStore:
@@ -122,6 +161,41 @@ async def get_escalation_store() -> AsyncIterator[EscalationStore]:
     `async with get_escalation_store() as store: await store.save(...)`."""
     async with new_session_factory()() as session:
         yield PostgresEscalationStore(session)
+
+
+@asynccontextmanager
+async def get_session_store() -> AsyncIterator[SessionStore]:
+    """`SessionStore` for the OTel Postgres exporter — same own-session
+    reasoning as `get_escalation_store`: the exporter writes spans from a
+    background span-processor callback, not a FastAPI request, so there's no
+    ambient `Depends(get_session)` to hang off of."""
+    async with new_session_factory()() as session:
+        yield PostgresSessionStore(session)
+
+
+@asynccontextmanager
+async def get_trace_store() -> AsyncIterator[TraceStore]:
+    """`TraceStore` for the OTel Postgres exporter's span/score write path —
+    same own-session reasoning as `get_session_store`."""
+    async with new_session_factory()() as session:
+        yield PostgresTraceStore(session)
+
+
+@asynccontextmanager
+async def get_eval_catalog_store() -> AsyncIterator[EvalCatalogStore]:
+    """`EvalCatalogStore` for `just sync-evals` — a CLI with no request
+    session, same shape as `get_tool_catalog_store`."""
+    async with new_session_factory()() as session:
+        yield PostgresEvalCatalogStore(session)
+
+
+@asynccontextmanager
+async def get_eval_run_store() -> AsyncIterator[EvalRunStore]:
+    """`EvalRunStore` for an admin-triggered run executed outside a single
+    request lifetime (the run outlives the POST that starts it), so it opens
+    its own session like the CLI stores."""
+    async with new_session_factory()() as session:
+        yield PostgresEvalRunStore(session)
 
 
 @asynccontextmanager

@@ -96,3 +96,169 @@ class UpdateEscalationRequest(BaseModel):
 
     name: str | None = None
     status: EscalationStatus | None = None
+
+
+class EvalSuiteSummary(BaseModel):
+    """A synced eval suite (`just sync-evals`) — lets `/admin` list what's
+    runnable without importing Python."""
+
+    id: str
+    name: str
+    description: str | None
+    content_hash: str
+    synced_at: datetime
+
+
+class EvalCaseSummary(BaseModel):
+    """One synced case within a suite — the `/admin` suite-detail view's
+    case list, and what a `POST /admin/evals/runs` `case_ids` picks among."""
+
+    id: str
+    case_id: str
+    task: str
+    question: str
+    expected_answer: str | None
+    expected_tool: str | None
+    expected_tool_domain: str | None
+    criteria: list[str]
+
+
+class EvalModelsResponse(BaseModel):
+    """Selectable `"provider:model"` ids for the eval model-under-test
+    dropdown — sourced from `ai_gateway` (`ai_gateway.settings.known_model_ids`),
+    never a hardcoded model name in `ai_tutor` (`.claude/rules/architecture.md`)."""
+
+    models: list[str]
+
+
+class TriggerEvalRunRequest(BaseModel):
+    """`POST /admin/evals/runs` body. `model`/`judge_model` pin the run to a
+    specific `"provider:model"` (free-text — not required to be one of
+    `EvalModelsResponse.models`, same as `EVAL_MODEL` today); omitted means
+    the settings-driven chains. `case_ids` narrows to a subset of the
+    suite's cases (by their `case_id`, not the DB row `id`); omitted runs
+    the whole suite."""
+
+    suite_id: str
+    model: str | None = None
+    judge_model: str | None = None
+    case_ids: list[str] | None = None
+
+
+class EvalRunSummary(BaseModel):
+    """One run's status/aggregates — the `/admin` runs list row."""
+
+    # `model`/`judge_model` collide with pydantic v2's protected `model_`
+    # namespace; mirrors the DB column name rather than renaming the field.
+    model_config = ConfigDict(protected_namespaces=())
+
+    id: str
+    suite_id: str
+    triggered_by: int | None
+    model: str | None
+    judge_model: str | None
+    status: str
+    passed_count: int | None
+    total_count: int | None
+    criterion_means: dict[str, float]
+    started_at: datetime
+    ended_at: datetime | None
+
+
+class EvalCaseResultSummary(BaseModel):
+    """One case's outcome within a run — the drill-down under
+    `EvalRunDetail`."""
+
+    model_config = ConfigDict(protected_namespaces=())
+
+    id: str
+    run_id: str
+    case_id: str
+    session_id: str | None
+    passed: bool
+    scores: dict[str, float]
+    provider: str | None
+    model: str | None
+    duration_ms: float | None
+    notes: str | None
+
+
+class EvalRunDetail(EvalRunSummary):
+    """Full run detail: aggregates plus every case's individual result."""
+
+    results: list[EvalCaseResultSummary]
+
+
+class EvalRunPage(BaseModel):
+    items: list[EvalRunSummary]
+    has_more: bool
+
+
+class SessionSummary(BaseModel):
+    """One logical interaction (a chat turn, hint/solution request, or eval
+    case run) — the `/admin` sessions list row."""
+
+    id: str
+    kind: str
+    user_id: int | None
+    thread_id: str | None
+    request_id: str | None
+    eval_run_id: str | None
+    total_cost_usd: float | None
+    total_tokens: int | None
+    span_count: int
+    started_at: datetime
+    ended_at: datetime | None
+
+
+class SpanSummary(BaseModel):
+    """One span within a session — a gateway call, a model attempt, a flow
+    method, a tool execution, or a cache hit."""
+
+    model_config = ConfigDict(protected_namespaces=())
+
+    id: str
+    session_id: str
+    parent_id: str | None
+    name: str
+    kind: str
+    model_id: str | None
+    provider: str | None
+    outcome: str | None
+    input_tokens: int | None
+    output_tokens: int | None
+    cost_usd: float | None
+    ttft_ms: float | None
+    duration_ms: float | None
+    error: str | None
+    attributes: dict
+    started_at: datetime
+
+
+class ScoreSummary(BaseModel):
+    """A deterministic or judge score attached to a session (optionally a
+    specific span) — `cost_usd`, `tool_compliance`, `router_degraded`, or an
+    eval criterion result."""
+
+    id: str
+    session_id: str
+    span_id: str | None
+    name: str
+    data_type: str
+    value_num: float | None
+    value_str: str | None
+    comment: str | None
+    created_at: datetime
+
+
+class SessionDetail(SessionSummary):
+    """Full session detail: the summary plus every child span/score — the
+    `/admin` session waterfall view."""
+
+    spans: list[SpanSummary]
+    scores: list[ScoreSummary]
+
+
+class SessionPage(BaseModel):
+    items: list[SessionSummary]
+    has_more: bool

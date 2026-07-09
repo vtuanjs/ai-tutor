@@ -220,3 +220,114 @@ export async function installAdminMocks(page: Page, escalations: MockEscalation[
     return route.fulfill({ json: { items, has_more: false } });
   });
 }
+
+export interface MockSession {
+  id: string;
+  kind: "CHAT" | "HINT" | "SOLUTION" | "EVAL";
+  user_id: number | null;
+  thread_id: string | null;
+  request_id: string | null;
+  eval_run_id: string | null;
+  total_cost_usd: number | null;
+  total_tokens: number | null;
+  span_count: number;
+  started_at: string;
+  ended_at: string | null;
+  spans?: unknown[];
+  scores?: unknown[];
+}
+
+export function mockSession(overrides: Partial<MockSession> = {}): MockSession {
+  return {
+    id: "sess-1",
+    kind: "CHAT",
+    user_id: 1,
+    thread_id: "thread-1",
+    request_id: "req-1",
+    eval_run_id: null,
+    total_cost_usd: 0.002,
+    total_tokens: 150,
+    span_count: 2,
+    started_at: "2026-07-06T12:00:00Z",
+    ended_at: "2026-07-06T12:00:05Z",
+    spans: [],
+    scores: [],
+    ...overrides,
+  };
+}
+
+// Stubs the /admin/sessions API for the Sessions tab / session detail page.
+export async function installSessionMocks(page: Page, sessions: MockSession[]) {
+  await page.route("**/admin/sessions**", async (route) => {
+    const { pathname } = new URL(route.request().url());
+    if (!pathname.startsWith("/admin/sessions")) return route.continue();
+
+    const detailMatch = pathname.match(/^\/admin\/sessions\/([^/]+)$/);
+    if (detailMatch) {
+      const id = decodeURIComponent(detailMatch[1]);
+      const row = sessions.find((s) => s.id === id);
+      if (!row) return route.fulfill({ status: 404, json: { detail: "not found" } });
+      return route.fulfill({ json: { ...row, spans: row.spans ?? [], scores: row.scores ?? [] } });
+    }
+
+    const items = sessions.map(({ spans: _spans, scores: _scores, ...summary }) => summary);
+    return route.fulfill({ json: { items, has_more: false } });
+  });
+}
+
+// Stubs the /admin/evals API for the Evaluate tab — suites, models, and an
+// in-memory run list that a triggered POST appends to (mirrors
+// installAdminMocks' mutable-array pattern for escalations).
+export async function installEvalMocks(
+  page: Page,
+  config: { suites?: unknown[]; models?: string[]; runs?: unknown[] } = {}
+) {
+  const suites = config.suites ?? [];
+  const models = config.models ?? ["openrouter:openai/gpt-4o"];
+  const runs = [...(config.runs ?? [])];
+
+  await page.route("**/admin/evals/suites**", async (route) => {
+    const { pathname } = new URL(route.request().url());
+    const casesMatch = pathname.match(/^\/admin\/evals\/suites\/([^/]+)\/cases$/);
+    if (casesMatch) return route.fulfill({ json: [] });
+    return route.fulfill({ json: suites });
+  });
+
+  await page.route("**/admin/evals/models", (route) => route.fulfill({ json: { models } }));
+
+  await page.route("**/admin/evals/runs**", async (route) => {
+    const request = route.request();
+    const { pathname } = new URL(request.url());
+
+    const detailMatch = pathname.match(/^\/admin\/evals\/runs\/([^/]+)$/);
+    if (detailMatch) {
+      const id = decodeURIComponent(detailMatch[1]);
+      const run = runs.find((r: any) => r.id === id);
+      if (!run) return route.fulfill({ status: 404, json: { detail: "not found" } });
+      return route.fulfill({ json: { ...run, results: run.results ?? [] } });
+    }
+
+    if (request.method() === "POST") {
+      const body = request.postDataJSON();
+      const newRun = {
+        id: `run-${runs.length + 1}`,
+        suite_id: body.suite_id,
+        triggered_by: 1,
+        model: body.model ?? null,
+        judge_model: body.judge_model ?? null,
+        status: "RUNNING",
+        passed_count: null,
+        total_count: null,
+        criterion_means: {},
+        started_at: new Date().toISOString(),
+        ended_at: null,
+        results: [],
+      };
+      runs.unshift(newRun);
+      return route.fulfill({ status: 202, json: newRun });
+    }
+
+    const items = runs.map(({ results: _results, ...summary }: any) => summary);
+    return route.fulfill({ json: { items, has_more: false } });
+  });
+}

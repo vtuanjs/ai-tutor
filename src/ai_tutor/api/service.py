@@ -13,7 +13,6 @@ from enum import StrEnum
 
 from fastapi import HTTPException
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage
-from langfuse import propagate_attributes
 from langgraph.graph.state import CompiledStateGraph
 
 from ai_tutor.agents.ai_tutor.context import TutorContext
@@ -28,13 +27,14 @@ from ai_tutor.api.schemas import (
     ChatThreadSummary,
     QuestionRequest,
 )
-from ai_tutor.langfuse_utils import langfuse_callbacks
+from ai_tutor.observability.otel import open_session, trace_callbacks
 from ai_tutor.modules.hint import HintOutput
 from ai_tutor.modules.solution import SolutionOutput
-from middlewares import thread_id_var, user_id_var
+from middlewares import request_id_var, thread_id_var, user_id_var
 from pkg.utils import uuid7
 from platform_api import FILES_PATH_PREFIX
 from storages import ChatThreadOwner, ChatThreadStore, ObjectStore, User
+from storages.postgres.models import TraceSessionKind
 
 logger = logging.getLogger(__name__)
 
@@ -101,9 +101,10 @@ async def require_owned_thread(
 
 
 async def invoke_graph(graph: CompiledStateGraph, state: TutorState, *, user_id: int) -> dict:
+    session_kind = TraceSessionKind[state.routing_command.name]
     try:
-        with propagate_attributes(user_id=str(user_id)):
-            return await graph.ainvoke(state, config={"callbacks": langfuse_callbacks()})
+        async with open_session(session_kind, user_id=user_id, request_id=request_id_var.get()):
+            return await graph.ainvoke(state, config={"callbacks": trace_callbacks()})
     except GatewayError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
 
@@ -232,17 +233,24 @@ async def stream_chat_events(
     same LangGraph custom stream channel, distinguished by payload shape.
     """
     thread_id_var.set(thread_id)
-    config = {"configurable": {"thread_id": thread_id}, "callbacks": langfuse_callbacks()}
+    config = {"configurable": {"thread_id": thread_id}, "callbacks": trace_callbacks()}
 
     logger.debug("stream_chat_events: emitting thread event thread_id=%s", thread_id)
     yield {"event": SSEEventType.THREAD, "data": thread_id}
     final_messages: list[BaseMessage] | None = None
     streamed_tokens = False
     try:
-        # Group every trace for this thread (across turns) into one
-        # Langfuse session, so a conversation reads as a single timeline
-        # instead of one disconnected trace per turn.
-        with propagate_attributes(session_id=thread_id, user_id=str(current_user.id)):
+        # One trace_sessions row per turn (not per thread — unlike Langfuse's
+        # propagate_attributes(session_id=...), a session here is "one graph
+        # invocation," matching invoke_graph's hint/solution sessions; the
+        # thread_id column is what still groups every turn's session under
+        # one conversation for the /admin sessions view).
+        async with open_session(
+            TraceSessionKind.CHAT,
+            user_id=current_user.id,
+            thread_id=thread_id,
+            request_id=request_id_var.get(),
+        ):
             async for mode, payload in chat_graph.astream(
                 state, config, context=context, stream_mode=["custom", "updates"]
             ):

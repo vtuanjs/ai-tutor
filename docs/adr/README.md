@@ -11,3 +11,4 @@ Read the relevant record before reworking the area it covers.
 - [0005 — Uploaded images stored as paths, not bytes](0005-uploaded-images-path-not-bytes.md)
 - [0006 — Two caches: exact-match vs. semantic](0006-caching-exact-vs-semantic.md)
 - [0007 — Auth: refresh-token rotation & 404-not-403](0007-auth-refresh-rotation-existence-hiding.md)
+- [0008 — In-app observability on OpenTelemetry, not Langfuse](0008-observability-in-app-otel-not-langfuse.md)

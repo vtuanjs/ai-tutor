@@ -15,9 +15,17 @@ from storages.postgres.models import (
     DEFAULT_PENDING_ESCALATION_LIMIT,
     ChatThreadOwner,
     EscalationStatus,
+    EvalCaseResult,
+    EvalCaseRow,
+    EvalRun,
+    EvalSuite,
     ExampleOutputField,
     RefreshToken,
     ToolEscalation,
+    TraceScore,
+    TraceSession,
+    TraceSessionKind,
+    TraceSpan,
     UploadedFile,
     User,
 )
@@ -381,3 +389,97 @@ class EscalationStore(Protocol):
     async def mark_promoted(self, escalation_id: str) -> ToolEscalation | None: ...
 
     async def delete(self, escalation_id: str) -> bool: ...
+
+
+class SessionStore(Protocol):
+    """Contract for `trace_sessions` — one row per logical interaction, the
+    root every span/score hangs off. See `storages.postgres.models.
+    TraceSession` for field meanings. A root session is opened by
+    `ai_tutor.api.service` (chat/hint/solution) or the eval runner; the OTel
+    Postgres exporter updates roll-ups on end. `list`/`get` back the `/admin`
+    sessions view."""
+
+    async def create(self, session: TraceSession) -> TraceSession: ...
+
+    async def finish(
+        self,
+        session_id: str,
+        *,
+        ended_at: datetime,
+        total_cost_usd: float | None,
+        total_tokens: int | None,
+        span_count: int,
+    ) -> None: ...
+
+    async def list(
+        self,
+        *,
+        kind: TraceSessionKind | None = None,
+        user_id: int | None = None,
+        limit: int,
+        offset: int,
+    ) -> tuple[Sequence[TraceSession], bool]: ...
+
+    async def get(self, session_id: str) -> TraceSession | None: ...
+
+
+class TraceStore(Protocol):
+    """Contract for `trace_spans`/`trace_scores`. `add_spans`/`add_scores` are
+    the OTel Postgres exporter's bulk write path; the `*_for_session` reads
+    back a session's waterfall for `/admin`. Kept separate from `SessionStore`
+    so the exporter can append spans without touching session lifecycle."""
+
+    async def add_spans(self, spans: Sequence[TraceSpan]) -> None: ...
+
+    async def add_scores(self, scores: Sequence[TraceScore]) -> None: ...
+
+    async def spans_for_session(self, session_id: str) -> Sequence[TraceSpan]: ...
+
+    async def scores_for_session(self, session_id: str) -> Sequence[TraceScore]: ...
+
+
+class EvalCatalogStore(Protocol):
+    """Contract for the DB catalog synced from source (`just sync-evals`):
+    upsert a suite plus its cases by `content_hash` (diff + write, no
+    embedding — eval cases aren't embedded), and read the catalog for the
+    dashboard. Same incremental-sync shape as `ToolCatalogStore` /
+    `FewShotExampleStore`, minus the vector column."""
+
+    async def upsert_suite(self, suite: EvalSuite, cases: Sequence[EvalCaseRow]) -> None: ...
+
+    async def list_suites(self) -> Sequence[EvalSuite]: ...
+
+    async def get_suite(self, suite_id: str) -> EvalSuite | None: ...
+
+    async def cases_for_suite(self, suite_id: str) -> Sequence[EvalCaseRow]: ...
+
+
+class EvalRunStore(Protocol):
+    """Contract for admin-triggered eval runs (`POST /admin/evals/runs`) and
+    their results. `create_run` records the admin's model selection; the
+    runner streams `add_result` per case; `finish_run` denormalizes the
+    aggregates. `list_runs`/`get_run`/`results_for_run` back the results
+    views."""
+
+    async def create_run(self, run: EvalRun) -> EvalRun: ...
+
+    async def finish_run(
+        self,
+        run_id: str,
+        *,
+        status: str,
+        passed_count: int,
+        total_count: int,
+        criterion_means: dict[str, float],
+        ended_at: datetime,
+    ) -> None: ...
+
+    async def add_result(self, result: EvalCaseResult) -> None: ...
+
+    async def list_runs(
+        self, *, suite_id: str | None = None, limit: int, offset: int
+    ) -> tuple[Sequence[EvalRun], bool]: ...
+
+    async def get_run(self, run_id: str) -> EvalRun | None: ...
+
+    async def results_for_run(self, run_id: str) -> Sequence[EvalCaseResult]: ...

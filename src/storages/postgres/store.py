@@ -25,11 +25,19 @@ from storages.postgres.models import (
     AiToolDomainExemplar,
     ChatThreadOwner,
     EscalationStatus,
+    EvalCaseResult,
+    EvalCaseRow,
+    EvalRun,
+    EvalSuite,
     ExampleOutputField,
     FewShotExample,
     RefreshToken,
     SemanticCacheEntry,
     ToolEscalation,
+    TraceScore,
+    TraceSession,
+    TraceSessionKind,
+    TraceSpan,
     UploadedFile,
     User,
 )
@@ -832,3 +840,209 @@ class PostgresFewShotExampleStore:
         if deleted:
             await self._session.commit()
         return deleted
+
+
+class PostgresSessionStore:
+    """`trace_sessions` persistence — see `storages.interface.SessionStore`."""
+
+    def __init__(self, session: AsyncSession) -> None:
+        self._session = session
+
+    async def create(self, session: TraceSession) -> TraceSession:
+        self._session.add(session)
+        await self._session.commit()
+        await self._session.refresh(session)
+        return session
+
+    async def finish(
+        self,
+        session_id: str,
+        *,
+        ended_at: datetime,
+        total_cost_usd: float | None,
+        total_tokens: int | None,
+        span_count: int,
+    ) -> None:
+        row = await self._session.get(TraceSession, session_id)
+        if row is None:
+            return
+        row.ended_at = ended_at
+        row.total_cost_usd = total_cost_usd
+        row.total_tokens = total_tokens
+        row.span_count = span_count
+        self._session.add(row)
+        await self._session.commit()
+
+    async def list(
+        self,
+        *,
+        kind: TraceSessionKind | None = None,
+        user_id: int | None = None,
+        limit: int,
+        offset: int,
+    ) -> tuple[Sequence[TraceSession], bool]:
+        # Newest first; fetch one extra to answer `has_more` without a COUNT(*),
+        # same pattern as `PostgresEscalationStore.list_all`.
+        stmt = select(TraceSession)
+        if kind is not None:
+            stmt = stmt.where(TraceSession.kind == kind)
+        if user_id is not None:
+            stmt = stmt.where(TraceSession.user_id == user_id)
+        result = await self._session.exec(
+            stmt.order_by(sa.desc(TraceSession.started_at)).limit(limit + 1).offset(offset)
+        )
+        rows = result.all()
+        return rows[:limit], len(rows) > limit
+
+    async def get(self, session_id: str) -> TraceSession | None:
+        return await self._session.get(TraceSession, session_id)
+
+
+class PostgresTraceStore:
+    """`trace_spans`/`trace_scores` persistence — see
+    `storages.interface.TraceStore`."""
+
+    def __init__(self, session: AsyncSession) -> None:
+        self._session = session
+
+    async def add_spans(self, spans: Sequence[TraceSpan]) -> None:
+        if not spans:
+            return
+        self._session.add_all(list(spans))
+        await self._session.commit()
+
+    async def add_scores(self, scores: Sequence[TraceScore]) -> None:
+        if not scores:
+            return
+        self._session.add_all(list(scores))
+        await self._session.commit()
+
+    async def spans_for_session(self, session_id: str) -> Sequence[TraceSpan]:
+        result = await self._session.exec(
+            select(TraceSpan)
+            .where(TraceSpan.session_id == session_id)
+            .order_by(TraceSpan.started_at)
+        )
+        return list(result.all())
+
+    async def scores_for_session(self, session_id: str) -> Sequence[TraceScore]:
+        result = await self._session.exec(
+            select(TraceScore)
+            .where(TraceScore.session_id == session_id)
+            .order_by(TraceScore.created_at)
+        )
+        return list(result.all())
+
+
+class PostgresEvalCatalogStore:
+    """`eval_suites`/`eval_cases` catalog — see
+    `storages.interface.EvalCatalogStore`. `upsert_suite` replaces a suite's
+    cases wholesale on a content change (the suite is small and source-owned,
+    so a delete-then-insert is simpler and safe than a per-case diff)."""
+
+    def __init__(self, session: AsyncSession) -> None:
+        self._session = session
+
+    async def upsert_suite(self, suite: EvalSuite, cases: Sequence[EvalCaseRow]) -> None:
+        existing = (
+            await self._session.exec(select(EvalSuite).where(EvalSuite.name == suite.name))
+        ).first()
+        if existing is not None and existing.content_hash == suite.content_hash:
+            return  # unchanged — skip the rewrite (incremental-sync contract)
+        if existing is not None:
+            old_cases = (
+                await self._session.exec(
+                    select(EvalCaseRow).where(EvalCaseRow.suite_id == existing.id)
+                )
+            ).all()
+            for row in old_cases:
+                await self._session.delete(row)
+            existing.description = suite.description
+            existing.content_hash = suite.content_hash
+            existing.synced_at = suite.synced_at
+            self._session.add(existing)
+            suite_id = existing.id
+        else:
+            self._session.add(suite)
+            suite_id = suite.id
+        for case in cases:
+            case.suite_id = suite_id
+            self._session.add(case)
+        await self._session.commit()
+
+    async def list_suites(self) -> Sequence[EvalSuite]:
+        result = await self._session.exec(select(EvalSuite).order_by(EvalSuite.name))
+        return list(result.all())
+
+    async def get_suite(self, suite_id: str) -> EvalSuite | None:
+        return await self._session.get(EvalSuite, suite_id)
+
+    async def cases_for_suite(self, suite_id: str) -> Sequence[EvalCaseRow]:
+        result = await self._session.exec(
+            select(EvalCaseRow)
+            .where(EvalCaseRow.suite_id == suite_id)
+            .order_by(EvalCaseRow.case_id)
+        )
+        return list(result.all())
+
+
+class PostgresEvalRunStore:
+    """`eval_runs`/`eval_case_results` persistence — see
+    `storages.interface.EvalRunStore`."""
+
+    def __init__(self, session: AsyncSession) -> None:
+        self._session = session
+
+    async def create_run(self, run: EvalRun) -> EvalRun:
+        self._session.add(run)
+        await self._session.commit()
+        await self._session.refresh(run)
+        return run
+
+    async def finish_run(
+        self,
+        run_id: str,
+        *,
+        status: str,
+        passed_count: int,
+        total_count: int,
+        criterion_means: dict[str, float],
+        ended_at: datetime,
+    ) -> None:
+        run = await self._session.get(EvalRun, run_id)
+        if run is None:
+            return
+        run.status = status
+        run.passed_count = passed_count
+        run.total_count = total_count
+        run.criterion_means = criterion_means
+        run.ended_at = ended_at
+        self._session.add(run)
+        await self._session.commit()
+
+    async def add_result(self, result: EvalCaseResult) -> None:
+        self._session.add(result)
+        await self._session.commit()
+
+    async def list_runs(
+        self, *, suite_id: str | None = None, limit: int, offset: int
+    ) -> tuple[Sequence[EvalRun], bool]:
+        stmt = select(EvalRun)
+        if suite_id is not None:
+            stmt = stmt.where(EvalRun.suite_id == suite_id)
+        result = await self._session.exec(
+            stmt.order_by(sa.desc(EvalRun.started_at)).limit(limit + 1).offset(offset)
+        )
+        rows = result.all()
+        return rows[:limit], len(rows) > limit
+
+    async def get_run(self, run_id: str) -> EvalRun | None:
+        return await self._session.get(EvalRun, run_id)
+
+    async def results_for_run(self, run_id: str) -> Sequence[EvalCaseResult]:
+        result = await self._session.exec(
+            select(EvalCaseResult)
+            .where(EvalCaseResult.run_id == run_id)
+            .order_by(EvalCaseResult.case_id)
+        )
+        return list(result.all())

@@ -466,3 +466,196 @@ class FewShotExample(SQLModel, table=True):
     content_hash: str = Field(default="")
     created_at: datetime = Field(default_factory=naive_utcnow)
     updated_at: datetime = Field(default_factory=naive_utcnow)
+
+
+class TraceSessionKind(StrEnum):
+    """What produced a trace session — a live tutor request (one per graph
+    invocation: chat/hint/solution) or an admin-triggered eval run. Grouping
+    every span/score under a session is what lets `/admin` show one logical
+    interaction instead of a flat stream of gateway calls (see
+    `docs/tracing-in-admin.md` / ADR 0008)."""
+
+    CHAT = "CHAT"
+    HINT = "HINT"
+    SOLUTION = "SOLUTION"
+    EVAL = "EVAL"
+
+
+class SpanKind(StrEnum):
+    """The layer a `TraceSpan` was emitted from. `MODEL_ATTEMPT` carries the
+    `ai_gateway.tracing.CallEvent` fields (one provider attempt);
+    `GATEWAY_CALL` is the enclosing `AIGateway.chat`/`stream` orchestration;
+    `FLOW_METHOD` a `TutorFlow` step; `TOOL` a bounded tool-loop execution;
+    `CACHE_HIT` a reply served from cache without a model attempt."""
+
+    GATEWAY_CALL = "GATEWAY_CALL"
+    MODEL_ATTEMPT = "MODEL_ATTEMPT"
+    FLOW_METHOD = "FLOW_METHOD"
+    TOOL = "TOOL"
+    CACHE_HIT = "CACHE_HIT"
+
+
+class ScoreType(StrEnum):
+    """Value shape of a `TraceScore` — mirrors the data types
+    `score_current_trace` already emits (NUMERIC cost/latency, CATEGORICAL
+    router-degraded cause, BOOLEAN pass/fail)."""
+
+    NUMERIC = "NUMERIC"
+    CATEGORICAL = "CATEGORICAL"
+    BOOLEAN = "BOOLEAN"
+
+
+class TraceSession(SQLModel, table=True):
+    """One logical interaction — the root every `TraceSpan`/`TraceScore` hangs
+    off. Replaces a Langfuse *trace* with a row in our own Postgres so `/admin`
+    can browse and join it against the rest of the operational data (ADR 0008).
+    Seeded from the request/thread/user context already propagated by
+    `middlewares` + `pkg.logging_utils`, so a session links back to the request
+    that produced it. Roll-up columns are denormalized on session end so the
+    list view needn't aggregate child spans. Plain string enum + no vector
+    columns, same SQLite-friendliness as `ToolEscalation`."""
+
+    __tablename__ = "trace_sessions"
+
+    id: str = Field(default_factory=uuid7, primary_key=True)
+    kind: TraceSessionKind = Field(sa_column=Column(String, nullable=False, index=True))
+    user_id: int | None = Field(default=None, index=True)
+    thread_id: str | None = Field(default=None, index=True)
+    request_id: str | None = Field(default=None, index=True)
+    # Set only when `kind == EVAL`, linking the session to the `EvalRun` whose
+    # case produced it (so an eval result drills down to its own trace).
+    eval_run_id: str | None = Field(default=None, index=True)
+    total_cost_usd: float | None = Field(default=None)
+    total_tokens: int | None = Field(default=None)
+    span_count: int = Field(default=0)
+    started_at: datetime = Field(default_factory=naive_utcnow, index=True)
+    ended_at: datetime | None = Field(default=None)
+
+
+class TraceSpan(SQLModel, table=True):
+    """One span within a `TraceSession`. Carries the
+    `ai_gateway.tracing.CallEvent` fields directly for `MODEL_ATTEMPT` spans.
+    `error` is PII-redacted before it's written, the same stance
+    `ai_gateway.tracing.LoggingTracer` holds — no raw prompt/completion text
+    ever lands here. `attributes` is a free-form JSON bag for span-kind-specific
+    detail (tool name, cache key shape, ...)."""
+
+    __tablename__ = "trace_spans"
+
+    id: str = Field(default_factory=uuid7, primary_key=True)
+    session_id: str = Field(foreign_key="trace_sessions.id", index=True)
+    parent_id: str | None = Field(default=None, index=True)
+    name: str
+    kind: SpanKind = Field(sa_column=Column(String, nullable=False, index=True))
+    model_id: str | None = Field(default=None)
+    provider: str | None = Field(default=None)
+    outcome: str | None = Field(default=None)  # success | failure | skipped_circuit_open
+    input_tokens: int | None = Field(default=None)
+    output_tokens: int | None = Field(default=None)
+    cost_usd: float | None = Field(default=None)
+    ttft_ms: float | None = Field(default=None)
+    duration_ms: float | None = Field(default=None)
+    error: str | None = Field(default=None)
+    attributes: dict = Field(default_factory=dict, sa_column=Column(JSON, nullable=False))
+    started_at: datetime = Field(default_factory=naive_utcnow, index=True)
+
+
+class TraceScore(SQLModel, table=True):
+    """A deterministic or judge score attached to a session (optionally a
+    specific span) — the sink for what `score_current_trace` emits today
+    (`cost_usd`, `tool_compliance`, `router_degraded`) plus every eval
+    `Criterion` result, now queryable in our own DB rather than only in
+    Langfuse. `value_num` xor `value_str` per `data_type`."""
+
+    __tablename__ = "trace_scores"
+
+    id: str = Field(default_factory=uuid7, primary_key=True)
+    session_id: str = Field(foreign_key="trace_sessions.id", index=True)
+    span_id: str | None = Field(default=None, index=True)
+    name: str = Field(index=True)
+    data_type: ScoreType = Field(sa_column=Column(String, nullable=False))
+    value_num: float | None = Field(default=None)
+    value_str: str | None = Field(default=None)
+    comment: str | None = Field(default=None)
+    created_at: datetime = Field(default_factory=naive_utcnow)
+
+
+class EvalSuite(SQLModel, table=True):
+    """A named eval suite, synced from source (`ai_tutor.evals` `GOLDEN_SET`)
+    by `just sync-evals`. Source stays the source of truth for *what* is
+    correct; this row just lets the dashboard know the suite exists without
+    importing Python, so an admin can run it. `content_hash` drives
+    incremental re-sync, the same embed-authored-content/hash-and-upsert shape
+    as the tool catalog / few-shot bank (minus the embedding — eval cases
+    aren't embedded)."""
+
+    __tablename__ = "eval_suites"
+
+    id: str = Field(default_factory=uuid7, primary_key=True)
+    name: str = Field(unique=True, index=True)
+    description: str | None = Field(default=None)
+    content_hash: str = Field(default="")
+    synced_at: datetime = Field(default_factory=naive_utcnow)
+
+
+class EvalCaseRow(SQLModel, table=True):
+    """One synced `ai_tutor.evals.runner.EvalCase`. Columns mirror that model;
+    `criteria` is a plain JSON list of criterion names. `case_id` is the
+    source case's own id (unique within a suite), `content_hash` scopes
+    incremental re-sync to the individual case."""
+
+    __tablename__ = "eval_cases"
+
+    id: str = Field(default_factory=uuid7, primary_key=True)
+    suite_id: str = Field(foreign_key="eval_suites.id", index=True)
+    case_id: str = Field(index=True)
+    task: str
+    question: str
+    expected_answer: str | None = Field(default=None)
+    expected_tool: str | None = Field(default=None)
+    expected_tool_domain: str | None = Field(default=None)
+    criteria: list[str] = Field(sa_column=Column(JSON, nullable=False))
+    content_hash: str = Field(default="")
+
+
+class EvalRun(SQLModel, table=True):
+    """One admin-triggered run of a suite against a chosen model. `model` /
+    `judge_model` record the admin's selection — the model *under test* — with
+    `None` meaning "the settings-driven chains" (see the model-selection
+    section of `docs/tracing-in-admin.md`). Aggregates are filled in on
+    completion so the runs list needn't re-aggregate `EvalCaseResult`."""
+
+    __tablename__ = "eval_runs"
+
+    id: str = Field(default_factory=uuid7, primary_key=True)
+    suite_id: str = Field(foreign_key="eval_suites.id", index=True)
+    triggered_by: int | None = Field(default=None)  # admin user id
+    model: str | None = Field(default=None)  # "provider:model" under test
+    judge_model: str | None = Field(default=None)
+    status: str = Field(default="RUNNING", index=True)  # RUNNING | DONE | ERROR
+    passed_count: int | None = Field(default=None)
+    total_count: int | None = Field(default=None)
+    criterion_means: dict = Field(default_factory=dict, sa_column=Column(JSON, nullable=False))
+    started_at: datetime = Field(default_factory=naive_utcnow, index=True)
+    ended_at: datetime | None = Field(default=None)
+
+
+class EvalCaseResult(SQLModel, table=True):
+    """Per-case outcome of an `EvalRun`. `provider`/`model` are the *served*
+    model captured by `ai_tutor.evals.runner._ModelCaptureTracer`, which can
+    differ from the run's requested `model` when no single model was pinned.
+    `session_id` links to the `TraceSession` this case produced, for
+    drill-down from a result to its full trace."""
+
+    __tablename__ = "eval_case_results"
+
+    id: str = Field(default_factory=uuid7, primary_key=True)
+    run_id: str = Field(foreign_key="eval_runs.id", index=True)
+    case_id: str = Field(index=True)
+    session_id: str | None = Field(default=None)
+    passed: bool
+    scores: dict = Field(default_factory=dict, sa_column=Column(JSON, nullable=False))
+    provider: str | None = Field(default=None)
+    model: str | None = Field(default=None)
+    duration_ms: float | None = Field(default=None)
+    notes: str | None = Field(default=None)

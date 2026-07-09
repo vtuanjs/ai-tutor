@@ -88,3 +88,133 @@ export interface UpdateEscalationRequest {
   name?: string | null;
   status?: EscalationStatus | null;
 }
+
+// Admin sessions/traces types — mirror ai_tutor.api.schemas'
+// SessionSummary/SessionDetail/SpanSummary/ScoreSummary/SessionPage (ADR 0008).
+export type TraceSessionKind = "CHAT" | "HINT" | "SOLUTION" | "EVAL";
+
+export interface SessionSummary {
+  id: string;
+  kind: TraceSessionKind;
+  user_id: number | null;
+  thread_id: string | null;
+  request_id: string | null;
+  eval_run_id: string | null;
+  total_cost_usd: number | null;
+  total_tokens: number | null;
+  span_count: number;
+  started_at: string;
+  ended_at: string | null;
+}
+
+export interface SpanSummary {
+  id: string;
+  session_id: string;
+  parent_id: string | null;
+  name: string;
+  kind: string;
+  model_id: string | null;
+  provider: string | null;
+  outcome: string | null;
+  input_tokens: number | null;
+  output_tokens: number | null;
+  cost_usd: number | null;
+  ttft_ms: number | null;
+  duration_ms: number | null;
+  error: string | null;
+  attributes: Record<string, unknown>;
+  started_at: string;
+}
+
+export interface ScoreSummary {
+  id: string;
+  session_id: string;
+  span_id: string | null;
+  name: string;
+  data_type: string;
+  value_num: number | null;
+  value_str: string | null;
+  comment: string | null;
+  created_at: string;
+}
+
+export interface SessionDetail extends SessionSummary {
+  spans: SpanSummary[];
+  scores: ScoreSummary[];
+}
+
+export interface SessionPage {
+  items: SessionSummary[];
+  has_more: boolean;
+}
+
+// Admin evals types — mirror ai_tutor.api.schemas'
+// EvalSuiteSummary/EvalCaseSummary/EvalModelsResponse/TriggerEvalRunRequest/
+// EvalRunSummary/EvalCaseResultSummary/EvalRunDetail/EvalRunPage.
+export interface EvalSuiteSummary {
+  id: string;
+  name: string;
+  description: string | null;
+  content_hash: string;
+  synced_at: string;
+}
+
+export interface EvalCaseSummary {
+  id: string;
+  case_id: string;
+  task: string;
+  question: string;
+  expected_answer: string | null;
+  expected_tool: string | null;
+  expected_tool_domain: string | null;
+  criteria: string[];
+}
+
+export interface EvalModelsResponse {
+  models: string[];
+}
+
+export interface TriggerEvalRunRequest {
+  suite_id: string;
+  model?: string | null;
+  judge_model?: string | null;
+  case_ids?: string[] | null;
+}
+
+export type EvalRunStatus = "RUNNING" | "DONE" | "ERROR";
+
+export interface EvalRunSummary {
+  id: string;
+  suite_id: string;
+  triggered_by: number | null;
+  model: string | null;
+  judge_model: string | null;
+  status: EvalRunStatus;
+  passed_count: number | null;
+  total_count: number | null;
+  criterion_means: Record<string, number>;
+  started_at: string;
+  ended_at: string | null;
+}
+
+export interface EvalCaseResultSummary {
+  id: string;
+  run_id: string;
+  case_id: string;
+  session_id: string | null;
+  passed: boolean;
+  scores: Record<string, number>;
+  provider: string | null;
+  model: string | null;
+  duration_ms: number | null;
+  notes: string | null;
+}
+
+export interface EvalRunDetail extends EvalRunSummary {
+  results: EvalCaseResultSummary[];
+}
+
+export interface EvalRunPage {
+  items: EvalRunSummary[];
+  has_more: boolean;
+}

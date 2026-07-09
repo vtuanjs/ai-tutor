@@ -88,7 +88,7 @@ def uuid7() -> str:
 
 def short_hash(text: str) -> str:
     """First 12 hex chars of `text`'s SHA-256 — short enough to use as a
-    Langfuse score value/tag, stable across runs, collision-safe enough to
+    trace score value/tag, stable across runs, collision-safe enough to
     tell two prompt versions apart without storing the prompt text itself."""
     return hashlib.sha256(text.encode("utf-8")).hexdigest()[:12]
 

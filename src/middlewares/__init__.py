@@ -6,6 +6,7 @@ from middlewares.jwt_auth import JWTAuthMiddleware
 from middlewares.request_id import (
     RequestContextFilter,
     RequestIDMiddleware,
+    request_id_var,
     thread_id_var,
     user_id_var,
 )
@@ -14,6 +15,7 @@ __all__ = [
     "JWTAuthMiddleware",
     "RequestContextFilter",
     "RequestIDMiddleware",
+    "request_id_var",
     "thread_id_var",
     "user_id_var",
 ]

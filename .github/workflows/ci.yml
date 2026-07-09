@@ -81,9 +81,6 @@ jobs:
       # per-process defaults.
       REDIS_URL: redis://localhost:6380/0
       CIRCUIT_REDIS_MANAGEMENT: "true"
-      LANGFUSE_SECRET_KEY: ${{ secrets.LANGFUSE_SECRET_KEY }}
-      LANGFUSE_PUBLIC_KEY: ${{ secrets.LANGFUSE_PUBLIC_KEY }}
-      LANGFUSE_BASE_URL: ${{ secrets.LANGFUSE_BASE_URL }}
       LANGSMITH_API_KEY: ${{ secrets.LANGSMITH_API_KEY }}
       OTEL_SERVICE_NAME: ai-tutor
       # In-process embedding model download (sentence-transformers via the

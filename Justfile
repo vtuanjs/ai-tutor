@@ -78,38 +78,6 @@ ollama-up models="qwen3:4b":
 ollama-down:
     pkill -f "ollama serve" || true
 
-# Start self-hosted Langfuse v3 for local testing (web UI on :3001) — the
-# "langfuse" profile in local/docker-compose.yml, REUSING the postgres/redis/
-# rustfs from `just up` (only clickhouse + the Langfuse app containers are
-# new). Pulls infra along as dependencies. First boot runs DB/clickhouse
-# migrations, so give it ~30-60s. Then set LANGFUSE_BASE_URL/PUBLIC_KEY/
-# SECRET_KEY in .env (see .env.example).
-langfuse-up:
-    #!/usr/bin/env bash
-    set -euo pipefail
-    # Preflight: Langfuse's web container OOM-kills (exit 137) below ~4 GiB
-    # (Colima/Docker Desktop default is 2 GiB). Fail fast with the fix rather
-    # than letting it crash-loop. ~3.5 GiB threshold so a `--memory 4` VM
-    # (which reports a bit under 4 after kernel reserve) still passes.
-    min_bytes=3758096384
-    mem=$(docker info --format '{{{{.MemTotal}}' 2>/dev/null || echo 0)
-    if [ "${mem:-0}" -lt "$min_bytes" ]; then
-        gib=$(awk "BEGIN{printf \"%.1f\", ${mem:-0}/1073741824}")
-        echo "✗ Docker VM has only ${gib} GiB — Langfuse's web container will OOM-kill (exit 137)."
-        echo "  Give the VM >=4 GiB (6 comfortable), then retry 'just langfuse-up':"
-        echo "    Colima:         colima stop && colima start --cpu 4 --memory 6"
-        echo "    Docker Desktop: Settings -> Resources -> Memory -> 6 GiB"
-        exit 1
-    fi
-    docker compose -f local/docker-compose.yml --profile langfuse up -d
-
-# Stop ONLY the Langfuse containers (web/worker/clickhouse/s3-init), by name —
-# `docker compose down` ignores profiles and would also stop the shared
-# postgres/redis/rustfs, which we want left running. `rm -sf` stops + removes
-# just these; volumes (the `langfuse` DB, clickhouse data, traces) persist.
-langfuse-down:
-    docker compose -f local/docker-compose.yml rm -sf clickhouse langfuse-web langfuse-worker langfuse-s3-init
-
 # Run the FastAPI app on :3000 (--reload)
 dev:
     uv run uvicorn ai_tutor.api.app:app --reload --port 3000
@@ -188,6 +156,16 @@ sync-examples force="false":
         uv run python -m ai_tutor.examples.catalog \
         {{ if force =~ "true" { "--force" } else { "" } }}
 
+# Rebuild the DB eval catalog (eval_suites/eval_cases) from the in-code golden
+# set (ai_tutor.evals.runner.GOLDEN_SET) — lets an admin see/run it from
+# /admin without importing Python. No embedding step (eval cases aren't
+# retrieved by similarity), so unlike sync-tools/sync-examples this only
+# needs Postgres, not the embedding model. Skip is whole-suite (content hash
+# of the full set); force="true" always rewrites.
+sync-evals force="false":
+    uv run python -m ai_tutor.evals.catalog \
+        {{ if force =~ "true" { "--force" } else { "" } }}
+
 # List escalations with no tool covering them yet (ai_tutor.tools.escalation.admin).
 list-escalations tool_domain="" limit="50":
     uv run python -m ai_tutor.tools.escalation.admin list \
@@ -201,16 +179,6 @@ promote-escalation id:
 # Permanently delete an escalation row.
 delete-escalation id:
     uv run python -m ai_tutor.tools.escalation.admin delete "{{id}}"
-
-# Apply this repo's Langfuse monitoring surface (score configs + dashboard
-# widgets, defined in ai_tutor.observability.langfuse_monitoring) to the server
-# your LANGFUSE_* env vars point at. Idempotent: score configs are matched by
-# name, widgets tracked in a local .langfuse-monitoring-state.json (gitignored)
-# keyed by server URL. Run it whenever you point at a new/fresh Langfuse. Two
-# steps stay manual (pin widget to a dashboard, wire an alert) — it prints them.
-langfuse-bootstrap force="false":
-    uv run python -m ai_tutor.observability \
-        {{ if force =~ "true" { "--force" } else { "" } }}
 
 # Live smoke check: one real gateway call (hits OpenRouter with your .env key —
 # costs a fraction of a cent). NOT part of `just test`, which is fully mocked.

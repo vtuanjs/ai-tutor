@@ -469,3 +469,18 @@ class Settings(BaseSettings):
 @lru_cache
 def get_settings() -> Settings:
     return Settings()
+
+
+def known_model_ids() -> list[str]:
+    """Every `"provider:model"` id this app's fallback chains actually use —
+    the source for `GET /admin/evals/models` (`ai_tutor.api.admin`), whose
+    dropdown lets an admin pick a model to run an eval suite against. Built
+    by flattening `Settings.model_chains` rather than a `Model`×`Provider`
+    cross-product: not every model is valid on every provider (e.g.
+    `Model.GEMINI_2_5_FLASH` only ever pairs with `Provider.GOOGLE_GENAI` or
+    its own `ANYAPI_GEMINI_2_5_FLASH` alias), so a cross-product would offer
+    invalid selections. `ai_tutor` calls this rather than importing `Model`/
+    `Provider` itself (`.claude/rules/architecture.md` — feature layers pass
+    a `"provider:model"` string through, never a hardcoded model name)."""
+    ids = {model_id for chain in get_settings().model_chains.values() for model_id in chain}
+    return sorted(ids)

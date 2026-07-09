@@ -11,12 +11,11 @@ from langchain_core.messages import (
     ToolMessage,
 )
 from langchain_core.tools import BaseTool
-from langfuse import observe
 
 from ai_tutor.agents.ai_tutor.context import TutorContext
 from ai_tutor.agents.ai_tutor.memory import condense_history
 from ai_tutor.examples.retriever import ExampleRetriever, format_examples
-from ai_tutor.langfuse_utils import score_current_trace, update_current_observation
+from ai_tutor.observability.otel import observe, score_current_trace, update_current_observation
 from ai_tutor.agents.ai_tutor.state import TutorState
 from ai_tutor.status import StatusStage, emit_status, emit_token
 from ai_gateway import AIGateway, GatewayError, get_gateway
@@ -31,6 +30,7 @@ from ai_tutor.tools import DOMAIN_TOOLS, TOOL_REGISTRY, resolve_tools
 from ai_tutor.tools.escalation.agent import STABILITY_NOTE
 from ai_tutor.tools.router import ToolRouter, ToolSelection
 from storages.interface import ExampleOutputField
+from storages.postgres.models import SpanKind
 
 logger = logging.getLogger(__name__)
 
@@ -46,7 +46,7 @@ GUARDRAIL_REFUSAL = "I can't help with that request. Let's get back to the mater
 # unreliable arithmetic. LangChain normalizes "required" per provider.
 _FORCE_TOOL_CHOICE = "required"
 
-# Langfuse score emitted on every confident compute-domain match: 1.0 when
+# Score emitted on every confident compute-domain match: 1.0 when
 # the model called a tool on its own, 0.0 when we had to force escalation.
 # Averaged across traces this is the tool-compliance rate — the exact metric
 # the deterministic escalation fallback exists to defend, tracked for free
@@ -301,12 +301,12 @@ class TutorFlow:
                 break
             requested_calls = getattr(reply, "tool_calls", None)
             if round_num == 0 and selection.domain_matched:
-                # Deterministic, judge-free quality signal for Langfuse: on a
-                # confident compute-domain match, did the model call a tool
-                # itself (1.0) or did we have to force escalation (0.0)? The
-                # average across traces is the tool-compliance rate this
+                # Deterministic, judge-free quality signal: on a confident
+                # compute-domain match, did the model call a tool itself
+                # (1.0) or did we have to force escalation (0.0)? The
+                # average across sessions is the tool-compliance rate this
                 # fallback exists to protect — measured for free, no model
-                # cost, so it works even against a self-hosted Langfuse.
+                # cost.
                 score_current_trace(
                     name=_TOOL_COMPLIANCE_SCORE,
                     value=1.0 if requested_calls else 0.0,
@@ -576,7 +576,7 @@ class TutorFlow:
         content = await self._execute_tool(tools_by_name, name, call["args"])
         return ToolMessage(content=content, tool_call_id=call["id"], name=name)
 
-    @observe(name="tool_call", as_type="tool")
+    @observe(name="tool_call", kind=SpanKind.TOOL)
     async def _execute_tool(self, tools_by_name: dict[str, BaseTool], name: str, args: dict) -> str:
         tool = tools_by_name.get(name)
         if tool is None:
@@ -615,7 +615,8 @@ class TutorFlow:
         so callers must use the returned texts (e.g. PII placeholders) for
         the actual module call and tool-context gathering — passing the raw
         `texts` through instead would leak PII to the provider and, since
-        Langfuse tracing wraps these flow methods, to the trace too."""
+        OTel tracing wraps these flow methods (`observe`), to the trace
+        too."""
         guardrails = resolve_guardrails(guardrail_names)
         if not guardrails:
             return False, texts

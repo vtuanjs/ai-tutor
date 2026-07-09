@@ -57,13 +57,13 @@ from langchain_core.tools import BaseTool
 
 from ai_gateway import AIGateway, GatewayError, get_gateway
 from ai_gateway.embeddings import embed_text
-from ai_tutor.langfuse_utils import score_current_trace
 from ai_tutor.modules.router import (
     RouterInput,
     RouterModule,
     ToolDomainChoice,
     default_router_config,
 )
+from ai_tutor.observability.otel import score_current_trace
 from ai_tutor.settings import get_settings as get_tutor_settings
 from ai_tutor.status import StatusStage, emit_status
 from ai_tutor.task_type import TaskType
