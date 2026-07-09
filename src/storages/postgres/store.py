@@ -965,6 +965,11 @@ class PostgresEvalCatalogStore:
         else:
             self._session.add(suite)
             suite_id = suite.id
+        # Flush the suite row before the case rows: without a `relationship()`
+        # between EvalSuite/EvalCaseRow, the ORM doesn't order same-flush
+        # inserts by FK dependency, so an unflushed suite can insert after its
+        # cases and trip the FK constraint.
+        await self._session.flush()
         for case in cases:
             case.suite_id = suite_id
             self._session.add(case)
