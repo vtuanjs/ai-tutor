@@ -6,7 +6,7 @@ import {
   NodeIndexOutlined,
   RollbackOutlined,
 } from "@ant-design/icons";
-import { Layout, Menu, Typography } from "antd";
+import { Button, Flex, Layout, Menu, Typography } from "antd";
 import type { MenuProps } from "antd";
 import { Outlet, useLocation, useNavigate } from "react-router-dom";
 import { logout } from "../../../lib/auth";
@@ -41,36 +41,45 @@ export default function AdminLayout() {
 
   return (
     <Layout style={{ minHeight: "100vh" }}>
-      <Sider width={240} theme="dark" style={{ display: "flex", flexDirection: "column" }}>
-        <div style={{ padding: "20px 20px 8px" }}>
-          <Typography.Title level={4} style={{ margin: 0, color: "inherit" }}>
-            AI Platform
-          </Typography.Title>
-          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-            Admin
-          </Typography.Text>
+      <Sider width={240} theme="dark">
+        <div className="app-sidebar-wrap">
+          <Flex vertical justify="space-between" style={{ height: "100%" }}>
+            <Flex vertical gap={12} className="app-sidebar-top">
+              <div style={{ padding: "20px 20px 8px" }}>
+                <Typography.Title level={4} style={{ margin: 0, color: "inherit" }}>
+                  AI Platform
+                </Typography.Title>
+                <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                  Admin
+                </Typography.Text>
+              </div>
+
+              <Menu
+                theme="dark"
+                mode="inline"
+                items={NAV_ITEMS}
+                selectedKeys={[selectedKeyFor(location.pathname)]}
+                onClick={({ key }) => navigate(key)}
+                style={{ borderInlineEnd: "none" }}
+              />
+            </Flex>
+
+            <Flex vertical align="center" gap={8} className="app-sidebar-footer" style={{ padding: 16 }}>
+              <Button
+                type="text"
+                icon={<RollbackOutlined />}
+                onClick={() => navigate("/")}
+                block
+                style={{ color: "inherit" }}
+              >
+                Back to tutor
+              </Button>
+              <Button type="text" icon={<LogoutOutlined />} onClick={logout} block style={{ color: "inherit" }}>
+                Sign out
+              </Button>
+            </Flex>
+          </Flex>
         </div>
-
-        <Menu
-          theme="dark"
-          mode="inline"
-          items={NAV_ITEMS}
-          selectedKeys={[selectedKeyFor(location.pathname)]}
-          onClick={({ key }) => navigate(key)}
-          style={{ flex: 1, borderInlineEnd: "none" }}
-        />
-
-        <Menu
-          theme="dark"
-          mode="inline"
-          selectable={false}
-          style={{ borderInlineEnd: "none" }}
-          items={[
-            { key: "back", icon: <RollbackOutlined />, label: "Back to tutor" },
-            { key: "logout", icon: <LogoutOutlined />, label: "Sign out" },
-          ]}
-          onClick={({ key }) => (key === "back" ? navigate("/") : logout())}
-        />
       </Sider>
 
       <Layout>
