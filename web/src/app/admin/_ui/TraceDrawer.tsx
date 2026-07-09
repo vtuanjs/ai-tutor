@@ -1,8 +1,129 @@
-import { Alert, Descriptions, Drawer, Flex, Spin, Table, Tag, Typography } from "antd";
+import { useRef, useState } from "react";
+import { DownOutlined, UpOutlined } from "@ant-design/icons";
+import { Alert, Button, Descriptions, Drawer, Flex, Spin, Table, Tag, Tooltip, Typography } from "antd";
 import type { ColumnsType } from "antd/es/table";
 import type { ScoreSummary, SpanSummary } from "../../../lib/types";
 import { useSessionDetail } from "../_logic/useSessionDetail";
 import { splitSpanAttributes } from "../_logic/spanAttributes";
+
+const MIN_DRAWER_WIDTH = 520;
+const DEFAULT_DRAWER_WIDTH = 800;
+const MIN_COLUMN_WIDTH = 60;
+const HIGHLIGHT_MS = 2_000;
+
+// Drag handle on a Drawer's left edge — antd's Drawer has no built-in resize,
+// so width is plain component state nudged by a `mousedown`→`mousemove`
+// drag, same "no new dependency" approach `ResizableHeaderCell` below uses
+// for column widths.
+function DrawerResizeHandle({
+  width,
+  onResize,
+}: {
+  width: number;
+  onResize: (width: number) => void;
+}) {
+  return (
+    <div
+      onMouseDown={(e) => {
+        e.preventDefault();
+        const startX = e.clientX;
+        const startWidth = width;
+        function onMove(ev: MouseEvent) {
+          const next = Math.min(
+            Math.max(startWidth + (startX - ev.clientX), MIN_DRAWER_WIDTH),
+            window.innerWidth - 40
+          );
+          onResize(next);
+        }
+        function onUp() {
+          window.removeEventListener("mousemove", onMove);
+          window.removeEventListener("mouseup", onUp);
+        }
+        window.addEventListener("mousemove", onMove);
+        window.addEventListener("mouseup", onUp);
+      }}
+      style={{
+        position: "fixed",
+        top: 0,
+        bottom: 0,
+        left: `calc(100vw - ${width}px - 3px)`,
+        width: 6,
+        cursor: "col-resize",
+        zIndex: 1001,
+      }}
+    />
+  );
+}
+
+// Draggable-right-edge `<th>` used via `Table`'s `components.header.cell` —
+// the standard workaround for antd `Table` having no built-in resizable
+// columns, without pulling in `react-resizable` for one table.
+function ResizableHeaderCell(
+  props: React.HTMLAttributes<HTMLTableCellElement> & {
+    width?: number;
+    onResize?: (width: number) => void;
+  }
+) {
+  const { width, onResize, style, children, ...restProps } = props;
+  if (!width || !onResize) {
+    return (
+      <th style={style} {...restProps}>
+        {children}
+      </th>
+    );
+  }
+  const handleResize = onResize;
+  return (
+    <th style={{ ...style, position: "relative" }} {...restProps}>
+      {children}
+      <span
+        onMouseDown={(e) => {
+          e.stopPropagation();
+          e.preventDefault();
+          const startX = e.clientX;
+          const startWidth = width;
+          function onMove(ev: MouseEvent) {
+            handleResize(Math.max(startWidth + (ev.clientX - startX), MIN_COLUMN_WIDTH));
+          }
+          function onUp() {
+            window.removeEventListener("mousemove", onMove);
+            window.removeEventListener("mouseup", onUp);
+          }
+          window.addEventListener("mousemove", onMove);
+          window.addEventListener("mouseup", onUp);
+        }}
+        style={{
+          position: "absolute",
+          right: -4,
+          top: 0,
+          bottom: 0,
+          width: 8,
+          cursor: "col-resize",
+          zIndex: 1,
+          touchAction: "none",
+        }}
+      />
+    </th>
+  );
+}
+
+// Truncated cell text with the full value available on hover — plain
+// `ellipsis: true` columns only get a native `title` tooltip when the cell
+// renders raw text; every column here uses a custom `render`, which
+// suppresses that, so long values (model ids, span names) were unreadable
+// once the column narrowed. Wrapping in `Tooltip` restores "hover to read
+// the rest" regardless of column width.
+function EllipsisCell({ text }: { text: string }) {
+  return (
+    <Tooltip title={text} placement="topLeft">
+      <span
+        style={{ display: "block", overflow: "hidden", textOverflow: "ellipsis" }}
+      >
+        {text}
+      </span>
+    </Tooltip>
+  );
+}
 
 const SPAN_KIND_COLORS: Record<string, string> = {
   GATEWAY_CALL: "geekblue",
@@ -67,35 +188,86 @@ export default function TraceDrawer({
   const { detail, loading, error } = useSessionDetail(sessionId);
   const nodes = detail ? flattenTree(detail.spans) : [];
 
+  const [drawerWidth, setDrawerWidth] = useState(DEFAULT_DRAWER_WIDTH);
+  const [colWidths, setColWidths] = useState({
+    kind: 130,
+    name: 220,
+    model: 180,
+    outcome: 110,
+    duration: 90,
+    cost: 90,
+  });
+  const resizeCol = (key: keyof typeof colWidths) => (width: number) =>
+    setColWidths((prev) => ({ ...prev, [key]: width }));
+
+  // Controlled (rather than antd's default uncontrolled) expand state so
+  // `expandedRowRender` can offer its own "Collapse" control at the bottom
+  // of a long span's content — otherwise collapsing means scrolling back up
+  // to the row's `+`/`-` icon, which can be off-screen for a long input/
+  // output/metadata dump.
+  const [expandedKeys, setExpandedKeys] = useState<string[]>([]);
+
+  // A row's position shifts the moment it collapses (every row below it
+  // jumps up to fill the space), so the highlight can't only apply while
+  // `expandedKeys` contains it — the eye loses the row exactly when the
+  // layout moves. `highlightedId` instead marks whichever row was just
+  // expanded *or* collapsed and holds the highlight for `HIGHLIGHT_MS`
+  // after the fact, so the row that just moved is still easy to find.
+  const [highlightedId, setHighlightedId] = useState<string | null>(null);
+  const highlightTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const markHighlight = (id: string) => {
+    setHighlightedId(id);
+    if (highlightTimeout.current) clearTimeout(highlightTimeout.current);
+    highlightTimeout.current = setTimeout(() => setHighlightedId(null), HIGHLIGHT_MS);
+  };
+
+  const collapseSpan = (id: string) => {
+    setExpandedKeys((prev) => prev.filter((key) => key !== id));
+    markHighlight(id);
+  };
+
   const spanColumns: ColumnsType<SpanNode> = [
+    {
+      title: "",
+      key: "index",
+      width: 44,
+      render: (_: unknown, __: SpanNode, index: number) => (
+        <Typography.Text type="secondary" style={{ whiteSpace: "nowrap" }}>
+          {index + 1}
+        </Typography.Text>
+      ),
+    },
     {
       title: "Kind",
       dataIndex: "kind",
-      width: 130,
+      width: colWidths.kind,
+      onHeaderCell: () => ({ width: colWidths.kind, onResize: resizeCol("kind") }),
       render: (kind: string) => <Tag color={SPAN_KIND_COLORS[kind] ?? "default"}>{kind}</Tag>,
     },
     {
       title: "Name",
       dataIndex: "name",
-      ellipsis: true,
+      width: colWidths.name,
+      onHeaderCell: () => ({ width: colWidths.name, onResize: resizeCol("name") }),
       render: (name: string, span: SpanNode) => (
-        <span style={{ paddingLeft: span.depth * 20 }}>
-          {span.depth > 0 && "↳ "}
-          {name}
-        </span>
+        <div style={{ paddingLeft: span.depth * 20 }}>
+          <EllipsisCell text={`${span.depth > 0 ? "↳ " : ""}${name}`} />
+        </div>
       ),
     },
     {
       title: "Model",
       dataIndex: "model_id",
-      ellipsis: true,
+      width: colWidths.model,
+      onHeaderCell: () => ({ width: colWidths.model, onResize: resizeCol("model") }),
       render: (value: string | null) =>
-        value || <Typography.Text type="secondary">—</Typography.Text>,
+        value ? <EllipsisCell text={value} /> : <Typography.Text type="secondary">—</Typography.Text>,
     },
     {
       title: "Outcome",
       dataIndex: "outcome",
-      width: 110,
+      width: colWidths.outcome,
+      onHeaderCell: () => ({ width: colWidths.outcome, onResize: resizeCol("outcome") }),
       render: (value: string | null) =>
         value ? (
           <Tag color={value === "success" ? "green" : "red"}>{value}</Tag>
@@ -106,16 +278,34 @@ export default function TraceDrawer({
     {
       title: "Duration",
       dataIndex: "duration_ms",
-      width: 90,
+      width: colWidths.duration,
+      onHeaderCell: () => ({ width: colWidths.duration, onResize: resizeCol("duration") }),
       render: (value: number | null) => (value == null ? "—" : `${Math.round(value)}ms`),
     },
     {
       title: "Cost",
       dataIndex: "cost_usd",
-      width: 90,
+      width: colWidths.cost,
+      onHeaderCell: () => ({ width: colWidths.cost, onResize: resizeCol("cost") }),
       render: (value: number | null) => (value == null ? "—" : `$${value.toFixed(4)}`),
     },
   ];
+  const spanTableWidth = 44 + Object.values(colWidths).reduce((a, b) => a + b, 0);
+
+  // antd gives each `<td>` its own opaque background, which paints over
+  // whatever color is set on the parent `<tr>` (via `onRow`) — so the
+  // highlight has to be applied per-cell (`onCell`) instead, or it's
+  // invisible outside the thin gaps between cells.
+  const isRowHighlighted = (span: SpanNode) =>
+    expandedKeys.includes(span.id) || highlightedId === span.id;
+  const highlightedCell = (span: SpanNode) =>
+    isRowHighlighted(span)
+      ? { style: { backgroundColor: "rgba(22, 119, 255, 0.35)" } }
+      : {};
+  const spanColumnsHighlighted = spanColumns.map((col) => ({
+    ...col,
+    onCell: highlightedCell,
+  }));
 
   const scoreColumns: ColumnsType<ScoreSummary> = [
     { title: "Name", dataIndex: "name", width: 180 },
@@ -128,7 +318,8 @@ export default function TraceDrawer({
   ];
 
   return (
-    <Drawer title="Trace" open={open} onClose={onClose} width={800}>
+    <Drawer title="Trace" open={open} onClose={onClose} width={drawerWidth}>
+      {open && <DrawerResizeHandle width={drawerWidth} onResize={setDrawerWidth} />}
       {loading && (
         <Flex align="center" justify="center" style={{ minHeight: 300 }}>
           <Spin size="large" />
@@ -161,11 +352,31 @@ export default function TraceDrawer({
           <Table<SpanNode>
             rowKey="id"
             size="small"
-            columns={spanColumns}
+            columns={spanColumnsHighlighted}
             dataSource={nodes}
             pagination={false}
+            scroll={{ x: spanTableWidth }}
+            components={{ header: { cell: ResizableHeaderCell } }}
             expandable={{
               rowExpandable: (span) => Object.keys(span.attributes).length > 0,
+              expandIcon: ({ expanded, onExpand, record, expandable }) =>
+                expandable ? (
+                  <Button
+                    type="text"
+                    size="small"
+                    icon={expanded ? <UpOutlined /> : <DownOutlined />}
+                    onClick={(e) => onExpand(record, e)}
+                  />
+                ) : null,
+              expandedRowKeys: expandedKeys,
+              onExpandedRowsChange: (keys) => {
+                const nextKeys = keys as string[];
+                const toggledId =
+                  nextKeys.find((key) => !expandedKeys.includes(key)) ??
+                  expandedKeys.find((key) => !nextKeys.includes(key));
+                setExpandedKeys(nextKeys);
+                if (toggledId) markHighlight(toggledId);
+              },
               expandedRowRender: (span) => {
                 const { input, output, metadata, rest } = splitSpanAttributes(span.attributes);
                 return (
@@ -206,6 +417,15 @@ export default function TraceDrawer({
                         </pre>
                       </div>
                     )}
+                    <Flex justify="flex-start">
+                      <Button
+                        size="small"
+                        icon={<UpOutlined />}
+                        onClick={() => collapseSpan(span.id)}
+                      >
+                        Collapse
+                      </Button>
+                    </Flex>
                   </Flex>
                 );
               },

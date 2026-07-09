@@ -1,13 +1,16 @@
 """Pure helpers that inspect or transform a message list before it reaches a
 provider client — no provider SDK calls, no gateway state."""
 
+import logging
 from typing import Any, Sequence
 
-from langchain_core.messages import BaseMessage, SystemMessage, ToolMessage
+from langchain_core.messages import AIMessage, BaseMessage, SystemMessage, ToolMessage
 from pydantic import BaseModel
 
 from ai_gateway.providers import Provider
 from pkg.utils import wrap_untrusted_data
+
+logger = logging.getLogger(__name__)
 
 
 def messages_have_image(messages: Sequence[BaseMessage] | str) -> bool:
@@ -49,9 +52,17 @@ def prompt_chars(messages: Sequence[BaseMessage] | str) -> int:
 def usage_from_result(result: Any) -> tuple[int | None, int | None]:
     """(input_tokens, output_tokens) from an AIMessage's `usage_metadata`, or
     (None, None) for schema/tool results (a BaseModel, not an AIMessage) or
-    providers that don't report usage."""
+    providers that don't report usage. The latter case (an `AIMessage` with
+    no/empty `usage_metadata`) is logged — it silently zeroes out `cost_usd`
+    (`gateway.estimate_cost_usd` bails without token counts) and is otherwise
+    invisible outside a manual trace inspection."""
     usage = getattr(result, "usage_metadata", None)
     if not usage:
+        if isinstance(result, AIMessage):
+            logger.warning(
+                "AIMessage returned with no usage_metadata; cost_usd will be unavailable "
+                "for this attempt (provider omitted or mis-shaped its usage response)"
+            )
         return None, None
     return usage.get("input_tokens"), usage.get("output_tokens")
 
