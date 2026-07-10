@@ -453,19 +453,19 @@ def update_current_observation(
 ) -> None:
     """Stamp the span currently in scope with human-readable input/output,
     same role as `langfuse_utils.update_current_observation`. A no-op when
-    tracing isn't configured. Both are PII-redacted before truncation — same
-    stance `_span_to_row` already holds for `error` — since these land
-    verbatim in `trace_spans.attributes` (student questions/answers can carry
-    emails, phone numbers, etc.)."""
+    tracing isn't configured. Both are PII-redacted — same stance
+    `_span_to_row` already holds for `error` — since these land verbatim in
+    `trace_spans.attributes` (student questions/answers can carry emails,
+    phone numbers, etc.)."""
     if not _enabled():
         return
     span = trace.get_current_span()
     if not span.get_span_context().is_valid:
         return
     if input is not None:
-        span.set_attribute("input", redact_pii(str(input))[0][:2000])
+        span.set_attribute("input", redact_pii(str(input))[0])
     if output is not None:
-        span.set_attribute("output", redact_pii(str(output))[0][:2000])
+        span.set_attribute("output", redact_pii(str(output))[0])
 
 
 def update_current_span(*, name: str | None = None, metadata: dict | None = None) -> None:
@@ -480,7 +480,7 @@ def update_current_span(*, name: str | None = None, metadata: dict | None = None
     if name:
         span.update_name(name)
     for key, val in (metadata or {}).items():
-        span.set_attribute(f"metadata.{key}", str(val)[:2000])
+        span.set_attribute(f"metadata.{key}", str(val))
 
 
 def trace_callbacks() -> list:

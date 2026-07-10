@@ -18,7 +18,7 @@ from ai_gateway.embeddings import embed_text
 from examples.bank import ExampleSpec
 from modules.hint import HintOutput
 from modules.solution import SolutionOutput
-from observability.otel import observe
+from observability.otel import observe, update_current_span
 from storages.interface import ExampleOutputField
 from storages.postgres.models import SpanKind
 from storages.providers import get_few_shot_example_store
@@ -74,6 +74,11 @@ class ExampleRetriever:
                     **{output_field.value: output},
                 )
             )
+        # The raw vector-search result actually injected into the prompt —
+        # without this, only the fact that retrieval ran was ever visible in
+        # a trace, never which examples it surfaced (same gap the tool
+        # router's exemplar spans close via `update_current_span`).
+        update_current_span(metadata={"example_questions": [e.question for e in examples]})
         return examples
 
 

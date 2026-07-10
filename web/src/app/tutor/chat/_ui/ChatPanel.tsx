@@ -18,6 +18,10 @@ import { useImageDropZone } from "../../../../hooks/useImageDropZone";
 // fetch before the user actually hits the edge.
 const SCROLL_LOAD_THRESHOLD_PX = 80;
 
+// Mirrors ChatRequest.message's Field(max_length=...) in src/api/schemas.py —
+// keep in sync; the backend limit is what actually enforces this.
+const MAX_MESSAGE_LENGTH = 8000;
+
 interface ChatPanelProps {
   chatThreads: ReturnType<typeof useChatThreads>;
 }
@@ -81,7 +85,7 @@ export default function ChatPanel({ chatThreads }: ChatPanelProps) {
   }
 
   function handleInputChange(value: string) {
-    setInput(value);
+    setInput(value.slice(0, MAX_MESSAGE_LENGTH));
     const el = textareaRef.current;
     if (el) {
       el.style.height = "auto";
@@ -188,6 +192,7 @@ export default function ChatPanel({ chatThreads }: ChatPanelProps) {
             rows={1}
             placeholder="Ask the tutor anything…"
             value={input}
+            maxLength={MAX_MESSAGE_LENGTH}
             onChange={(e) => handleInputChange(e.target.value)}
             onPaste={handlePaste}
             onKeyDown={(e) => {

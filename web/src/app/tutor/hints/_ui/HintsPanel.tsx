@@ -4,6 +4,11 @@ import ImageAttachmentField from "../../../../components/common/ImageAttachmentF
 import { useImageAttachment } from "../../../../hooks/useImageAttachment";
 import { useHints } from "../_logic/useHints";
 
+// Mirrors QuestionRequest's Field(max_length=...) in src/api/schemas.py —
+// keep in sync; the backend limit is what actually enforces this.
+const MAX_QUESTION_LENGTH = 8000;
+const MAX_STUDENT_ATTEMPT_LENGTH = 8000;
+
 interface HintsFormValues {
   question: string;
   student_attempt?: string;
@@ -26,10 +31,20 @@ export default function HintsPanel() {
           label="Question"
           rules={[{ required: true, message: "Enter a question" }]}
         >
-          <Input.TextArea rows={3} placeholder="e.g. Solve x² − 5x + 6 = 0" />
+          <Input.TextArea
+            rows={3}
+            placeholder="e.g. Solve x² − 5x + 6 = 0"
+            maxLength={MAX_QUESTION_LENGTH}
+            showCount
+          />
         </Form.Item>
         <Form.Item name="student_attempt" label="Your attempt so far (optional)">
-          <Input.TextArea rows={2} placeholder="What have you tried?" />
+          <Input.TextArea
+            rows={2}
+            placeholder="What have you tried?"
+            maxLength={MAX_STUDENT_ATTEMPT_LENGTH}
+            showCount
+          />
         </Form.Item>
         <ImageAttachmentField image={image} />
         <Form.Item>

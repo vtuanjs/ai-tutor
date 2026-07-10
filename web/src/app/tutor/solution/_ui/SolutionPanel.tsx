@@ -9,6 +9,10 @@ import { useSolution } from "../_logic/useSolution";
 // wrap the whole answer so KaTeX still renders it instead of showing raw LaTeX.
 const MATH_DELIMITER_RE = /\$|\\\(|\\\[/;
 
+// Mirrors QuestionRequest's Field(max_length=...) in src/api/schemas.py —
+// keep in sync; the backend limit is what actually enforces this.
+const MAX_QUESTION_LENGTH = 8000;
+
 function ensureMathDelimited(text: string): string {
   if (!text || MATH_DELIMITER_RE.test(text)) return text;
   return `$${text}$`;
@@ -44,7 +48,12 @@ export default function SolutionPanel() {
           label="Question"
           rules={[{ required: true, message: "Enter a question" }]}
         >
-          <Input.TextArea rows={3} placeholder="e.g. Solve x² − 5x + 6 = 0" />
+          <Input.TextArea
+            rows={3}
+            placeholder="e.g. Solve x² − 5x + 6 = 0"
+            maxLength={MAX_QUESTION_LENGTH}
+            showCount
+          />
         </Form.Item>
         <ImageAttachmentField image={image} />
         <Form.Item>

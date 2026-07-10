@@ -11,7 +11,10 @@ export type SpanKindFilter =
   | "MODEL_ATTEMPT"
   | "GATEWAY_CALL"
   | "KV_CACHE_HIT"
-  | "SEMANTIC_CACHE_HIT";
+  | "SEMANTIC_CACHE_HIT"
+  | "AI_TOOL_DOMAIN_EXEMPLARS"
+  | "AI_TOOL_EXEMPLARS"
+  | "FEW_SHOT_EXEMPLARS";
 
 interface Filters {
   kind: SpanKindFilter | null;

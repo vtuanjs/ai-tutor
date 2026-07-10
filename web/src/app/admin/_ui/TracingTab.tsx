@@ -16,6 +16,9 @@ const KIND_OPTIONS: { value: SpanKindFilter; label: string }[] = [
   { value: "GATEWAY_CALL", label: "Gateway call" },
   { value: "KV_CACHE_HIT", label: "KV cache hit" },
   { value: "SEMANTIC_CACHE_HIT", label: "Semantic cache hit" },
+  { value: "AI_TOOL_DOMAIN_EXEMPLARS", label: "Tool domain exemplars" },
+  { value: "AI_TOOL_EXEMPLARS", label: "Tool exemplars" },
+  { value: "FEW_SHOT_EXEMPLARS", label: "Few-shot exemplars" },
 ];
 
 const SPAN_KIND_COLORS: Record<string, string> = {
@@ -26,6 +29,9 @@ const SPAN_KIND_COLORS: Record<string, string> = {
   TOOL_DOMAIN: "orange",
   KV_CACHE_HIT: "green",
   SEMANTIC_CACHE_HIT: "cyan",
+  AI_TOOL_DOMAIN_EXEMPLARS: "magenta",
+  AI_TOOL_EXEMPLARS: "volcano",
+  FEW_SHOT_EXEMPLARS: "lime",
 };
 
 function preview(value: unknown): string {

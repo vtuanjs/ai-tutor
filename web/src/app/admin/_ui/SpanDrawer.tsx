@@ -10,6 +10,9 @@ const SPAN_KIND_COLORS: Record<string, string> = {
   TOOL_DOMAIN: "orange",
   KV_CACHE_HIT: "green",
   SEMANTIC_CACHE_HIT: "cyan",
+  AI_TOOL_DOMAIN_EXEMPLARS: "magenta",
+  AI_TOOL_EXEMPLARS: "volcano",
+  FEW_SHOT_EXEMPLARS: "lime",
 };
 
 // Side-panel "peek" for one observation — Langfuse opens a Drawer from the

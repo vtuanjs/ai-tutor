@@ -22,10 +22,10 @@ back in an error message. `CallEvent.input`/`.output` (the full prompt this
 attempt saw, system prompt included, and the parsed reply — see
 `message_utils.format_messages_for_trace`/`result_text`) are deliberately
 *not* written to `LoggingTracer`'s payload — full conversation text has no
-business in plaintext log files — only `OtelTracer` attaches them (redacted
-+ truncated, same policy `observability.otel.update_current_observation`
-holds at the flow level) onto the `MODEL_ATTEMPT`/`KV_CACHE_HIT` span
-itself, where `/admin`'s access control and redaction actually apply.
+business in plaintext log files — only `OtelTracer` attaches them (redacted,
+same policy `observability.otel.update_current_observation` holds at the
+flow level) onto the `MODEL_ATTEMPT`/`KV_CACHE_HIT` span itself, where
+`/admin`'s access control and redaction actually apply.
 
 A cache hit (`ai_gateway.gateway.AIGateway.chat`'s early-return branch, see
 `ai_gateway.cache`) short-circuits *before* the fallback loop, so it never
@@ -67,8 +67,8 @@ class CallEvent:
     `message_utils.format_messages_for_trace`/`result_text`) are the exact
     prompt this attempt saw (system prompt included) and the parsed reply
     (text, or `[tool_calls: ...]` when the model's whole reply is a tool
-    request) — only `OtelTracer` does anything with them (redacted +
-    truncated onto the span); `LoggingTracer` ignores both."""
+    request) — only `OtelTracer` does anything with them (redacted onto the
+    span); `LoggingTracer` ignores both."""
 
     model_id: str
     provider: str
@@ -189,14 +189,9 @@ _call_context: contextvars.ContextVar[tuple[otel_trace.Span, object] | None] = (
 # split (`ai_gateway`'s span attribute, `observability`'s score row) must agree on.
 _COST_SCORE = "cost_usd"
 
-# Same cap `observability.otel.update_current_observation` applies to a
-# flow-level span's `input`/`output` — kept in sync by convention (`ai_gateway`
-# can't import that module's constant, see `.claude/rules/architecture.md`).
-_TEXT_ATTR_MAX_CHARS = 2000
-
 
 def _text_attr(text: str | None) -> str | None:
-    return redact_pii(text)[0][:_TEXT_ATTR_MAX_CHARS] if text else None
+    return redact_pii(text)[0] if text else None
 
 
 class OtelTracer:

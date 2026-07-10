@@ -5,28 +5,36 @@ split out so route signatures and the service-layer logic that fills them in
 from datetime import datetime
 from enum import StrEnum
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from storages import EscalationStatus
 
+# Server-side backstop on free-text request bodies — the web UI enforces the
+# same limits client-side, but that's only a UX nicety; these are what
+# actually prevent an oversized/abusive payload from reaching a model call.
+MAX_QUESTION_LENGTH = 8000
+MAX_STUDENT_ATTEMPT_LENGTH = 8000
+MAX_CHAT_MESSAGE_LENGTH = 8000
+MAX_THREAD_TITLE_LENGTH = 200
+
 
 class QuestionRequest(BaseModel):
-    question: str
-    student_attempt: str | None = None
+    question: str = Field(min_length=1, max_length=MAX_QUESTION_LENGTH)
+    student_attempt: str | None = Field(default=None, max_length=MAX_STUDENT_ATTEMPT_LENGTH)
     # Path returned by POST /files, e.g. "/files/<key>" — a photo of the
     # question, not of the student's attempt.
     image_path: str | None = None
 
 
 class ChatRequest(BaseModel):
-    message: str
+    message: str = Field(min_length=1, max_length=MAX_CHAT_MESSAGE_LENGTH)
     thread_id: str | None = None
     # Path returned by POST /files, e.g. "/files/<key>".
     image_path: str | None = None
 
 
 class RenameThreadRequest(BaseModel):
-    title: str
+    title: str = Field(min_length=1, max_length=MAX_THREAD_TITLE_LENGTH)
 
 
 class ChatMessage(BaseModel):
