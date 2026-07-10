@@ -46,7 +46,7 @@ test("parses status events and clears the status line once the reply arrives", a
   await installApiMocks(page, {
     chatStreamEvents: [
       { event: "thread", data: "t1" },
-      { event: "status", data: JSON.stringify({ status: "orchestrating" }) },
+      { event: "status", data: JSON.stringify({ status: "routing" }) },
       { event: "status", data: JSON.stringify({ status: "delegating", agent: "math_tools_agent" }) },
       { event: "status", data: JSON.stringify({ status: "calling_tool", tool: "calculate" }) },
       { event: "status", data: JSON.stringify({ status: "answering" }) },

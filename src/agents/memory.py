@@ -84,7 +84,7 @@ async def condense_history(
 
     # Past the threshold a real (LIGHT-tier) LLM call folds older turns into
     # the summary — the slowest hidden step on a long thread, so give the UI
-    # its own signal rather than letting it hide under "orchestrating".
+    # its own signal rather than letting it hide under "routing".
     emit_status(StatusStage.SUMMARIZING)
     module = SummaryModule(
         ModuleConfig(

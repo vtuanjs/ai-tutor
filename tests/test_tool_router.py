@@ -139,17 +139,17 @@ class TestSelectTools:
         emitted = []
         monkeypatch.setattr(router_module, "emit_status", lambda stage, **f: emitted.append(stage))
 
-        # Raw-name bypass does no routing work: no ROUTING status.
+        # Raw-name bypass does no routing work: no SELECTING_TOOLS status.
         await ToolRouter(gateway=ScriptedGateway([])).select_tools(
             query="q", raw_tool_names=["calculate"]
         )
         assert emitted == []
 
-        # Real routing (even when it degrades) emits ROUTING before Layer 1.
+        # Real routing (even when it degrades) emits SELECTING_TOOLS before Layer 1.
         _stub_layers(monkeypatch, domain_candidates=["math"], tool_names=["is_prime"])
         gw = ScriptedGateway([RouterOutput(reasoning="r", domain_id="math")])
         await ToolRouter(gateway=gw).select_tools(query="is 7 prime?")
-        assert emitted == [router_module.StatusStage.ROUTING]
+        assert emitted == [router_module.StatusStage.SELECTING_TOOLS]
 
     async def test_happy_path_narrows_and_always_appends_escalation(
         self, known_settings, monkeypatch

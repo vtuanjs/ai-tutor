@@ -161,8 +161,8 @@ class ToolRouter:
 
         # Real routing work follows (embedding lookups + a RouterModule call),
         # so surface it as its own step rather than hiding under the caller's
-        # "orchestrating".
-        emit_status(StatusStage.ROUTING)
+        # "routing".
+        emit_status(StatusStage.SELECTING_TOOLS)
         domain = await self._classify(query)
         if domain is None:
             return ToolSelection(tools=[escalation], notice=CATEGORY_NOT_SUPPORTED_NOTICE)

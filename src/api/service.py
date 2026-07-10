@@ -238,7 +238,7 @@ async def stream_chat_events(
     token-by-token, since the tool loop needs a complete response to decide
     whether to call a tool; when it doesn't, `TutorFlow.chat_reply` streams
     the model's real tokens via `emit_token`, relayed here directly. Either
-    way, progress through the call (orchestrating, delegating to a
+    way, progress through the call (routing, delegating to a
     sub-agent, calling a tool, answering) is streamed live as "status"
     events via the flow's `emit_status` (`status`) — both ride the
     same LangGraph custom stream channel, distinguished by payload shape.

@@ -220,12 +220,12 @@ class TutorFlow:
             data_type="CATEGORICAL",
         )
         history = list(self.state.messages)
-        # "orchestrating" covers the guardrail preamble here. The two real,
-        # potentially-slow async steps that follow each emit their own status:
-        # memory summarizing (condense_history -> SUMMARIZING, long threads
-        # only) and tool routing (_resolve_chat_tools -> ROUTING). The
-        # lifecycle the UI shows is roughly:
-        # orchestrating -> [summarizing] -> routing -> orchestrating (reasoning)
+        # "routing" (ORCHESTRATING) covers the guardrail preamble here. The two
+        # real, potentially-slow async steps that follow each emit their own
+        # status: memory summarizing (condense_history -> SUMMARIZING, long
+        # threads only) and tool selection (_resolve_chat_tools ->
+        # SELECTING_TOOLS). The lifecycle the UI shows is roughly:
+        # routing -> [summarizing] -> selecting_tools -> routing (reasoning)
         # -> delegating/calling_tool -> answering.
         emit_status(StatusStage.ORCHESTRATING)
         blocked = await self._apply_input_guardrails(history)
@@ -313,11 +313,11 @@ class TutorFlow:
         self._attach_image_for_this_call(messages)
         produced: list[BaseMessage] = []
 
-        # Routing (and any summarizing) is done; the round-0 model call — where
-        # the model reasons about the request and decides which tools to call —
-        # is the next slow step. Re-assert "orchestrating" so the UI doesn't
-        # linger on "routing" through it (it flips to delegating/calling_tool
-        # or answering as soon as that call returns).
+        # Tool selection (and any summarizing) is done; the round-0 model
+        # call — where the model reasons about the request and decides which
+        # tools to call — is the next slow step. Re-assert "routing" so the UI
+        # doesn't linger on "selecting_tools" through it (it flips to
+        # delegating/calling_tool or answering as soon as that call returns).
         emit_status(StatusStage.ORCHESTRATING)
         max_tool_rounds = get_tutor_settings().max_tool_rounds
         for round_num in range(max_tool_rounds if tools else 0):

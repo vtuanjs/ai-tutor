@@ -1,7 +1,7 @@
 """Best-effort progress events for the chat UI's live status line.
 
 Uses LangGraph's custom stream channel (`get_stream_writer`) so a running
-flow or tool can report what it's doing (orchestrating, delegating to a
+flow or tool can report what it's doing (routing, delegating to a
 sub-agent, calling a tool, answering) without coupling to how — or whether
 — the caller consumes it. Lives at the package root, not under `agents/`,
 so both the flow layer and the tools layer can import it without crossing
@@ -24,7 +24,7 @@ class StatusStage(StrEnum):
     `StrEnum` so `json.dumps` on the emitted payload still serializes a
     member as its plain string value."""
 
-    ORCHESTRATING = "orchestrating"
+    ORCHESTRATING = "routing"
     # Emitted by agents.memory.condense_history only when a
     # thread has grown past keep_recent_turns and older turns are actually
     # being folded into the rolling summary (a real SummaryModule LLM call) —
@@ -34,7 +34,7 @@ class StatusStage(StrEnum):
     # routing picks this turn's tools (embedding lookups + a RouterModule
     # confirmation call). Skipped on the raw-tool-name bypass, which does no
     # routing work. This is the "choosing which tool/domain" step.
-    ROUTING = "routing"
+    SELECTING_TOOLS = "selecting_tools"
     DELEGATING = "delegating"
     CALLING_TOOL = "calling_tool"
     ANSWERING = "answering"

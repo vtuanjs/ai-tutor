@@ -12,11 +12,11 @@ interface StatusEvent {
 // the live status line shown above the input while a reply is in flight.
 function statusText({ status, agent, tool }: StatusEvent): string | null {
   switch (status) {
-    case "orchestrating":
-      return "Orchestrating…";
+    case "routing":
+      return "Routing…";
     case "summarizing":
       return "Summarizing conversation…";
-    case "routing":
+    case "selecting_tools":
       return "Choosing tools…";
     case "thinking":
       return "Thinking…";
@@ -56,7 +56,7 @@ export function useChatStream({
   async function send(text: string, imagePath: string | null) {
     if (!text || sending) return;
     setSending(true);
-    setStatus(statusText({ status: "orchestrating" }));
+    setStatus(statusText({ status: "routing" }));
     const assistantIndex = messages.length + 1;
     // Mirror what the server persists (message text + a markdown image
     // link) in the locally-appended bubble too, so an attached image
