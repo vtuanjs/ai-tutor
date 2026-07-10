@@ -181,7 +181,11 @@ class EmbeddingCacheStore(Protocol):
 
     async def find_similar(
         self, *, namespace: str, embedding: list[float] | None, threshold: float
-    ) -> dict[str, Any] | None: ...
+    ) -> dict[str, Any] | None:
+        """Returns `{"payload", "entry_id", "similarity", "source_ref"}` on a
+        hit — `ai_gateway.cache.SemanticCache.get` validates `payload` into
+        the caller's schema and the rest into `SemanticCacheMatch`."""
+        ...
 
     async def save(
         self,

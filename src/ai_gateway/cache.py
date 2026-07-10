@@ -86,8 +86,12 @@ class EmbeddingCacheStore(Protocol):
     async def find_similar(
         self, *, namespace: str, embedding: list[float], threshold: float
     ) -> dict[str, Any] | None:
-        """Return the stored payload dict for the closest match at/above
-        `threshold`, or None on a miss."""
+        """Return `{"payload", "entry_id", "similarity", "source_ref"}` for
+        the closest match at/above `threshold`, or None on a miss. A plain
+        dict, not a typed model, since this is the one Protocol boundary
+        `ai_gateway` and `storages` share without either importing the
+        other — `SemanticCache.get` is where it gets validated into
+        `SemanticCacheMatch`."""
         ...
 
     async def save(
@@ -102,6 +106,20 @@ class EmbeddingCacheStore(Protocol):
         can later invalidate this entry via a backend-specific
         `delete_by_ref`) — this Protocol doesn't interpret it itself."""
         ...
+
+
+class SemanticCacheMatch(BaseModel):
+    """Metadata about the entry a `SemanticCache.get` hit matched — kept
+    separate from the returned `reply` (parsed into the caller's own
+    schema) so a caller that wants to trace/log a hit (e.g.
+    `tools.escalation.agent`) can inspect *which* prior entry answered the
+    query and how close the match was, without `SemanticCache.get`'s return
+    type itself having to carry it (that stays a plain `BaseModel | None`,
+    matching `KVCache.get`'s shape)."""
+
+    entry_id: str
+    similarity: float
+    source_ref: str | None = None
 
 
 class SemanticCache:
@@ -129,6 +147,9 @@ class SemanticCache:
     def __init__(self, backend: EmbeddingCacheStore | None = None, *, threshold: float = 0.95):
         self._backend = backend
         self.similarity_threshold = threshold
+        # Set by `get` on a hit — see `SemanticCacheMatch`'s docstring for
+        # why this rides alongside the return value instead of in it.
+        self.last_match: SemanticCacheMatch | None = None
 
     async def get(
         self,
@@ -139,19 +160,25 @@ class SemanticCache:
         schema: type[BaseModel] | None = None,
         namespace: str | None = None,
     ) -> BaseModel | None:
+        self.last_match = None
         if self._backend is None or schema is None:
             return None
         embedding = await embed_text(_extract_text(messages))
         if embedding is None:
             return None
-        payload = await self._backend.find_similar(
+        found = await self._backend.find_similar(
             namespace=namespace or schema.__name__,
             embedding=embedding,
             threshold=self.similarity_threshold,
         )
-        if payload is None:
+        if found is None:
             return None
-        return schema.model_validate(payload)
+        self.last_match = SemanticCacheMatch(
+            entry_id=found["entry_id"],
+            similarity=found["similarity"],
+            source_ref=found.get("source_ref"),
+        )
+        return schema.model_validate(found["payload"])
 
     async def set(
         self,

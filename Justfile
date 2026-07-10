@@ -9,7 +9,6 @@ default:
 # only when a specific provider's model is first reached at runtime.
 init:
     mise install
-    uv sync --extra huggingface --extra anthropic --extra google --extra mistral --extra cohere
     cd web && npm install
 
 # Start postgres/rustfs/redis, then the Celery eval-run worker (needed
@@ -100,6 +99,7 @@ db-makeseed name:
 dev:
     just db-migrate
     just seed
+    just sync-extra
     just sync-tools
     just sync-examples
     just sync-evals
@@ -166,6 +166,9 @@ check-tool-domain domain question expect="" tries="5":
     HF_HUB_OFFLINE="${HF_HUB_OFFLINE:-1}" \
         uv run python -m evals.tool_domain_check "{{domain}}" "{{question}}" \
         {{ if expect != "" { "--expect=" + expect } else { "" } }} --tries "{{tries}}"
+
+sync-extra:
+    uv sync --extra huggingface --extra anthropic --extra google --extra mistral --extra cohere
 
 # Rebuild both routing catalogs from the in-code registry/taxonomy: the
 # Rebuild the tool-router catalogs + their exemplar retrieval indexes

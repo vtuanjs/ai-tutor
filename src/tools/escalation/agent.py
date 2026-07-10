@@ -46,7 +46,7 @@ such object.
 import re
 
 from ai_gateway import AIGateway, GatewayError, get_gateway
-from ai_gateway.cache import SemanticCache
+from ai_gateway.cache import SemanticCache, SemanticCacheMatch
 from ai_gateway.thinking import DEFAULT_THINKING_BUDGET_TOKENS
 from modules.base import ModuleConfig
 from modules.escalation import (
@@ -61,7 +61,7 @@ from task_type import TaskType
 from tool_names import DomainToolName
 from tools.domain_agent import make_domain_tool
 from middlewares.request_id import request_id_var, thread_id_var, user_id_var
-from observability.otel import observe
+from observability.otel import observe, update_current_observation, update_current_span
 from storages.postgres.models import SpanKind
 from storages.providers import get_embedding_cache_store, get_escalation_store
 
@@ -130,7 +130,7 @@ class EscalationAgent:
             namespace=namespace,
         )
         if cached is not None:
-            return await self._semantic_cache_hit(cached)
+            return await self._semantic_cache_hit(query, cached, cache.last_match)
 
         emit_status(StatusStage.ESCALATING)
         module = EscalationModule(
@@ -161,14 +161,27 @@ class EscalationAgent:
         return _format_answer(output.steps, output.final_answer)
 
     @observe(name="semantic_cache_hit", kind=SpanKind.SEMANTIC_CACHE_HIT)
-    async def _semantic_cache_hit(self, cached: EscalationOutput) -> str:
+    async def _semantic_cache_hit(
+        self, query: str, cached: EscalationOutput, match: SemanticCacheMatch | None
+    ) -> str:
         """Wraps only the actual-hit path in its own span — unlike
         `ai_gateway.tracing.OtelTracer.on_cache_hit` (which fires
         unconditionally from a dedicated hook), `SemanticCache.get` is called
         every time and returns `None` on a miss, so gating this on `cached is
         not None` keeps a `SEMANTIC_CACHE_HIT` span meaning what its name
-        says: an actual reuse, not a lookup attempt."""
-        return _format_answer(cached.steps, cached.final_answer)
+        says: an actual reuse, not a lookup attempt. Stamps the query/answer
+        plus the matched entry's id/similarity/source_ref onto the span so a
+        hit is inspectable from `/admin`'s session view, not just a
+        `SEMANTIC_CACHE_HIT`-kind span with no attributes."""
+        answer = _format_answer(cached.steps, cached.final_answer)
+        update_current_observation(input=query, output=answer)
+        metadata = (
+            {"matched_entry_id": match.entry_id, "similarity": match.similarity} if match else {}
+        )
+        if match and match.source_ref:
+            metadata["source_ref"] = match.source_ref
+        update_current_span(metadata=metadata)
+        return answer
 
     async def _record_escalation(
         self, query: str, model_chain: list[str] | None, output: EscalationOutput

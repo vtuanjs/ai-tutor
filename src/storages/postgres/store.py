@@ -366,7 +366,12 @@ class PostgresSemanticCacheStore:
             return None
         best, best_distance = row
         if best_distance <= 1 - threshold:
-            return best.payload
+            return {
+                "payload": best.payload,
+                "entry_id": best.id,
+                "similarity": 1 - best_distance,
+                "source_ref": best.source_ref,
+            }
         return None
 
     async def _find_similar_in_python(
@@ -391,7 +396,12 @@ class PostgresSemanticCacheStore:
             if score > best_score:
                 best_score, best = score, row
         if best is not None and best_score >= threshold:
-            return best.payload
+            return {
+                "payload": best.payload,
+                "entry_id": best.id,
+                "similarity": best_score,
+                "source_ref": best.source_ref,
+            }
         return None
 
     async def save(

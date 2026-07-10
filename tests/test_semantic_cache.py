@@ -13,6 +13,15 @@ class _Reply(BaseModel):
     answer: str
 
 
+def _found(payload: dict, *, entry_id: str = "entry-1", similarity: float = 0.99, source_ref=None):
+    return {
+        "payload": payload,
+        "entry_id": entry_id,
+        "similarity": similarity,
+        "source_ref": source_ref,
+    }
+
+
 class FakeBackend:
     def __init__(self, hit: dict | None = None):
         self.hit = hit
@@ -51,7 +60,7 @@ async def test_get_returns_none_without_a_backend(monkeypatch):
 
 async def test_get_returns_none_for_plain_text_calls(monkeypatch):
     _patch_embed(monkeypatch, [1.0, 0.0])
-    backend = FakeBackend(hit={"answer": "42"})
+    backend = FakeBackend(hit=_found({"answer": "42"}))
     cache = SemanticCache(backend=backend)
 
     assert await cache.get("q", model_chain=[], temperature=0.0, schema=None) is None
@@ -60,7 +69,7 @@ async def test_get_returns_none_for_plain_text_calls(monkeypatch):
 
 async def test_get_returns_none_when_embedding_unavailable(monkeypatch):
     _patch_embed(monkeypatch, None)
-    backend = FakeBackend(hit={"answer": "42"})
+    backend = FakeBackend(hit=_found({"answer": "42"}))
     cache = SemanticCache(backend=backend)
 
     assert await cache.get("q", model_chain=[], temperature=0.0, schema=_Reply) is None
@@ -69,7 +78,9 @@ async def test_get_returns_none_when_embedding_unavailable(monkeypatch):
 
 async def test_get_validates_backend_payload_into_schema(monkeypatch):
     _patch_embed(monkeypatch, [1.0, 0.0])
-    backend = FakeBackend(hit={"answer": "42"})
+    backend = FakeBackend(
+        hit=_found({"answer": "42"}, entry_id="entry-7", similarity=0.97, source_ref="ref-1")
+    )
     cache = SemanticCache(backend=backend, threshold=0.9)
 
     result = await cache.get("q", model_chain=[], temperature=0.0, schema=_Reply)
@@ -78,6 +89,20 @@ async def test_get_validates_backend_payload_into_schema(monkeypatch):
     assert backend.find_calls == [
         {"namespace": "_Reply", "embedding": [1.0, 0.0], "threshold": 0.9}
     ]
+    assert cache.last_match is not None
+    assert cache.last_match.entry_id == "entry-7"
+    assert cache.last_match.similarity == 0.97
+    assert cache.last_match.source_ref == "ref-1"
+
+
+async def test_get_resets_last_match_on_a_miss(monkeypatch):
+    _patch_embed(monkeypatch, [1.0, 0.0])
+    backend = FakeBackend(hit=None)
+    cache = SemanticCache(backend=backend)
+    cache.last_match = None
+
+    assert await cache.get("q", model_chain=[], temperature=0.0, schema=_Reply) is None
+    assert cache.last_match is None
 
 
 async def test_set_stores_reply_dump_under_schema_namespace(monkeypatch):
@@ -106,7 +131,7 @@ async def test_set_stores_reply_dump_under_schema_namespace(monkeypatch):
 
 async def test_get_and_set_honor_an_explicit_namespace_override(monkeypatch):
     _patch_embed(monkeypatch, [1.0, 0.0])
-    backend = FakeBackend(hit={"answer": "42"})
+    backend = FakeBackend(hit=_found({"answer": "42"}))
     cache = SemanticCache(backend=backend, threshold=0.9)
 
     result = await cache.get(

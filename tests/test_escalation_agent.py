@@ -94,6 +94,15 @@ def _patch_embed(monkeypatch, vector):
     monkeypatch.setattr(cache_module, "embed_text", _embed)
 
 
+def _found(payload: dict, *, entry_id: str = "entry-1", similarity: float = 0.99, source_ref=None):
+    return {
+        "payload": payload,
+        "entry_id": entry_id,
+        "similarity": similarity,
+        "source_ref": source_ref,
+    }
+
+
 async def test_escalates_and_persists_when_no_similar_match(monkeypatch):
     _patch_embed(monkeypatch, [1.0, 0.0, 0.0])
     backend = FakeEmbeddingCacheStore(hit=None)
@@ -129,7 +138,12 @@ async def test_escalates_and_persists_when_no_similar_match(monkeypatch):
 async def test_reuses_a_similar_prior_answer_without_calling_the_model(monkeypatch):
     _patch_embed(monkeypatch, [1.0, 0.0, 0.0])
     backend = FakeEmbeddingCacheStore(
-        hit={"steps": ["cached step"], "final_answer": "cached answer"}
+        hit=_found(
+            {"steps": ["cached step"], "final_answer": "cached answer"},
+            entry_id="entry-cached",
+            similarity=0.97,
+            source_ref="escalation-9",
+        )
     )
     _patch_backend(monkeypatch, backend)
     escalation_store = _patch_escalation_store(monkeypatch)
@@ -158,7 +172,7 @@ async def test_different_operands_never_hit_despite_a_near_identical_embedding(m
         async def find_similar(self, *, namespace, embedding, threshold):
             self.find_calls.append({"namespace": namespace, "embedding": embedding})
             return (
-                {"steps": ["cached for x^2"], "final_answer": "wrong for x^3"}
+                _found({"steps": ["cached for x^2"], "final_answer": "wrong for x^3"})
                 if (namespace == "EscalationOutput:2")
                 else None
             )
@@ -238,7 +252,7 @@ async def test_emits_escalating_then_thinking_status_when_escalating(monkeypatch
 
 async def test_no_status_emitted_on_a_cache_hit(monkeypatch):
     _patch_embed(monkeypatch, [1.0, 0.0])
-    backend = FakeEmbeddingCacheStore(hit={"steps": ["cached"], "final_answer": "x"})
+    backend = FakeEmbeddingCacheStore(hit=_found({"steps": ["cached"], "final_answer": "x"}))
     _patch_backend(monkeypatch, backend)
     emitted = []
     monkeypatch.setattr(

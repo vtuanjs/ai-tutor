@@ -50,14 +50,20 @@ class TestFindSimilar:
     async def test_matching_embedding_above_threshold_is_returned(self, engine):
         backend = PostgresEmbeddingCacheStore()
         await backend.save(
-            namespace="EscalationOutput", embedding=[1.0, 0.0], payload={"final_answer": "42"}
+            namespace="EscalationOutput",
+            embedding=[1.0, 0.0],
+            payload={"final_answer": "42"},
+            source_ref="escalation-1",
         )
 
-        payload = await backend.find_similar(
+        found = await backend.find_similar(
             namespace="EscalationOutput", embedding=[1.0, 0.0], threshold=0.9
         )
 
-        assert payload == {"final_answer": "42"}
+        assert found["payload"] == {"final_answer": "42"}
+        assert found["source_ref"] == "escalation-1"
+        assert found["similarity"] == pytest.approx(1.0)
+        assert isinstance(found["entry_id"], str)
 
     async def test_below_threshold_returns_none(self, engine):
         backend = PostgresEmbeddingCacheStore()
@@ -106,10 +112,10 @@ class TestSave:
             namespace="EscalationOutput", embedding=[1.0, 0.0], payload={"final_answer": "42"}
         )
 
-        payload = await PostgresEmbeddingCacheStore().find_similar(
+        found = await PostgresEmbeddingCacheStore().find_similar(
             namespace="EscalationOutput", embedding=[1.0, 0.0], threshold=0.9
         )
-        assert payload == {"final_answer": "42"}
+        assert found["payload"] == {"final_answer": "42"}
 
     async def test_save_failure_is_swallowed(self, engine, monkeypatch):
         def _broken_engine():
@@ -151,10 +157,10 @@ class TestDeleteByRef:
 
         await backend.delete_by_ref("escalation-2")
 
-        payload = await backend.find_similar(
+        found = await backend.find_similar(
             namespace="EscalationOutput", embedding=[1.0, 0.0], threshold=0.9
         )
-        assert payload == {"final_answer": "42"}
+        assert found["payload"] == {"final_answer": "42"}
 
     async def test_delete_failure_is_swallowed(self, engine, monkeypatch):
         def _broken_engine():
@@ -182,7 +188,7 @@ class TestSemanticCacheStoreSessionLevel:
             namespace="EscalationOutput", embedding=[1.0, 0.0], threshold=0.5
         )
 
-        assert hit == {"final_answer": "close"}
+        assert hit["payload"] == {"final_answer": "close"}
 
     async def test_rows_with_no_embedding_are_skipped(self, session_store):
         await session_store.save(
@@ -234,7 +240,7 @@ class TestEscalationStatusRetiresCacheEntry:
             namespace="EscalationOutput", embedding=[1.0, 0.0], threshold=0.9
         )
 
-        assert hit == {"final_answer": "42"}
+        assert hit["payload"] == {"final_answer": "42"}
 
     async def test_entry_with_no_linked_escalation_still_served(self, session_store):
         # An opaque/unlinked source_ref (no matching escalation row) is kept —
@@ -250,7 +256,7 @@ class TestEscalationStatusRetiresCacheEntry:
             namespace="EscalationOutput", embedding=[1.0, 0.0], threshold=0.9
         )
 
-        assert hit == {"final_answer": "42"}
+        assert hit["payload"] == {"final_answer": "42"}
 
     async def test_falls_through_to_next_best_when_closest_is_retired(self, engine, session_store):
         # The single closest match being retired must not hide a valid,
@@ -272,4 +278,4 @@ class TestEscalationStatusRetiresCacheEntry:
             namespace="EscalationOutput", embedding=[1.0, 0.0], threshold=0.5
         )
 
-        assert hit == {"final_answer": "live"}
+        assert hit["payload"] == {"final_answer": "live"}
