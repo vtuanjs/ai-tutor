@@ -506,3 +506,68 @@ class TestEvalCaseSessions:
         )
         results = await run_golden_set([case], gateway=gateway, context=TutorContext())
         assert results[0].session_id is None
+
+
+class TestSessionSampling:
+    """`TRACE_SAMPLE_RATE` is drawn once per `open_session()` call, before
+    the session row exists — a session is always all-or-nothing, never a
+    partial trace."""
+
+    async def test_unset_rate_defaults_to_full_capture(self, monkeypatch):
+        monkeypatch.delenv(otel._SAMPLE_RATE_ENV, raising=False)
+        assert otel._sample_rate() == 1.0
+
+    async def test_rate_is_clamped_to_valid_range(self, monkeypatch):
+        monkeypatch.setenv(otel._SAMPLE_RATE_ENV, "5")
+        assert otel._sample_rate() == 1.0
+        monkeypatch.setenv(otel._SAMPLE_RATE_ENV, "-1")
+        assert otel._sample_rate() == 0.0
+
+    async def test_unparsable_rate_defaults_to_full_capture(self, monkeypatch):
+        monkeypatch.setenv(otel._SAMPLE_RATE_ENV, "not-a-float")
+        assert otel._sample_rate() == 1.0
+
+    async def test_rate_of_one_always_opens_a_session(
+        self, monkeypatch, sqlite_trace_store_factory, sqlite_session_store_factory
+    ):
+        monkeypatch.setenv(otel._ENV_FLAG, "1")
+        monkeypatch.setenv(otel._SAMPLE_RATE_ENV, "1.0")
+        otel.configure(
+            trace_store_factory=sqlite_trace_store_factory,
+            session_store_factory=sqlite_session_store_factory,
+        )
+
+        async with otel.open_session(TraceSessionKind.CHAT) as session_id:
+            assert session_id is not None
+
+    async def test_rate_of_zero_never_opens_a_session(
+        self, monkeypatch, sqlite_trace_store_factory, sqlite_session_store_factory
+    ):
+        monkeypatch.setenv(otel._ENV_FLAG, "1")
+        monkeypatch.setenv(otel._SAMPLE_RATE_ENV, "0.0")
+        otel.configure(
+            trace_store_factory=sqlite_trace_store_factory,
+            session_store_factory=sqlite_session_store_factory,
+        )
+
+        async with otel.open_session(TraceSessionKind.CHAT) as session_id:
+            assert session_id is None
+
+    async def test_dropped_session_leaves_no_current_session_bound(
+        self, monkeypatch, sqlite_trace_store_factory, sqlite_session_store_factory
+    ):
+        monkeypatch.setenv(otel._ENV_FLAG, "1")
+        monkeypatch.setenv(otel._SAMPLE_RATE_ENV, "0.0")
+        otel.configure(
+            trace_store_factory=sqlite_trace_store_factory,
+            session_store_factory=sqlite_session_store_factory,
+        )
+
+        async with otel.open_session(TraceSessionKind.CHAT):
+
+            @otel.observe()
+            def do_work():
+                return "done"
+
+            assert do_work() == "done"
+            assert otel._current_session_id.get() is None

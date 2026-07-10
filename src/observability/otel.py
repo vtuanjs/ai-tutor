@@ -27,6 +27,7 @@ import functools
 import inspect
 import logging
 import os
+import random
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from contextvars import ContextVar
@@ -55,6 +56,7 @@ from storages.postgres.models import (
 logger = logging.getLogger(__name__)
 
 _ENV_FLAG = "OTEL_TRACING_ENABLED"
+_SAMPLE_RATE_ENV = "TRACE_SAMPLE_RATE"
 _TRACER_NAME = "ai_tutor"
 _SESSION_ATTR = "ai_tutor.session_id"
 _RESERVED_ATTRS = {_SESSION_ATTR, SPAN_KIND_ATTR}
@@ -73,6 +75,24 @@ T = TypeVar("T")
 
 def _enabled() -> bool:
     return bool(os.environ.get(_ENV_FLAG))
+
+
+def _sample_rate() -> float:
+    """Fraction of sessions to capture, in `[0.0, 1.0]`. Unset or unparsable
+    defaults to `1.0` (capture everything) — same fail-open stance as every
+    other best-effort function in this module."""
+    raw = os.environ.get(_SAMPLE_RATE_ENV)
+    if raw is None:
+        return 1.0
+    try:
+        rate = float(raw)
+    except ValueError:
+        return 1.0
+    return min(max(rate, 0.0), 1.0)
+
+
+def _should_sample() -> bool:
+    return random.random() < _sample_rate()
 
 
 def configure(
@@ -301,13 +321,29 @@ async def open_session(
     computes the same aggregates live from `trace_spans`
     (`TraceStore.aggregate_for_sessions`, a `SUM`/`COUNT ... GROUP BY
     session_id` query) at read time instead, once every write has long since
-    landed."""
+    landed.
+
+    Sampled per-session, not per-span: `TRACE_SAMPLE_RATE` (`[0.0, 1.0]`,
+    default `1.0`) is drawn once here, before the session row exists. An
+    unsampled call yields `None` — the same no-op path as tracing being
+    disabled entirely — so no `trace_sessions` row is created and no span/
+    score produced inside the block attributes anywhere (nothing sets
+    `_current_session_id`, and `PostgresSpanProcessor.on_end` drops any span
+    with no session bound). Deciding once here, rather than per-span via an
+    OTel `Sampler`, matters because spans in this app attribute to a session
+    through `_current_session_id` — a contextvar — not through OTel's
+    trace/parent mechanism, so a `Sampler` keyed on `trace_id` could sample
+    some spans of a session in and others out, leaving a session with gaps.
+    This way a session is always all-or-nothing."""
     if not _enabled():
         yield None
         return
     _ensure_configured()
     factory = _session_store_factory
     if factory is None:
+        yield None
+        return
+    if not _should_sample():
         yield None
         return
 
