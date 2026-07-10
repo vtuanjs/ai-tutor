@@ -1,21 +1,21 @@
 """Keeps the DB eval catalog (`storages.postgres.EvalSuite`/`EvalCaseRow`) in
-sync with the in-code golden set (`evals.runner.GOLDEN_SET`) — the
-same shape as `tools.catalog.sync_tool_catalog`/
-`examples.catalog.sync_examples`, applied to eval cases instead of
-tool selection/few-shot examples.
+sync with the golden set (`evals.runner.GOLDEN_SET`, sourced from
+`data/evals/*.yaml` via `evals.loader`) — the same shape as
+`tools.catalog.sync_tool_catalog`/`examples.catalog.sync_examples`, applied
+to eval cases instead of tool selection/few-shot examples.
 
-Why this exists: `GOLDEN_SET` is source-owned (code review is where "what is
-a correct answer" gets decided — `docs/tracing-in-admin.md`), but an admin
-triggering a run from `/admin` needs to see the suite exists and pick cases
-without importing Python. `sync_evals` upserts one `EvalSuite` row (named
-"golden-set") plus one `EvalCaseRow` per `GOLDEN_SET` entry, keyed by a
-content hash so an unchanged deploy does no DB writes. Unlike the tool
-catalog/example bank, there's no embedding step — eval cases aren't
-retrieved by similarity, just listed — so this needs Postgres reachable but
-not the embedding model, and skips are decided at the whole-suite level
-(`storages.postgres.PostgresEvalCatalogStore.upsert_suite`'s own contract:
-a suite whose `content_hash` is unchanged is left untouched; otherwise every
-case row is replaced, not diffed one at a time).
+Why this exists: the golden set's YAML files are source-owned (code review
+is where "what is a correct answer" gets decided — `docs/tracing-in-admin.
+md`), but an admin triggering a run from `/admin` needs to see the suite
+exists and pick cases without reading the files directly. `sync_evals`
+upserts one `EvalSuite` row (named "golden-set") plus one `EvalCaseRow` per
+`GOLDEN_SET` entry, keyed by a content hash so an unchanged deploy does no
+DB writes. Unlike the tool catalog/example bank, there's no embedding step —
+eval cases aren't retrieved by similarity, just listed — so this needs
+Postgres reachable but not the embedding model, and skips are decided at the
+whole-suite level (`storages.postgres.PostgresEvalCatalogStore.upsert_suite`'s
+own contract: a suite whose `content_hash` is unchanged is left untouched;
+otherwise every case row is replaced, not diffed one at a time).
 """
 
 import argparse
@@ -110,7 +110,7 @@ async def sync_evals(cases: list[EvalCase] = GOLDEN_SET, *, force: bool = False)
     suite = EvalSuite(
         id=uuid7(),
         name=GOLDEN_SET_SUITE_NAME,
-        description="The in-code curated golden set (evals.runner.GOLDEN_SET).",
+        description="The curated golden set (data/evals/*.yaml, evals.runner.GOLDEN_SET).",
         content_hash=content_hash,
         synced_at=naive_utcnow(),
     )

@@ -5,8 +5,9 @@ Runs against the live settings-driven stack (real models — with an empty
 `GOLDEN_SET`/`CRITERION_THRESHOLDS` live in `evals.runner` (not
 here) so `api.admin`'s admin-triggered run can share them without
 importing a `__main__` module; this file is just the CLI wrapper around
-them. This seed set is authored from the task definitions; grow it from
-production usage as it accumulates, and add a case for every incident.
+them. Case *data* lives in `data/evals/*.yaml` (`evals.loader`), one file
+per case; grow it from production usage as it accumulates, and add a case
+for every incident.
 """
 
 import asyncio
