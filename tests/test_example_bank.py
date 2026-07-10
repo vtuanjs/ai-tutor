@@ -1,5 +1,5 @@
 """Tests for the few-shot example bank: `examples.loader`'s read of
-`data/few_shot_examples/<domain>/*.yaml`, PostgresFewShotExampleStore's
+`data/few_shot_examples/<domain>/<grade>/*.yaml`, PostgresFewShotExampleStore's
 per-output-column retrieval/upsert/prune, plus the `sync_examples` job that
 populates it from the YAML-file bank. In-memory SQLite, stubbed embeddings —
 no real Postgres, no network, same rule the rest of the storage-layer tests
@@ -9,7 +9,7 @@ import pytest
 
 from examples.bank import EXAMPLES, EXAMPLES_BY_DOMAIN, ExampleSpec
 from examples.catalog import example_content_hash, sync_examples
-from examples.loader import EXAMPLES_DIR, all_examples, load_examples
+from examples.loader import ANY_GRADE_DIR, EXAMPLES_DIR, all_examples, load_examples
 from modules.hint import HintOutput
 from modules.solution import SolutionOutput
 from storages.interface import ExampleOutputField
@@ -20,12 +20,12 @@ from tool_names import ToolDomain
 class TestLoader:
     def test_all_examples_match_their_files(self):
         specs = all_examples()
-        files = {p.stem for p in EXAMPLES_DIR.glob("*/*.yaml")}
+        files = {p.stem for p in EXAMPLES_DIR.glob("*/*/*.yaml")}
         assert files == {spec.key for spec in specs}
 
     def test_load_examples_matches_domain_directory(self):
         for domain in EXAMPLES_BY_DOMAIN:
-            files = {p.stem for p in (EXAMPLES_DIR / domain.value).glob("*.yaml")}
+            files = {p.stem for p in (EXAMPLES_DIR / domain.value).glob("*/*.yaml")}
             assert files == {spec.key for spec in load_examples(domain.value)}
 
     def test_load_examples_returns_empty_for_unknown_domain(self):
@@ -38,6 +38,20 @@ class TestLoader:
         math_examples = load_examples(ToolDomain.MATH.value)
         assert math_examples  # sanity: the math bank isn't empty
         assert all(e.domain == ToolDomain.MATH for e in math_examples)
+
+    def test_load_examples_stamps_grade_from_subdirectory(self, tmp_path, monkeypatch):
+        monkeypatch.setattr("examples.loader.EXAMPLES_DIR", tmp_path)
+        (tmp_path / "math" / ANY_GRADE_DIR).mkdir(parents=True)
+        (tmp_path / "math" / "9").mkdir(parents=True)
+        (tmp_path / "math" / ANY_GRADE_DIR / "generic.yaml").write_text(
+            "key: generic\nquestion: q\n"
+        )
+        (tmp_path / "math" / "9" / "grade9.yaml").write_text("key: grade9\nquestion: q\n")
+
+        specs = {spec.key: spec for spec in load_examples(ToolDomain.MATH.value)}
+
+        assert specs["generic"].grade is None
+        assert specs["grade9"].grade == "9"
 
 
 @pytest.fixture
@@ -169,7 +183,36 @@ class TestRetrieve:
         )
         assert {r["question"] for r in rows} == {"math question", "physics question"}
 
-    async def test_grade_and_school_filters(self, store):
+    async def test_school_filter_is_exact_or_null(self, store):
+        await store.upsert(
+            key="middle",
+            question="middle school question",
+            hint_output={"hints": ["m"]},
+            solution_output=None,
+            embedding=[1.0, 0.0, 0.0],
+            school="middle-school",
+        )
+        await store.upsert(
+            key="high",
+            question="high school question",
+            hint_output={"hints": ["h"]},
+            solution_output=None,
+            embedding=[1.0, 0.0, 0.0],
+            school="high-school",
+        )
+        rows = await store.retrieve(
+            output_field=ExampleOutputField.HINT,
+            embedding=[1.0, 0.0, 0.0],
+            limit=5,
+            school="high-school",
+        )
+        assert [r["question"] for r in rows] == ["high school question"]
+
+    async def test_grade_in_filter_restricts_to_listed_grades(self, store):
+        # The store itself only does plain list membership — expanding one
+        # requested grade into "every grade at or below it" is
+        # ExampleRetriever's job (see test_example_retriever.py), not this
+        # layer's.
         await store.upsert(
             key="grade5",
             question="grade 5 question",
@@ -177,7 +220,6 @@ class TestRetrieve:
             solution_output=None,
             embedding=[1.0, 0.0, 0.0],
             grade="5",
-            school="middle-school",
         )
         await store.upsert(
             key="grade8",
@@ -186,19 +228,30 @@ class TestRetrieve:
             solution_output=None,
             embedding=[1.0, 0.0, 0.0],
             grade="8",
-            school="high-school",
         )
-        rows = await store.retrieve(
-            output_field=ExampleOutputField.HINT, embedding=[1.0, 0.0, 0.0], limit=5, grade="5"
-        )
-        assert [r["question"] for r in rows] == ["grade 5 question"]
         rows = await store.retrieve(
             output_field=ExampleOutputField.HINT,
             embedding=[1.0, 0.0, 0.0],
             limit=5,
-            school="high-school",
+            grade_in=["5"],
         )
-        assert [r["question"] for r in rows] == ["grade 8 question"]
+        assert [r["question"] for r in rows] == ["grade 5 question"]
+
+        rows = await store.retrieve(
+            output_field=ExampleOutputField.HINT,
+            embedding=[1.0, 0.0, 0.0],
+            limit=5,
+            grade_in=["5", "8"],
+        )
+        assert {r["question"] for r in rows} == {"grade 5 question", "grade 8 question"}
+
+        rows = await store.retrieve(
+            output_field=ExampleOutputField.HINT,
+            embedding=[1.0, 0.0, 0.0],
+            limit=5,
+            grade_in=["3"],
+        )
+        assert rows == []
 
     async def test_null_grade_and_school_are_generic_and_match_any_filter_value(self, store):
         await store.upsert(
@@ -220,13 +273,20 @@ class TestRetrieve:
             school="middle-school",
         )
         rows = await store.retrieve(
-            output_field=ExampleOutputField.HINT, embedding=[1.0, 0.0, 0.0], limit=5, grade="8"
+            output_field=ExampleOutputField.HINT,
+            embedding=[1.0, 0.0, 0.0],
+            limit=5,
+            grade_in=["3"],
         )
-        # No grade-8-only row exists — only the generic (NULL grade) row matches.
+        # grade5_only's grade ("5") isn't in the requested list — only the
+        # generic (NULL grade) row matches.
         assert [r["question"] for r in rows] == ["applies to every grade"]
 
         rows = await store.retrieve(
-            output_field=ExampleOutputField.HINT, embedding=[1.0, 0.0, 0.0], limit=5, grade="5"
+            output_field=ExampleOutputField.HINT,
+            embedding=[1.0, 0.0, 0.0],
+            limit=5,
+            grade_in=["5"],
         )
         assert {r["question"] for r in rows} == {"applies to every grade", "grade 5 only"}
 

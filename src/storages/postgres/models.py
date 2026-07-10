@@ -450,12 +450,15 @@ class FewShotExample(SQLModel, table=True):
     id: str = Field(default_factory=uuid7, primary_key=True)
     key: str = Field(unique=True, index=True)
     question: str
-    # Denormalized from `ExampleSpec.domain`/`.grade`/`.school` (plain string
-    # columns, same as `AiTool.domain_id` — the tutor-domain `ToolDomain`
-    # enum lives above this layer, never imported here) so `retrieve` can
-    # filter before ranking instead of scanning the whole bank. `grade`/
-    # `school` have no fixed vocabulary yet, hence no enum backing them even
-    # one layer up.
+    # Denormalized from `ExampleSpec.domain`/`.grade`/`.school` so `retrieve`
+    # can filter before ranking instead of scanning the whole bank. Plain
+    # string columns, same as `AiTool.domain_id` — the tutor-domain
+    # `ToolDomain` enum and `examples.grades.GRADES` chain both live above
+    # this layer, never imported here. `grade`'s ordering (an example
+    # authored for a lower grade is usable for a higher-grade student,
+    # never the reverse) is resolved by the caller (`ExampleRetriever`)
+    # into an explicit `grade_in` list before it reaches `retrieve` — this
+    # column has no ordering of its own.
     domain_id: str | None = Field(default=None, index=True)
     grade: str | None = Field(default=None, index=True)
     school: str | None = Field(default=None, index=True)

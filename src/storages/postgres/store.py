@@ -808,7 +808,7 @@ class PostgresFewShotExampleStore:
         embedding: list[float] | None,
         limit: int,
         domain_id: str | None = None,
-        grade: str | None = None,
+        grade_in: list[str] | None = None,
         school: str | None = None,
     ) -> list[dict[str, Any]]:
         # No query embedding (embedding model unavailable) → can't rank, so
@@ -822,7 +822,7 @@ class PostgresFewShotExampleStore:
                 embedding=embedding,
                 limit=limit,
                 domain_id=domain_id,
-                grade=grade,
+                grade_in=grade_in,
                 school=school,
             )
         return await self._retrieve_in_python(
@@ -830,7 +830,7 @@ class PostgresFewShotExampleStore:
             embedding=embedding,
             limit=limit,
             domain_id=domain_id,
-            grade=grade,
+            grade_in=grade_in,
             school=school,
         )
 
@@ -841,7 +841,7 @@ class PostgresFewShotExampleStore:
         embedding: list[float],
         limit: int,
         domain_id: str | None,
-        grade: str | None,
+        grade_in: list[str] | None,
         school: str | None,
     ) -> list[dict[str, Any]]:
         column = getattr(FewShotExample, output_field.value)
@@ -854,8 +854,13 @@ class PostgresFewShotExampleStore:
         # A NULL grade/school is a generic example, not "grade/school
         # unknown" — it matches every value for that dimension rather than
         # only being visible when the caller passes no filter at all.
-        if grade is not None:
-            stmt = stmt.where(sa.or_(FewShotExample.grade.is_(None), FewShotExample.grade == grade))
+        # `grade_in` is the already-expanded set of acceptable grade labels
+        # (every grade at or below the one requested) — the caller resolved
+        # the ordering, this layer just does a plain membership check.
+        if grade_in is not None:
+            stmt = stmt.where(
+                sa.or_(FewShotExample.grade.is_(None), FewShotExample.grade.in_(grade_in))
+            )
         if school is not None:
             stmt = stmt.where(
                 sa.or_(FewShotExample.school.is_(None), FewShotExample.school == school)
@@ -873,7 +878,7 @@ class PostgresFewShotExampleStore:
         embedding: list[float],
         limit: int,
         domain_id: str | None,
-        grade: str | None,
+        grade_in: list[str] | None,
         school: str | None,
     ) -> list[dict[str, Any]]:
         result = await self._session.exec(select(FewShotExample))
@@ -886,7 +891,7 @@ class PostgresFewShotExampleStore:
                 continue
             # A NULL grade/school is generic and matches every requested
             # value for that dimension, same as the pgvector path.
-            if grade is not None and row.grade is not None and row.grade != grade:
+            if grade_in is not None and row.grade is not None and row.grade not in grade_in:
                 continue
             if school is not None and row.school is not None and row.school != school:
                 continue

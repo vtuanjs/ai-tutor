@@ -2,6 +2,7 @@
 store layer — no real Postgres, no network."""
 
 from examples.bank import ExampleSpec
+from examples.grades import GRADES
 from examples.retriever import ExampleRetriever, format_examples
 from modules.hint import HintOutput
 from modules.solution import SolutionOutput
@@ -15,7 +16,7 @@ class _StubStore:
         self.calls = []
 
     async def retrieve(
-        self, *, output_field, embedding, limit, domain_id=None, grade=None, school=None
+        self, *, output_field, embedding, limit, domain_id=None, grade_in=None, school=None
     ):
         self.calls.append(
             {
@@ -23,7 +24,7 @@ class _StubStore:
                 "embedding": embedding,
                 "limit": limit,
                 "domain_id": domain_id,
-                "grade": grade,
+                "grade_in": grade_in,
                 "school": school,
             }
         )
@@ -61,7 +62,7 @@ async def test_retrieve_rehydrates_solution_output(monkeypatch):
     assert examples[0].solution_output == SolutionOutput(**payload)
 
 
-async def test_retrieve_passes_domain_grade_school_through_to_the_store(monkeypatch):
+async def test_retrieve_passes_domain_and_school_through_to_the_store(monkeypatch):
     store = _StubStore([])
     monkeypatch.setattr("examples.retriever.embed_text", lambda text: _async([1.0, 0.0]))
     monkeypatch.setattr("examples.retriever.get_few_shot_example_store", lambda: store)
@@ -71,13 +72,37 @@ async def test_retrieve_passes_domain_grade_school_through_to_the_store(monkeypa
         output_field=ExampleOutputField.HINT,
         question="q",
         domain=ToolDomain.MATH,
-        grade="5",
         school="middle-school",
     )
 
     assert store.calls[0]["domain_id"] == ToolDomain.MATH.value
-    assert store.calls[0]["grade"] == "5"
     assert store.calls[0]["school"] == "middle-school"
+
+
+async def test_retrieve_expands_grade_into_every_grade_at_or_below(monkeypatch):
+    # "grade 8 can use a grade-5 example, grade 5 can't use a grade-8 one"
+    # — retrieve() is where a single requested grade turns into the
+    # explicit set the store filters on.
+    store = _StubStore([])
+    monkeypatch.setattr("examples.retriever.embed_text", lambda text: _async([1.0, 0.0]))
+    monkeypatch.setattr("examples.retriever.get_few_shot_example_store", lambda: store)
+
+    retriever = ExampleRetriever()
+    await retriever.retrieve(output_field=ExampleOutputField.HINT, question="q", grade="8")
+
+    assert store.calls[0]["grade_in"] == list(GRADES[: GRADES.index("8") + 1])
+    assert "9" not in store.calls[0]["grade_in"]
+
+
+async def test_retrieve_leaves_grade_unscoped_when_not_given(monkeypatch):
+    store = _StubStore([])
+    monkeypatch.setattr("examples.retriever.embed_text", lambda text: _async([1.0, 0.0]))
+    monkeypatch.setattr("examples.retriever.get_few_shot_example_store", lambda: store)
+
+    retriever = ExampleRetriever()
+    await retriever.retrieve(output_field=ExampleOutputField.HINT, question="q")
+
+    assert store.calls[0]["grade_in"] is None
 
 
 async def test_retrieve_returns_empty_for_blank_question():

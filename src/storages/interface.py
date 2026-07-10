@@ -371,11 +371,10 @@ class FewShotExampleStore(Protocol):
     `examples.catalog.sync_examples`, the `just sync-examples` ops
     step — same shape as `just sync-tools`). One row per question: a
     question with only a `hint_output` is invisible to a `SOLUTION` retrieve
-    and vice versa. `domain_id`/`grade`/`school` optionally scope `retrieve`
-    before ranking, same filter-then-rank shape as the tool router's
-    `domain_id`-scoped catalogs — plain string columns, since the
-    tutor-domain `ToolDomain` enum lives above this layer. Backed by
-    Postgres+pgvector — see `storages.postgres.PostgresFewShotExampleStore`."""
+    and vice versa. `domain_id`/`grade_in`/`school` optionally scope
+    `retrieve` before ranking, same filter-then-rank shape as the tool
+    router's `domain_id`-scoped catalogs. Backed by Postgres+pgvector — see
+    `storages.postgres.PostgresFewShotExampleStore`."""
 
     async def retrieve(
         self,
@@ -384,21 +383,26 @@ class FewShotExampleStore(Protocol):
         embedding: list[float] | None,
         limit: int,
         domain_id: str | None = None,
-        grade: str | None = None,
+        grade_in: list[str] | None = None,
         school: str | None = None,
     ) -> list[dict[str, Any]]:
         """`[{"question": str, "output": dict}, ...]` ranked by cosine
         similarity of `question` to `embedding`, restricted to rows where
         `output_field` is non-null. `domain_id` is a hard filter when given
-        — a row belongs to exactly one domain or none. `grade`/`school`,
-        when given, additionally restrict to rows whose matching column
-        equals the value *or is NULL* — a NULL grade/school marks a
+        — a row belongs to exactly one domain or none. `school`, when
+        given, additionally restricts to rows whose `school` column equals
+        the value *or is NULL* (a NULL `school` marks a
         generically-applicable example, not "unknown," so it stays eligible
         for every requested value rather than only surfacing when the
-        caller passes no filter at all. `None` (the default for all three)
-        leaves that dimension unscoped. `[]` when `embedding` is `None` (no
-        query embedding available — the caller degrades to "no examples")
-        or nothing matches."""
+        caller passes no filter at all). `grade_in`, when given, restricts
+        to rows whose `grade` is NULL *or* a member of the list — the
+        caller (`ExampleRetriever`) is responsible for expanding one
+        requested grade into "every grade at or below it" via
+        `examples.grades.GRADES` before calling this, since ordering
+        `grade`'s plain string values is not this layer's job. `None` (the
+        default for all three) leaves that dimension unscoped. `[]` when
+        `embedding` is `None` (no query embedding available — the caller
+        degrades to "no examples") or nothing matches."""
         ...
 
     async def get_content_hashes(self) -> dict[str, str]:

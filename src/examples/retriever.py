@@ -16,6 +16,7 @@ import logging
 
 from ai_gateway.embeddings import embed_text
 from examples.bank import ExampleSpec
+from examples.grades import GRADES, grade_rank
 from modules.hint import HintOutput
 from modules.solution import SolutionOutput
 from observability.otel import observe, update_current_span
@@ -60,12 +61,18 @@ class ExampleRetriever:
         candidates to matching rows before similarity ranking — e.g. pass
         the tool router's already-resolved `selection.domain` so a physics
         question can't surface a math example just because it embeds
-        closer. `domain` is a hard filter; `grade`/`school` also admit rows
-        with no grade/school set (a generic example applies everywhere).
-        `None` (the default for each) leaves that dimension unscoped."""
+        closer. `domain` is a hard filter; `school` also admits rows with
+        no school set (a generic example applies everywhere); `grade` is a
+        ceiling, not an exact match — passing e.g. `"8"` expands (via
+        `examples.grades.GRADES`) into every grade at or below `"8"`, since
+        an example authored for a lower grade is assumed usable by a
+        higher-grade student (never the reverse), and a row with no grade
+        set is likewise always eligible. `None` (the default for each)
+        leaves that dimension unscoped."""
         if not question:
             return []
         try:
+            grade_in = list(GRADES[: grade_rank(grade) + 1]) if grade is not None else None
             embedding = await embed_text(question)
             async with get_few_shot_example_store() as store:
                 rows = await store.retrieve(
@@ -73,7 +80,7 @@ class ExampleRetriever:
                     embedding=embedding,
                     limit=limit,
                     domain_id=domain.value if domain else None,
-                    grade=grade,
+                    grade_in=grade_in,
                     school=school,
                 )
         except Exception as exc:  # noqa: BLE001 — best-effort, caller just gets no examples
