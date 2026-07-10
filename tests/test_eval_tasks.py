@@ -46,11 +46,6 @@ async def _seed_suite(session_factory, *, name="golden-set", case_ids=("case-1",
         return next(s for s in await store.list_suites() if s.name == name)
 
 
-@pytest.fixture(autouse=True)
-def reset_resubmit_attempts(monkeypatch):
-    monkeypatch.setattr(tasks_module, "_resubmit_attempts", {})
-
-
 @pytest.fixture
 def patch_task_store(monkeypatch, sqlite_session_factory):
     @asynccontextmanager
@@ -221,94 +216,6 @@ class TestReconcileStaleEvalRuns:
         assert delayed == []
 
 
-class TestReconcileThrottling:
-    async def test_does_not_resubmit_again_before_retry_gap_elapses(
-        self, sqlite_session_factory, patch_task_store, monkeypatch
-    ):
-        suite = await _seed_suite(sqlite_session_factory, case_ids=("case-1",))
-        stale_started_at = naive_utcnow() - timedelta(minutes=30)
-        async with sqlite_session_factory() as session:
-            run = await PostgresEvalRunStore(session).create_run(
-                EvalRun(
-                    suite_id=suite.id, status="RUNNING", case_ids=None, started_at=stale_started_at
-                )
-            )
-
-        delayed = []
-        monkeypatch.setattr(
-            tasks_module.run_eval_case_task, "delay", lambda *args: delayed.append(args)
-        )
-
-        await tasks_module.reconcile_stale_eval_runs()
-        assert len(delayed) == 1
-
-        # A second sweep immediately after must not resubmit the same case
-        # again — it was just attempted, well within RECONCILE_MIN_RETRY_GAP.
-        await tasks_module.reconcile_stale_eval_runs()
-        assert len(delayed) == 1
-
-        # Once enough time has passed, it's eligible again.
-        tasks_module._resubmit_attempts[(run.id, "case-1")] = (
-            1,
-            naive_utcnow() - tasks_module.RECONCILE_MIN_RETRY_GAP - timedelta(seconds=1),
-        )
-        await tasks_module.reconcile_stale_eval_runs()
-        assert len(delayed) == 2
-
-    async def test_stops_after_max_attempts(
-        self, sqlite_session_factory, patch_task_store, monkeypatch
-    ):
-        suite = await _seed_suite(sqlite_session_factory, case_ids=("case-1",))
-        stale_started_at = naive_utcnow() - timedelta(minutes=30)
-        async with sqlite_session_factory() as session:
-            run = await PostgresEvalRunStore(session).create_run(
-                EvalRun(
-                    suite_id=suite.id, status="RUNNING", case_ids=None, started_at=stale_started_at
-                )
-            )
-
-        long_ago = naive_utcnow() - tasks_module.RECONCILE_MIN_RETRY_GAP - timedelta(seconds=1)
-        tasks_module._resubmit_attempts[(run.id, "case-1")] = (
-            tasks_module.RECONCILE_MAX_ATTEMPTS,
-            long_ago,
-        )
-
-        delayed = []
-        monkeypatch.setattr(
-            tasks_module.run_eval_case_task, "delay", lambda *args: delayed.append(args)
-        )
-
-        await tasks_module.reconcile_stale_eval_runs()
-
-        assert delayed == []
-
-    async def test_manual_reconcile_is_never_throttled(
-        self, sqlite_session_factory, patch_task_store, monkeypatch
-    ):
-        suite = await _seed_suite(sqlite_session_factory, case_ids=("case-1",))
-        async with sqlite_session_factory() as session:
-            run = await PostgresEvalRunStore(session).create_run(
-                EvalRun(suite_id=suite.id, status="RUNNING", case_ids=None)
-            )
-
-        # Already exhausted the automatic sweep's attempt budget...
-        tasks_module._resubmit_attempts[(run.id, "case-1")] = (
-            tasks_module.RECONCILE_MAX_ATTEMPTS,
-            naive_utcnow(),
-        )
-
-        delayed = []
-        monkeypatch.setattr(
-            tasks_module.run_eval_case_task, "delay", lambda *args: delayed.append(args)
-        )
-
-        # ...but the manual admin action still resubmits it.
-        resubmitted = await tasks_module.reconcile_eval_run(run.id)
-
-        assert resubmitted == 1
-        assert len(delayed) == 1
-
-
 class TestReconcileEvalRun:
     async def test_resubmits_missing_cases_regardless_of_age(
         self, sqlite_session_factory, patch_task_store, monkeypatch
@@ -354,39 +261,6 @@ class TestReconcileEvalRun:
 
         assert await tasks_module.reconcile_eval_run(run.id) == 0
         assert delayed == []
-
-
-class TestRunPeriodicReconciliation:
-    async def test_exits_immediately_if_stop_event_already_set(self, monkeypatch):
-        import asyncio
-
-        calls = []
-        monkeypatch.setattr(tasks_module, "reconcile_stale_eval_runs", lambda: calls.append(1))
-
-        stop_event = asyncio.Event()
-        stop_event.set()
-        await tasks_module.run_periodic_reconciliation(stop_event)
-
-        assert calls == []
-
-    async def test_survives_a_failed_sweep_and_stops_on_next_iteration(self, monkeypatch):
-        import asyncio
-
-        calls = []
-        stop_event = asyncio.Event()
-
-        async def _sweep():
-            calls.append(1)
-            if len(calls) == 1:
-                raise RuntimeError("boom")
-            stop_event.set()
-
-        monkeypatch.setattr(tasks_module, "reconcile_stale_eval_runs", _sweep)
-        monkeypatch.setattr(tasks_module, "RECONCILE_INTERVAL", timedelta(seconds=0))
-
-        await tasks_module.run_periodic_reconciliation(stop_event)
-
-        assert len(calls) == 2
 
 
 def _result_row(run_id: str, case_id: str) -> EvalCaseResult:
