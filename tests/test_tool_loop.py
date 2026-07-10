@@ -7,7 +7,7 @@ from agents.context import TutorContext
 from agents.flows.tutor_flow import TutorFlow
 from agents.state import RoutingCommand, TutorState
 from settings import TutorSettings
-from tool_names import DomainToolName
+from tool_names import DomainToolName, ToolDomain
 
 MAX_TOOL_ROUNDS = TutorSettings(_env_file=None).max_tool_rounds
 
@@ -598,8 +598,8 @@ class _FakeExampleRetriever:
         self.examples = examples
         self.calls = []
 
-    async def retrieve(self, *, output_field, question, limit=2):
-        self.calls.append({"output_field": output_field, "question": question})
+    async def retrieve(self, *, output_field, question, limit=2, domain=None):
+        self.calls.append({"output_field": output_field, "question": question, "domain": domain})
         return self.examples
 
 
@@ -623,7 +623,9 @@ async def test_generate_hints_passes_few_shot_examples_to_module():
 
     await flow.generate_hints()
 
-    assert fake_retriever.calls == [{"output_field": ExampleOutputField.HINT, "question": "2+2"}]
+    assert fake_retriever.calls == [
+        {"output_field": ExampleOutputField.HINT, "question": "2+2", "domain": None}
+    ]
     final_call_content = gateway.calls[-1]["messages"][-1].content
     assert "Similar worked examples" in final_call_content
     assert "similar q" in final_call_content
@@ -657,12 +659,38 @@ async def test_generate_solution_passes_few_shot_examples_to_module():
     await flow.generate_solution()
 
     assert fake_retriever.calls == [
-        {"output_field": ExampleOutputField.SOLUTION, "question": "2+2"}
+        {"output_field": ExampleOutputField.SOLUTION, "question": "2+2", "domain": None}
     ]
     final_call_content = gateway.calls[-1]["messages"][-1].content
     assert "Similar worked examples" in final_call_content
     assert "similar q" in final_call_content
     assert "step1" in final_call_content
+
+
+async def test_generate_hints_scopes_example_retrieval_to_the_matched_domain():
+    from modules.hint import HintOutput
+    from tools.router import ToolSelection
+
+    gateway = ScriptedGateway(
+        [
+            AIMessage(content="no tool needed"),
+            HintOutput(hints=["a real hint"]),
+        ]
+    )
+    state = TutorState(routing_command=RoutingCommand.HINT, question="2+2")
+    flow = TutorFlow(state, TutorContext(), gateway=gateway)
+    selection = ToolSelection(domain_matched=True, domain=ToolDomain.MATH)
+
+    async def _select(**_kwargs):
+        return selection
+
+    flow.tool_router.select_tools = _select
+    fake_retriever = _FakeExampleRetriever([])
+    flow.example_retriever = fake_retriever
+
+    await flow.generate_hints()
+
+    assert fake_retriever.calls[0]["domain"] == ToolDomain.MATH
 
 
 async def test_generate_hints_omits_examples_section_when_none_retrieved():
@@ -706,7 +734,11 @@ async def test_chat_reply_injects_solution_examples_on_domain_match():
     await flow.chat_reply()
 
     assert fake_retriever.calls == [
-        {"output_field": ExampleOutputField.SOLUTION, "question": "What is sqrt(144) + 8?"}
+        {
+            "output_field": ExampleOutputField.SOLUTION,
+            "question": "What is sqrt(144) + 8?",
+            "domain": None,
+        }
     ]
     round0_content = "\n".join(m.content for m in gateway.calls[0]["messages"] if m.content)
     assert "Similar worked examples" in round0_content

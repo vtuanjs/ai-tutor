@@ -56,13 +56,19 @@ def _hash(payload: object) -> str:
 
 def example_content_hash(example: ExampleSpec) -> str:
     """A stable digest of everything a sync would write and embed for one
-    example — its question and both output payloads. `sync_examples`
-    compares this against the stored `FewShotExample.content_hash` and
-    leaves an example untouched when its in-code content is byte-for-byte
-    unchanged since its last sync, independently of its sibling examples."""
+    example — its question, domain/grade/school metadata, and both output
+    payloads. `sync_examples` compares this against the stored
+    `FewShotExample.content_hash` and leaves an example untouched when its
+    in-code content is byte-for-byte unchanged since its last sync,
+    independently of its sibling examples. Metadata is included so moving an
+    example to a different domain directory (or editing its grade/school)
+    re-syncs it even though `question`/outputs didn't change."""
     return _hash(
         {
             "question": example.question,
+            "domain": example.domain.value if example.domain else None,
+            "grade": example.grade,
+            "school": example.school,
             "hint_output": example.hint_output.model_dump() if example.hint_output else None,
             "solution_output": (
                 example.solution_output.model_dump() if example.solution_output else None
@@ -106,6 +112,9 @@ async def sync_examples(embed=embed_text, *, force: bool = False) -> ExampleSync
                 ),
                 embedding=embedding,
                 content_hash=content_hash,
+                domain_id=example.domain.value if example.domain else None,
+                grade=example.grade,
+                school=example.school,
             )
             upserted += 1
         pruned = await store.prune(keep_keys)

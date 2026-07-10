@@ -22,6 +22,7 @@ from observability.otel import observe, update_current_span
 from storages.interface import ExampleOutputField
 from storages.postgres.models import SpanKind
 from storages.providers import get_few_shot_example_store
+from tool_names import ToolDomain
 
 logger = logging.getLogger(__name__)
 
@@ -46,15 +47,34 @@ class ExampleRetriever:
 
     @observe(name="few_shot_example_retrieval", kind=SpanKind.FEW_SHOT_EXEMPLARS)
     async def retrieve(
-        self, *, output_field: ExampleOutputField, question: str, limit: int = DEFAULT_EXAMPLE_LIMIT
+        self,
+        *,
+        output_field: ExampleOutputField,
+        question: str,
+        limit: int = DEFAULT_EXAMPLE_LIMIT,
+        domain: ToolDomain | None = None,
+        grade: str | None = None,
+        school: str | None = None,
     ) -> list[ExampleSpec]:
+        """`domain`/`grade`/`school`, each optional, narrow the ranked
+        candidates to matching rows before similarity ranking — e.g. pass
+        the tool router's already-resolved `selection.domain` so a physics
+        question can't surface a math example just because it embeds
+        closer. `domain` is a hard filter; `grade`/`school` also admit rows
+        with no grade/school set (a generic example applies everywhere).
+        `None` (the default for each) leaves that dimension unscoped."""
         if not question:
             return []
         try:
             embedding = await embed_text(question)
             async with get_few_shot_example_store() as store:
                 rows = await store.retrieve(
-                    output_field=output_field, embedding=embedding, limit=limit
+                    output_field=output_field,
+                    embedding=embedding,
+                    limit=limit,
+                    domain_id=domain.value if domain else None,
+                    grade=grade,
+                    school=school,
                 )
         except Exception as exc:  # noqa: BLE001 — best-effort, caller just gets no examples
             logger.warning("ExampleRetriever: retrieval failed: %s", exc)

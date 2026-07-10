@@ -802,7 +802,14 @@ class PostgresFewShotExampleStore:
         self._session = session
 
     async def retrieve(
-        self, *, output_field: ExampleOutputField, embedding: list[float] | None, limit: int
+        self,
+        *,
+        output_field: ExampleOutputField,
+        embedding: list[float] | None,
+        limit: int,
+        domain_id: str | None = None,
+        grade: str | None = None,
+        school: str | None = None,
     ) -> list[dict[str, Any]]:
         # No query embedding (embedding model unavailable) → can't rank, so
         # degrade to "no examples" rather than an arbitrary unranked slice.
@@ -811,36 +818,77 @@ class PostgresFewShotExampleStore:
         dialect = self._session.bind.dialect.name if self._session.bind is not None else ""
         if dialect == "postgresql":
             return await self._retrieve_pgvector(
-                output_field=output_field, embedding=embedding, limit=limit
+                output_field=output_field,
+                embedding=embedding,
+                limit=limit,
+                domain_id=domain_id,
+                grade=grade,
+                school=school,
             )
         return await self._retrieve_in_python(
-            output_field=output_field, embedding=embedding, limit=limit
+            output_field=output_field,
+            embedding=embedding,
+            limit=limit,
+            domain_id=domain_id,
+            grade=grade,
+            school=school,
         )
 
     async def _retrieve_pgvector(
-        self, *, output_field: ExampleOutputField, embedding: list[float], limit: int
+        self,
+        *,
+        output_field: ExampleOutputField,
+        embedding: list[float],
+        limit: int,
+        domain_id: str | None,
+        grade: str | None,
+        school: str | None,
     ) -> list[dict[str, Any]]:
         column = getattr(FewShotExample, output_field.value)
         dist = FewShotExample.embedding.cosine_distance(embedding).label("dist")
-        result = await self._session.exec(
-            sa.select(FewShotExample.question, column, dist)
-            .where(column.is_not(None), FewShotExample.embedding.is_not(None))
-            .order_by(dist)
-            .limit(limit)
+        stmt = sa.select(FewShotExample.question, column, dist).where(
+            column.is_not(None), FewShotExample.embedding.is_not(None)
         )
+        if domain_id is not None:
+            stmt = stmt.where(FewShotExample.domain_id == domain_id)
+        # A NULL grade/school is a generic example, not "grade/school
+        # unknown" — it matches every value for that dimension rather than
+        # only being visible when the caller passes no filter at all.
+        if grade is not None:
+            stmt = stmt.where(sa.or_(FewShotExample.grade.is_(None), FewShotExample.grade == grade))
+        if school is not None:
+            stmt = stmt.where(
+                sa.or_(FewShotExample.school.is_(None), FewShotExample.school == school)
+            )
+        result = await self._session.exec(stmt.order_by(dist).limit(limit))
         return [
             {"question": row.question, "output": getattr(row, output_field.value)}
             for row in result.all()
         ]
 
     async def _retrieve_in_python(
-        self, *, output_field: ExampleOutputField, embedding: list[float], limit: int
+        self,
+        *,
+        output_field: ExampleOutputField,
+        embedding: list[float],
+        limit: int,
+        domain_id: str | None,
+        grade: str | None,
+        school: str | None,
     ) -> list[dict[str, Any]]:
         result = await self._session.exec(select(FewShotExample))
         scored: list[tuple[float, FewShotExample]] = []
         for row in result.all():
             output = getattr(row, output_field.value)
             if output is None or row.embedding is None:
+                continue
+            if domain_id is not None and row.domain_id != domain_id:
+                continue
+            # A NULL grade/school is generic and matches every requested
+            # value for that dimension, same as the pgvector path.
+            if grade is not None and row.grade is not None and row.grade != grade:
+                continue
+            if school is not None and row.school is not None and row.school != school:
                 continue
             scored.append((cosine_similarity(embedding, row.embedding), row))
         scored.sort(key=lambda pair: pair[0], reverse=True)
@@ -899,6 +947,9 @@ class PostgresFewShotExampleStore:
         solution_output: dict[str, Any] | None,
         embedding: list[float] | None,
         content_hash: str = "",
+        domain_id: str | None = None,
+        grade: str | None = None,
+        school: str | None = None,
     ) -> None:
         result = await self._session.exec(select(FewShotExample).where(FewShotExample.key == key))
         row = result.first()
@@ -911,6 +962,9 @@ class PostgresFewShotExampleStore:
                     solution_output=solution_output,
                     embedding=embedding,
                     content_hash=content_hash,
+                    domain_id=domain_id,
+                    grade=grade,
+                    school=school,
                 )
             )
         else:
@@ -919,6 +973,9 @@ class PostgresFewShotExampleStore:
             row.solution_output = solution_output
             row.embedding = embedding
             row.content_hash = content_hash
+            row.domain_id = domain_id
+            row.grade = grade
+            row.school = school
             row.updated_at = naive_utcnow()
             self._session.add(row)
         await self._session.commit()

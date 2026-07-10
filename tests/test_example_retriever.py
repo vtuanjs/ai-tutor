@@ -6,6 +6,7 @@ from examples.retriever import ExampleRetriever, format_examples
 from modules.hint import HintOutput
 from modules.solution import SolutionOutput
 from storages.interface import ExampleOutputField
+from tool_names import ToolDomain
 
 
 class _StubStore:
@@ -13,8 +14,19 @@ class _StubStore:
         self.rows = rows
         self.calls = []
 
-    async def retrieve(self, *, output_field, embedding, limit):
-        self.calls.append({"output_field": output_field, "embedding": embedding, "limit": limit})
+    async def retrieve(
+        self, *, output_field, embedding, limit, domain_id=None, grade=None, school=None
+    ):
+        self.calls.append(
+            {
+                "output_field": output_field,
+                "embedding": embedding,
+                "limit": limit,
+                "domain_id": domain_id,
+                "grade": grade,
+                "school": school,
+            }
+        )
         return self.rows[:limit]
 
     async def __aenter__(self):
@@ -47,6 +59,25 @@ async def test_retrieve_rehydrates_solution_output(monkeypatch):
     examples = await retriever.retrieve(output_field=ExampleOutputField.SOLUTION, question="q")
 
     assert examples[0].solution_output == SolutionOutput(**payload)
+
+
+async def test_retrieve_passes_domain_grade_school_through_to_the_store(monkeypatch):
+    store = _StubStore([])
+    monkeypatch.setattr("examples.retriever.embed_text", lambda text: _async([1.0, 0.0]))
+    monkeypatch.setattr("examples.retriever.get_few_shot_example_store", lambda: store)
+
+    retriever = ExampleRetriever()
+    await retriever.retrieve(
+        output_field=ExampleOutputField.HINT,
+        question="q",
+        domain=ToolDomain.MATH,
+        grade="5",
+        school="middle-school",
+    )
+
+    assert store.calls[0]["domain_id"] == ToolDomain.MATH.value
+    assert store.calls[0]["grade"] == "5"
+    assert store.calls[0]["school"] == "middle-school"
 
 
 async def test_retrieve_returns_empty_for_blank_question():

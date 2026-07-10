@@ -14,6 +14,7 @@ from modules.hint import HintOutput
 from modules.solution import SolutionOutput
 from storages.interface import ExampleOutputField
 from storages.postgres import PostgresFewShotExampleStore
+from tool_names import ToolDomain
 
 
 class TestLoader:
@@ -32,6 +33,11 @@ class TestLoader:
 
     def test_bank_matches_all_examples(self):
         assert {e.key for e in EXAMPLES} == {e.key for e in all_examples()}
+
+    def test_load_examples_stamps_domain_from_directory(self):
+        math_examples = load_examples(ToolDomain.MATH.value)
+        assert math_examples  # sanity: the math bank isn't empty
+        assert all(e.domain == ToolDomain.MATH for e in math_examples)
 
 
 @pytest.fixture
@@ -116,6 +122,114 @@ class TestRetrieve:
         )
         assert rows[0]["output"] == {"overview": "o", "steps": ["s"], "final_answer": "42"}
 
+    async def test_domain_id_filter_excludes_other_domains(self, store):
+        await store.upsert(
+            key="math_q",
+            question="math question",
+            hint_output={"hints": ["m"]},
+            solution_output=None,
+            embedding=[1.0, 0.0, 0.0],
+            domain_id=ToolDomain.MATH.value,
+        )
+        await store.upsert(
+            key="physics_q",
+            question="physics question, embeds identically",
+            hint_output={"hints": ["p"]},
+            solution_output=None,
+            embedding=[1.0, 0.0, 0.0],
+            domain_id=ToolDomain.PHYSICS.value,
+        )
+        rows = await store.retrieve(
+            output_field=ExampleOutputField.HINT,
+            embedding=[1.0, 0.0, 0.0],
+            limit=5,
+            domain_id=ToolDomain.MATH.value,
+        )
+        assert [r["question"] for r in rows] == ["math question"]
+
+    async def test_no_domain_id_filter_returns_every_domain(self, store):
+        await store.upsert(
+            key="math_q",
+            question="math question",
+            hint_output={"hints": ["m"]},
+            solution_output=None,
+            embedding=[1.0, 0.0, 0.0],
+            domain_id=ToolDomain.MATH.value,
+        )
+        await store.upsert(
+            key="physics_q",
+            question="physics question",
+            hint_output={"hints": ["p"]},
+            solution_output=None,
+            embedding=[0.9, 0.1, 0.0],
+            domain_id=ToolDomain.PHYSICS.value,
+        )
+        rows = await store.retrieve(
+            output_field=ExampleOutputField.HINT, embedding=[1.0, 0.0, 0.0], limit=5
+        )
+        assert {r["question"] for r in rows} == {"math question", "physics question"}
+
+    async def test_grade_and_school_filters(self, store):
+        await store.upsert(
+            key="grade5",
+            question="grade 5 question",
+            hint_output={"hints": ["g5"]},
+            solution_output=None,
+            embedding=[1.0, 0.0, 0.0],
+            grade="5",
+            school="middle-school",
+        )
+        await store.upsert(
+            key="grade8",
+            question="grade 8 question",
+            hint_output={"hints": ["g8"]},
+            solution_output=None,
+            embedding=[1.0, 0.0, 0.0],
+            grade="8",
+            school="high-school",
+        )
+        rows = await store.retrieve(
+            output_field=ExampleOutputField.HINT, embedding=[1.0, 0.0, 0.0], limit=5, grade="5"
+        )
+        assert [r["question"] for r in rows] == ["grade 5 question"]
+        rows = await store.retrieve(
+            output_field=ExampleOutputField.HINT,
+            embedding=[1.0, 0.0, 0.0],
+            limit=5,
+            school="high-school",
+        )
+        assert [r["question"] for r in rows] == ["grade 8 question"]
+
+    async def test_null_grade_and_school_are_generic_and_match_any_filter_value(self, store):
+        await store.upsert(
+            key="generic",
+            question="applies to every grade",
+            hint_output={"hints": ["generic"]},
+            solution_output=None,
+            embedding=[1.0, 0.0, 0.0],
+            grade=None,
+            school=None,
+        )
+        await store.upsert(
+            key="grade5_only",
+            question="grade 5 only",
+            hint_output={"hints": ["g5"]},
+            solution_output=None,
+            embedding=[1.0, 0.0, 0.0],
+            grade="5",
+            school="middle-school",
+        )
+        rows = await store.retrieve(
+            output_field=ExampleOutputField.HINT, embedding=[1.0, 0.0, 0.0], limit=5, grade="8"
+        )
+        # No grade-8-only row exists — only the generic (NULL grade) row matches.
+        assert [r["question"] for r in rows] == ["applies to every grade"]
+
+        rows = await store.retrieve(
+            output_field=ExampleOutputField.HINT, embedding=[1.0, 0.0, 0.0], limit=5, grade="5"
+        )
+        assert {r["question"] for r in rows} == {"applies to every grade", "grade 5 only"}
+
 
 class TestUpsertAndPrune:
     async def test_upsert_is_keyed_on_key(self, store):
@@ -161,6 +275,15 @@ class TestSyncExamples:
         assert result.pruned == 0
         hashes = await store.get_content_hashes()
         assert set(hashes) == {e.key for e in EXAMPLES}
+
+    async def test_sync_stamps_domain_id_from_each_examples_domain(self, store, monkeypatch):
+        monkeypatch.setattr(
+            "examples.catalog.get_few_shot_example_store", lambda: _FakeAsyncCtx(store)
+        )
+        await sync_examples(embed=self._embed)
+        a_math_example = next(e for e in EXAMPLES if e.domain == ToolDomain.MATH)
+        row = await store.get_example(a_math_example.key)
+        assert row.domain_id == ToolDomain.MATH.value
 
     async def test_sync_skips_unchanged_examples(self, store, monkeypatch):
         monkeypatch.setattr(

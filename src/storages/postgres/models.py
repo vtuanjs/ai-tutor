@@ -450,6 +450,15 @@ class FewShotExample(SQLModel, table=True):
     id: str = Field(default_factory=uuid7, primary_key=True)
     key: str = Field(unique=True, index=True)
     question: str
+    # Denormalized from `ExampleSpec.domain`/`.grade`/`.school` (plain string
+    # columns, same as `AiTool.domain_id` — the tutor-domain `ToolDomain`
+    # enum lives above this layer, never imported here) so `retrieve` can
+    # filter before ranking instead of scanning the whole bank. `grade`/
+    # `school` have no fixed vocabulary yet, hence no enum backing them even
+    # one layer up.
+    domain_id: str | None = Field(default=None, index=True)
+    grade: str | None = Field(default=None, index=True)
+    school: str | None = Field(default=None, index=True)
     # `none_as_null=True`: SQLAlchemy's JSON type otherwise persists a Python
     # `None` as the JSON literal `null` (a non-NULL value at the SQL level),
     # not SQL `NULL` — which would make `retrieve`'s `column.is_not(None)`

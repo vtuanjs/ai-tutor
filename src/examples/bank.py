@@ -36,10 +36,10 @@ EXAMPLES_BY_DOMAIN: dict[ToolDomain, list[ExampleSpec]] = {
 }
 
 # Flat list every domain's examples feed into — the shape
-# examples.catalog.sync_examples/examples.retriever
-# consume; retrieval itself is domain-agnostic (ranked purely by question
-# similarity, scoped only by ExampleOutputField), so domain grouping is a
-# code-organization concern, not a storage/retrieval one.
+# examples.catalog.sync_examples/examples.retriever consume. Each
+# ExampleSpec.domain (stamped by load_examples from its directory) rides
+# along into the flat list, so ExampleRetriever can scope ranking by
+# domain, not just ExampleOutputField.
 EXAMPLES: list[ExampleSpec] = [
     example for examples in EXAMPLES_BY_DOMAIN.values() for example in examples
 ]

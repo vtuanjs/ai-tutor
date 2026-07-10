@@ -107,7 +107,7 @@ class TutorFlow:
         if blocked:
             update_current_observation(input=question, output=GUARDRAIL_REFUSAL)
             return HintOutput(hints=[GUARDRAIL_REFUSAL])
-        tool_context = await self._gather_tool_context(
+        tool_context, tool_domain = await self._gather_tool_context(
             question=question or "",
             extra_context=student_attempt,
             image_url=self.state.question_image_url,
@@ -118,7 +118,7 @@ class TutorFlow:
             config=config,
         )
         examples = await self.example_retriever.retrieve(
-            output_field=ExampleOutputField.HINT, question=question or ""
+            output_field=ExampleOutputField.HINT, question=question or "", domain=tool_domain
         )
         module = HintModule(
             ModuleConfig(
@@ -157,7 +157,7 @@ class TutorFlow:
             update_current_observation(input=question, output=GUARDRAIL_REFUSAL)
             return SolutionOutput(overview=GUARDRAIL_REFUSAL, steps=[], final_answer="")
         question = question or ""
-        tool_context = await self._gather_tool_context(
+        tool_context, tool_domain = await self._gather_tool_context(
             question=question,
             extra_context=None,
             image_url=self.state.question_image_url,
@@ -168,7 +168,7 @@ class TutorFlow:
             config=config,
         )
         examples = await self.example_retriever.retrieve(
-            output_field=ExampleOutputField.SOLUTION, question=question
+            output_field=ExampleOutputField.SOLUTION, question=question, domain=tool_domain
         )
         module = SolutionModule(
             ModuleConfig(
@@ -268,7 +268,7 @@ class TutorFlow:
         # every other example-bank lookup: a miss just omits the block.
         if selection.domain_matched and query:
             examples = await self.example_retriever.retrieve(
-                output_field=ExampleOutputField.SOLUTION, question=query
+                output_field=ExampleOutputField.SOLUTION, question=query, domain=selection.domain
             )
             examples_block = format_examples(ExampleOutputField.SOLUTION, examples)
             if examples_block:
@@ -742,7 +742,7 @@ class TutorFlow:
         temperature: float,
         max_tokens: int | None,
         config: dict | None,
-    ) -> str | None:
+    ) -> tuple[str | None, ToolDomain | None]:
         """Run a small bounded tool round ahead of a single-shot
         structured-output call (HintModule/SolutionModule), so a hint or
         worked solution can rely on an exact computed value instead of the
@@ -751,8 +751,10 @@ class TutorFlow:
         starts from a fresh one-off exchange (there's no history to loop
         over) but still allows up to `max_tool_rounds` rounds, since a
         question can need more than one tool call (e.g. compute, then
-        convert units). Returns the concatenated tool results as plain text,
-        or None if none were called."""
+        convert units). Returns (concatenated tool results as plain text, or
+        None if none were called; the matched `ToolDomain`, or None) — the
+        domain is threaded back so the caller can scope its own example-bank
+        retrieval to it."""
         selection = await self.tool_router.select_tools(query=question, raw_tool_names=tool_names)
         update_current_span(
             metadata={
@@ -810,4 +812,4 @@ class TutorFlow:
                 )
                 results.append(f"{observation.name}: {observation.content}")
                 messages.append(observation)
-        return "\n".join(results) if results else None
+        return ("\n".join(results) if results else None), selection.domain
