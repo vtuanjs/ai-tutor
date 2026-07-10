@@ -388,6 +388,11 @@ class SessionSummary(BaseModel):
     span_count: int
     started_at: datetime
     ended_at: datetime | None
+    # Set once the archiver (ADR 0010) has exported+dropped this session's
+    # day of `trace_spans`/`trace_scores`. `SessionDetail.spans`/`.scores`
+    # are `[]` when this is set — there's nothing left in Postgres to query.
+    archived_at: datetime | None = None
+    archive_key: str | None = None
 
 
 class SpanSummary(BaseModel):

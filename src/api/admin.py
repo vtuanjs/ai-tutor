@@ -529,16 +529,20 @@ async def get_session_detail(
     session = await session_store.get(session_id)
     if session is None:
         raise _SESSION_NOT_FOUND
+    emails = await _emails_by_user_id(user_store, [session])
+    base_summary = SessionSummary.model_validate(session, from_attributes=True).model_copy(
+        update={"user_email": emails.get(session.user_id)}
+    )
+
+    if session.archived_at is not None:
+        # Its trace_spans/trace_scores partition was already exported+
+        # dropped (ADR 0010) — nothing left in Postgres to query.
+        return SessionDetail(**base_summary.model_dump(), spans=[], scores=[])
+
     spans = await trace_store.spans_for_session(session_id)
     scores = await trace_store.scores_for_session(session_id)
     aggregates = await trace_store.aggregate_for_sessions([session_id])
-    emails = await _emails_by_user_id(user_store, [session])
-    summary = _with_aggregate(
-        SessionSummary.model_validate(session, from_attributes=True).model_copy(
-            update={"user_email": emails.get(session.user_id)}
-        ),
-        aggregates.get(session_id),
-    )
+    summary = _with_aggregate(base_summary, aggregates.get(session_id))
     return SessionDetail(
         **summary.model_dump(),
         spans=[SpanSummary.model_validate(row, from_attributes=True) for row in spans],

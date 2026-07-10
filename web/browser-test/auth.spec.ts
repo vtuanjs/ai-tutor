@@ -7,7 +7,7 @@ test("redirects to /login when there is no session", async ({ page }) => {
   await page.goto("/");
 
   await expect(page).toHaveURL(/\/login$/);
-  await expect(page.getByRole("heading", { name: "AI Platform" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Study Buddy" })).toBeVisible();
 });
 
 test("signs in and lands on the tutor page", async ({ page }) => {

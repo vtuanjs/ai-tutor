@@ -1,4 +1,5 @@
 import asyncio
+import re
 from logging.config import fileConfig
 
 from sqlalchemy import pool
@@ -33,6 +34,13 @@ _LANGGRAPH_CHECKPOINT_TABLES = {
     "checkpoint_migrations",
 }
 
+# `pg_partman`-managed child partitions of `trace_spans`/`trace_scores`
+# (ADR 0010) — e.g. `trace_spans_p20260710`, `trace_spans_default`. Only the
+# partitioned *parent* tables are declared in `models.py`; the children are
+# DDL-only objects `partman` creates/drops on its own schedule, so
+# autogenerate must never propose dropping/altering them.
+_PARTMAN_CHILD_PATTERN = re.compile(r"^(trace_spans|trace_scores)_(p\d{8}|default)$")
+
 
 def include_object(object, name, type_, reflected, compare_to):
     # goose_seed_revisions is goose's own tracking table for db/seed/*.sql
@@ -42,8 +50,12 @@ def include_object(object, name, type_, reflected, compare_to):
         return False
     if type_ == "table" and name in _LANGGRAPH_CHECKPOINT_TABLES:
         return False
+    if type_ == "table" and _PARTMAN_CHILD_PATTERN.match(name):
+        return False
     if type_ == "index" and getattr(object, "table", None) is not None:
         if object.table.name in _LANGGRAPH_CHECKPOINT_TABLES:
+            return False
+        if _PARTMAN_CHILD_PATTERN.match(object.table.name):
             return False
     return True
 

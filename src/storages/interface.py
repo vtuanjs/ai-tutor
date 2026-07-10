@@ -517,6 +517,22 @@ class SessionStore(Protocol):
 
     async def get(self, session_id: str) -> TraceSession | None: ...
 
+    async def stamp_archived(
+        self,
+        *,
+        started_after: datetime,
+        started_before: datetime,
+        archive_key: str,
+        archived_at: datetime,
+    ) -> int:
+        """Bulk-mark every session in `[started_after, started_before)` as
+        archived — called by `observability.archive` (ADR 0010) once it has
+        verified that day's `trace_spans`/`trace_scores` partitions are
+        safely exported to RustFS and dropped, so `/admin`'s session detail
+        stops querying rows that no longer exist. Returns the row count
+        stamped."""
+        ...
+
 
 class TraceStore(Protocol):
     """Contract for `trace_spans`/`trace_scores`. `add_spans`/`add_scores` are

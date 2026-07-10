@@ -5,6 +5,7 @@ shared in-memory session, same as `test_admin.py`/`test_trace_store.py`."""
 
 import pytest
 
+from pkg.utils import naive_utcnow
 from storages import TraceSessionKind
 from tests.factories import make_trace_score, make_trace_session, make_trace_span
 
@@ -114,6 +115,32 @@ async def test_get_session_returns_detail_with_spans_and_scores(
     # `TraceStore.aggregate_for_sessions`.
     assert body["span_count"] == 1
     assert body["total_cost_usd"] == 0.002
+
+
+async def test_get_archived_session_skips_live_span_query(
+    client, admin_headers, db_session_factory
+):
+    """Once `archived_at` is set (ADR 0010's archiver stamps it after a
+    verified export+drop), the detail endpoint must not query
+    `trace_spans`/`trace_scores` for rows that no longer exist — any span/
+    score seeded here would only appear if that guard were missing."""
+    archived_at = naive_utcnow()
+    session_id = await _seed_session(
+        db_session_factory,
+        kind=TraceSessionKind.CHAT,
+        archived_at=archived_at,
+        archive_key="trace_archive/2026-06-01",
+    )
+    await _seed_span(db_session_factory, session_id=session_id, name="should_not_appear")
+    await _seed_score(db_session_factory, session_id=session_id, name="should_not_appear")
+
+    response = await client.get(f"/admin/sessions/{session_id}", headers=admin_headers)
+    assert response.status_code == 200
+    body = response.json()
+    assert body["spans"] == []
+    assert body["scores"] == []
+    assert body["archive_key"] == "trace_archive/2026-06-01"
+    assert body["archived_at"] is not None
 
 
 async def test_list_sessions_includes_live_span_aggregates(

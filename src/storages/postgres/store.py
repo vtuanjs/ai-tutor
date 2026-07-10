@@ -1000,6 +1000,26 @@ class PostgresSessionStore:
     async def get(self, session_id: str) -> TraceSession | None:
         return await self._session.get(TraceSession, session_id)
 
+    async def stamp_archived(
+        self,
+        *,
+        started_after: datetime,
+        started_before: datetime,
+        archive_key: str,
+        archived_at: datetime,
+    ) -> int:
+        stmt = (
+            sa.update(TraceSession)
+            .where(
+                TraceSession.started_at >= started_after,
+                TraceSession.started_at < started_before,
+            )
+            .values(archived_at=archived_at, archive_key=archive_key)
+        )
+        result = await self._session.exec(stmt)
+        await self._session.commit()
+        return result.rowcount
+
 
 class PostgresTraceStore:
     """`trace_spans`/`trace_scores` persistence — see

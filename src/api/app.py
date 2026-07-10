@@ -116,7 +116,7 @@ async def lifespan(app: FastAPI):
         await pool.close()
 
 
-app = FastAPI(title="AI Platform", version="0.1.0", lifespan=lifespan)
+app = FastAPI(title="Study Buddy", version="0.1.0", lifespan=lifespan)
 # Added in reverse-of-execution order — Starlette runs the *last*-added
 # middleware first: RequestIDMiddleware outermost so request_id is set (for
 # logging) before anything else runs; CORSMiddleware next so it can answer a

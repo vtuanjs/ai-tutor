@@ -1,4 +1,4 @@
-# AI Platform
+# Study Buddy
 
 Multi-agent AI tutor backend built on **LangGraph**, with a **multi-provider AI gateway** (circuit breaker + fallback chains). OpenAI is the primary provider; Anthropic and Google are optional fallbacks; Ollama is a free no-key fallback for local dev.
 

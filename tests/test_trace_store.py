@@ -1,6 +1,8 @@
 """Tests for PostgresSessionStore / PostgresTraceStore — in-memory SQLite,
 no real Postgres, same rule the rest of the storage-layer tests follow."""
 
+from datetime import datetime
+
 import pytest
 
 from pkg.utils import naive_utcnow
@@ -65,6 +67,45 @@ class TestSessionLifecycle:
             total_tokens=None,
             span_count=0,
         )
+
+
+class TestStampArchived:
+    """`stamp_archived` — bulk-marks sessions archived by `started_at` range,
+    the write path `observability.archive` (ADR 0010) uses after verifying a
+    day's `trace_spans`/`trace_scores` partitions are safely exported."""
+
+    async def test_stamps_only_sessions_within_range(self, sessions):
+        in_range = await sessions.create(
+            TraceSession(kind=TraceSessionKind.CHAT, started_at=datetime(2026, 6, 1, 12, 0, 0))
+        )
+        out_of_range = await sessions.create(
+            TraceSession(kind=TraceSessionKind.CHAT, started_at=datetime(2026, 6, 2, 0, 0, 1))
+        )
+
+        stamped = await sessions.stamp_archived(
+            started_after=datetime(2026, 6, 1, 0, 0, 0),
+            started_before=datetime(2026, 6, 2, 0, 0, 0),
+            archive_key="trace_archive/2026-06-01",
+            archived_at=datetime(2026, 6, 5, 0, 0, 0),
+        )
+        assert stamped == 1
+
+        refetched_in_range = await sessions.get(in_range.id)
+        assert refetched_in_range.archived_at == datetime(2026, 6, 5, 0, 0, 0)
+        assert refetched_in_range.archive_key == "trace_archive/2026-06-01"
+
+        refetched_out_of_range = await sessions.get(out_of_range.id)
+        assert refetched_out_of_range.archived_at is None
+        assert refetched_out_of_range.archive_key is None
+
+    async def test_no_sessions_in_range_returns_zero(self, sessions):
+        stamped = await sessions.stamp_archived(
+            started_after=datetime(2099, 1, 1),
+            started_before=datetime(2099, 1, 2),
+            archive_key="trace_archive/2099-01-01",
+            archived_at=datetime(2099, 1, 2),
+        )
+        assert stamped == 0
 
 
 class TestSessionList:

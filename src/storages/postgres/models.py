@@ -546,6 +546,13 @@ class TraceSession(SQLModel, table=True):
     span_count: int = Field(default=0)
     started_at: datetime = Field(default_factory=naive_utcnow, index=True)
     ended_at: datetime | None = Field(default=None)
+    # Set by the archiver (`observability/archive.py`, ADR 0010) once every
+    # `trace_spans`/`trace_scores` row for this session's day has been
+    # exported+verified in RustFS and its source partition dropped — lets
+    # `/admin`'s session detail show an archive pointer instead of querying
+    # spans/scores that no longer exist.
+    archived_at: datetime | None = Field(default=None, index=True)
+    archive_key: str | None = Field(default=None)
 
 
 class TraceSpan(SQLModel, table=True):
@@ -561,7 +568,12 @@ class TraceSpan(SQLModel, table=True):
     deliberately: reusing the id OTel already assigned the span means a
     child's `parent_id` resolves directly against its parent row's `id`, no
     second join key needed to reconstruct the parent/child tree within one
-    session (`/admin`'s trace waterfall)."""
+    session (`/admin`'s trace waterfall).
+
+    Native-partitioned by day on `started_at` (ADR 0010, `pg_partman`) —
+    Postgres requires the partition key in the primary key, hence the
+    composite `(id, started_at)` PK rather than bare `id`. Collision risk is
+    unchanged in practice: `id` is already OTel's random 64-bit span id."""
 
     __tablename__ = "trace_spans"
 
@@ -580,7 +592,7 @@ class TraceSpan(SQLModel, table=True):
     duration_ms: float | None = Field(default=None)
     error: str | None = Field(default=None)
     attributes: dict = Field(default_factory=dict, sa_column=Column(JSON, nullable=False))
-    started_at: datetime = Field(default_factory=naive_utcnow, index=True)
+    started_at: datetime = Field(default_factory=naive_utcnow, primary_key=True, index=True)
 
 
 class TraceScore(SQLModel, table=True):
@@ -588,7 +600,10 @@ class TraceScore(SQLModel, table=True):
     specific span) — the sink for what `score_current_trace` emits today
     (`cost_usd`, `tool_compliance`, `router_degraded`) plus every eval
     `Criterion` result, now queryable in our own DB rather than only in
-    Langfuse. `value_num` xor `value_str` per `data_type`."""
+    Langfuse. `value_num` xor `value_str` per `data_type`.
+
+    Native-partitioned by day on `created_at` (ADR 0010, `pg_partman`),
+    same composite-PK rationale as `TraceSpan`."""
 
     __tablename__ = "trace_scores"
 
@@ -600,7 +615,7 @@ class TraceScore(SQLModel, table=True):
     value_num: float | None = Field(default=None)
     value_str: str | None = Field(default=None)
     comment: str | None = Field(default=None)
-    created_at: datetime = Field(default_factory=naive_utcnow)
+    created_at: datetime = Field(default_factory=naive_utcnow, primary_key=True, index=True)
 
 
 class SyncedPrompt(SQLModel, table=True):

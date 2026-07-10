@@ -2,8 +2,10 @@ name: ai-tutor
 
 services:
   # Postgres — LangGraph checkpointer / app storage when running self-hosted.
-  # Built on pg_partman for partitioned tables (e.g. time-partitioned
-  # chat/audit history down the line).
+  # Built on pg_partman for partitioned tables — `trace_spans`/`trace_scores`
+  # (ADR 0010) today. `pg_partman_bgw.role` must name a real role or the
+  # background worker (partition premake + retention-detach, run every
+  # `pg_partman_bgw.interval` seconds) silently never runs its maintenance.
   postgres:
     build: ./postgres
     # Explicit tag (rather than compose's derived <project>-<service> name) so
@@ -15,7 +17,11 @@ services:
       - sh
       - -c
       - |
-        docker-entrypoint.sh postgres -c shared_preload_libraries=pg_partman_bgw -c pg_partman_bgw.dbname=ai_tutor &
+        docker-entrypoint.sh postgres \
+          -c shared_preload_libraries=pg_partman_bgw \
+          -c pg_partman_bgw.dbname=ai_tutor \
+          -c pg_partman_bgw.role=ai_tutor \
+          -c pg_partman_bgw.interval=3600 &
         PG_PID=$$!
         wait $$PG_PID
     environment:

@@ -63,6 +63,15 @@ db-migrate:
 db-makemigration message:
     uv run alembic revision --autogenerate -m "{{message}}"
 
+# Export trace_spans/trace_scores partitions older than
+# TRACE_ARCHIVE_RETENTION_DAYS (default 30, ADR 0010) to CSV+gzip in RustFS,
+# verify the upload, then drop the partition — pg_partman's own retention
+# only detaches (never drops) so this is the only place trace data is
+# actually deleted. Run on an external daily cron/k8s CronJob, not a
+# Celery-scheduled task. Needs Postgres + RustFS (`just up`).
+archive-traces:
+    uv run python -m observability.archive
+
 # Apply pending seed data (db/seed/*.sql) via goose, tracked in its own
 # goose_seed_revisions table — independent from Alembic's schema migrations,
 # same split as apps/*/sql/seed in the bazel monorepo.
