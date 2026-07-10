@@ -23,6 +23,14 @@ MODEL_PRICING_USD_PER_MILLION: dict[Model, tuple[float, float]] = {
     Model.QWEN_PLUS: (0.40, 1.20),
     Model.QWEN_MAX: (1.60, 6.40),
     Model.QWEN3_4B: (0.0, 0.0),
+    # Ollama Cloud (Provider.OLLAMA) — these are the keyless, OLLAMA_API_KEY-
+    # only free-tier fallback models (ADR 0001); Ollama Cloud doesn't bill
+    # per-token on the free tier, so priced free like this repo's other
+    # free-tier entries (e.g. ANYAPI_GEMMA_4_26B_FREE) rather than guessing at
+    # a rate that was never charged.
+    Model.OLLAMA_GPT_OSS_20B_CLOUD: (0.0, 0.0),
+    Model.OLLAMA_GPT_OSS_120B_CLOUD: (0.0, 0.0),
+    Model.OLLAMA_QWEN3_CODER_480B_CLOUD: (0.0, 0.0),
     # AnyAPI doesn't publish per-model pricing via its API; approximated from
     # the underlying provider's own list price for the same model.
     Model.ANYAPI_CLAUDE_HAIKU_4_5: (0.80, 4.00),
