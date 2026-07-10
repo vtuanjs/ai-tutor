@@ -86,7 +86,13 @@ class CallEvent:
 class GatewayTracer(Protocol):
     """Contract for trace backends. Hooks must never raise into the call path."""
 
-    def on_call_start(self, model_chain: list[str], *, prompt_chars: int | None = None) -> None: ...
+    def on_call_start(
+        self,
+        model_chain: list[str],
+        *,
+        prompt_chars: int | None = None,
+        model_chain_name: str | None = None,
+    ) -> None: ...
 
     def on_attempt(self, event: CallEvent) -> None: ...
 
@@ -102,7 +108,13 @@ class NullTracer:
     constructor arg (e.g. for tests); `get_gateway()` wires `LoggingTracer`
     instead so the app's real gateway calls are actually observable."""
 
-    def on_call_start(self, model_chain: list[str], *, prompt_chars: int | None = None) -> None:
+    def on_call_start(
+        self,
+        model_chain: list[str],
+        *,
+        prompt_chars: int | None = None,
+        model_chain_name: str | None = None,
+    ) -> None:
         return None
 
     def on_attempt(self, event: CallEvent) -> None:
@@ -126,10 +138,21 @@ class LoggingTracer:
     the host app configured (console/file, request-id filter, level) without
     `ai_gateway` depending on the tutor-domain packages' app wiring at all."""
 
-    def on_call_start(self, model_chain: list[str], *, prompt_chars: int | None = None) -> None:
+    def on_call_start(
+        self,
+        model_chain: list[str],
+        *,
+        prompt_chars: int | None = None,
+        model_chain_name: str | None = None,
+    ) -> None:
         _tracing_logger.info(
             json.dumps(
-                {"event": "call_start", "model_chain": model_chain, "prompt_chars": prompt_chars}
+                {
+                    "event": "call_start",
+                    "model_chain": model_chain,
+                    "model_chain_name": model_chain_name,
+                    "prompt_chars": prompt_chars,
+                }
             )
         )
 
@@ -226,7 +249,13 @@ class OtelTracer:
     def __init__(self, tracer: otel_trace.Tracer | None = None):
         self._tracer = tracer or otel_trace.get_tracer("ai_gateway.tracing")
 
-    def on_call_start(self, model_chain: list[str], *, prompt_chars: int | None = None) -> None:
+    def on_call_start(
+        self,
+        model_chain: list[str],
+        *,
+        prompt_chars: int | None = None,
+        model_chain_name: str | None = None,
+    ) -> None:
         # Opens the `GATEWAY_CALL` span bounding one fallback-chain attempt
         # sequence and attaches it as the *ambient* OTel context (not just
         # `start_as_current_span`'s `with` block, since this call and
@@ -238,6 +267,7 @@ class OtelTracer:
                 SPAN_KIND_ATTR: _GATEWAY_CALL_KIND,
                 "model_chain": list(model_chain),
                 **({"prompt_chars": prompt_chars} if prompt_chars is not None else {}),
+                **({"model_chain_name": model_chain_name} if model_chain_name else {}),
             }
             span = self._tracer.start_span("gateway_call", attributes=attributes)
             token = otel_context.attach(otel_trace.set_span_in_context(span))
@@ -327,8 +357,19 @@ class CompositeTracer:
             except Exception:  # noqa: BLE001 — a tracer must never break the traced call
                 logger.debug("tracer %r.%s failed", tracer, method, exc_info=True)
 
-    def on_call_start(self, model_chain: list[str], *, prompt_chars: int | None = None) -> None:
-        self._fan_out("on_call_start", model_chain, prompt_chars=prompt_chars)
+    def on_call_start(
+        self,
+        model_chain: list[str],
+        *,
+        prompt_chars: int | None = None,
+        model_chain_name: str | None = None,
+    ) -> None:
+        self._fan_out(
+            "on_call_start",
+            model_chain,
+            prompt_chars=prompt_chars,
+            model_chain_name=model_chain_name,
+        )
 
     def on_attempt(self, event: CallEvent) -> None:
         self._fan_out("on_attempt", event)

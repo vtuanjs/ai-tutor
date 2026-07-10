@@ -96,6 +96,25 @@ def fits_context_window(
     return prompt_tokens + (reserved or 0) <= window
 
 
+def resolve_chain_name(
+    model_chain: Sequence[str] | None, settings: Settings
+) -> ModelChainName | None:
+    """Best-effort reverse lookup of which named entry in
+    `settings.model_chains` `model_chain` came from — for tracing only (the
+    `GATEWAY_CALL` span's `model_chain_name` attribute), never routing logic.
+    `None` (unresolved chain) falls back to `ModelChainName.DEFAULT`, matching
+    `candidate_models`'s own fallback. Returns `None` when the (already
+    task/tier-resolved) list doesn't match any named chain verbatim — e.g. a
+    `TASK_MODEL_CHAINS` override — since there's no name to report."""
+    if model_chain is None:
+        return ModelChainName.DEFAULT
+    chain = list(model_chain)
+    for name, candidate in settings.model_chains.items():
+        if list(candidate) == chain:
+            return name
+    return None
+
+
 def candidate_models(
     settings: Settings,
     model_chain: Sequence[str] | None,

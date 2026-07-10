@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { ReloadOutlined } from "@ant-design/icons";
 import { Alert, Button, Drawer, Flex, Spin, Tag, Typography } from "antd";
 import type { ColumnsType } from "antd/es/table";
 import BaseTable from "../../../components/common/BaseTable";
@@ -11,8 +11,6 @@ const RUN_STATUS_COLORS: Record<EvalRunStatus, string> = {
   DONE: "green",
   ERROR: "red",
 };
-
-const POLL_INTERVAL_MS = 3000;
 
 // One test case's full run history across every run of its suite — opened
 // from a row click in EvaluateTab's test-case-first list (list-drives-drawer
@@ -37,20 +35,12 @@ export default function EvalCaseDrawer({
   const { detail, loading, error, reload } = useEvalCaseHistory(suiteId, caseId, !paused);
   const { triggering, error: triggerError, trigger } = useEvalTrigger();
 
-  // The backend now creates the EvalRun row (status=RUNNING) synchronously
-  // when a run is triggered, and `history_for_case` surfaces it as a pending
+  // The backend creates the EvalRun row (status=RUNNING) synchronously when
+  // a run is triggered, and `history_for_case` surfaces it as a pending
   // entry (result=null) even before any case has scored — so a just-
-  // triggered run shows up as a real new row immediately, no client-side
-  // tracking needed. Poll only while that's actually still true server-side,
-  // and only while this drawer isn't paused behind another one.
-  const isRunning =
-    !paused && (detail?.entries.some((entry) => entry.run_status === "RUNNING") ?? false);
-
-  useEffect(() => {
-    if (!isRunning) return;
-    const timer = setInterval(reload, POLL_INTERVAL_MS);
-    return () => clearInterval(timer);
-  }, [isRunning, reload]);
+  // triggered run shows up as a real new row immediately. Completion isn't
+  // pushed to the client though, so use the Refresh button to pick it up
+  // rather than auto-polling.
 
   async function handleRun() {
     if (!suiteId || !caseId) return;
@@ -199,9 +189,14 @@ export default function EvalCaseDrawer({
         )
       }
       extra={
-        <Button type="primary" loading={triggering} onClick={handleRun}>
-          Run
-        </Button>
+        <Flex gap={8}>
+          <Button icon={<ReloadOutlined />} loading={loading} onClick={() => reload()}>
+            Refresh
+          </Button>
+          <Button type="primary" loading={triggering} onClick={handleRun}>
+            Run
+          </Button>
+        </Flex>
       }
     >
       {loading && (

@@ -9,8 +9,8 @@ const PAGE_SIZE = 20;
 // `suiteId` is nullable so a caller can render before a suite is picked.
 // Mirrors the backend's limit/offset + has_more contract
 // (ai_tutor.api.admin.list_eval_case_statuses), same shape as
-// useEscalations. Polls the current page while any case on it is RUNNING,
-// since a triggered run's completion isn't pushed to the client.
+// useEscalations. A triggered run's completion isn't pushed to the client —
+// call `reload` from a manual refresh button to pick it up.
 export function useEvalCaseStatuses(suiteId: string | null) {
   const [items, setItems] = useState<EvalCaseStatusSummary[]>([]);
   const [hasMore, setHasMore] = useState(false);
@@ -43,12 +43,6 @@ export function useEvalCaseStatuses(suiteId: string | null) {
   useEffect(() => {
     load();
   }, [load]);
-
-  useEffect(() => {
-    if (!items.some((c) => c.status === "RUNNING")) return;
-    const timer = setInterval(load, 3000);
-    return () => clearInterval(timer);
-  }, [items, load]);
 
   return {
     items,

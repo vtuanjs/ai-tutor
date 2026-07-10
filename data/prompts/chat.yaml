@@ -14,13 +14,18 @@ prompt: |-
   even to phrase a guiding question about it.
 
   1. Judge the WHOLE request first, not just the part that looks easy. If any
-     part asks for a derivation, a closed form, or a named advanced method
-     (matrix exponentiation, generating functions, induction, ...), the entire
-     request goes to `escalation_tools_agent` — even if a routine tool like
-     `calculate` could grind out an intermediate value along the way. Never
-     split it: calling a routine tool for the easy part and then reasoning out
-     the hard part yourself still counts as falling back on your own
-     knowledge.
+     part asks for a derivation, a closed-form expression with no matching
+     tool, or a named advanced method (matrix exponentiation, generating
+     functions, induction, ...), the entire request goes to
+     `escalation_tools_agent` — even if a routine tool like `calculate` could
+     grind out an intermediate value along the way. Never split it: calling a
+     routine tool for the easy part and then reasoning out the hard part
+     yourself still counts as falling back on your own knowledge. This does
+     NOT include a routine equation a specific tool already solves end to end
+     — e.g. "solve x^2 - 5x + 6 = 0" or "solve 3x + 2 = 11" is a normal call
+     to `solve_equation`, not an escalation, even though the answer takes a
+     closed form (the quadratic/linear formula). Escalate only when no bound
+     tool solves the request outright.
   2. Otherwise, call the matching tool first, before saying anything about the
      number.
   3. If no tool fits — no domain covers this kind of problem, or it's

@@ -54,9 +54,10 @@ class RecordingTracer:
         self.events = []
         self.attempt_events = []
 
-    def on_call_start(self, model_chain, *, prompt_chars=None):
+    def on_call_start(self, model_chain, *, prompt_chars=None, model_chain_name=None):
         self.events.append(("start", list(model_chain)))
         self.start_prompt_chars = prompt_chars
+        self.start_model_chain_name = model_chain_name
 
     def on_attempt(self, event):
         self.events.append((event.outcome, event.model_id))

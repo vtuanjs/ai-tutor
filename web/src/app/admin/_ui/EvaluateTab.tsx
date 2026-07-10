@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { ReloadOutlined } from "@ant-design/icons";
 import { Alert, Button, Flex, Select, Tag, Typography } from "antd";
 import type { ColumnsType } from "antd/es/table";
 import BaseTable from "../../../components/common/BaseTable";
@@ -135,6 +136,9 @@ export default function EvaluateTab() {
         />
         <Button type="primary" disabled={!suiteId} loading={triggering} onClick={handleRun}>
           {selectedCaseIds.length ? `Run selected (${selectedCaseIds.length})` : "Run all"}
+        </Button>
+        <Button icon={<ReloadOutlined />} disabled={!suiteId} loading={casesLoading} onClick={() => reload()}>
+          Refresh
         </Button>
       </Flex>
 

@@ -67,7 +67,13 @@ class _ModelCaptureTracer:
     alongside whatever tracer the instance already had; every hook besides
     `on_attempt` is a no-op."""
 
-    def on_call_start(self, model_chain: list[str], *, prompt_chars: int | None = None) -> None:
+    def on_call_start(
+        self,
+        model_chain: list[str],
+        *,
+        prompt_chars: int | None = None,
+        model_chain_name: str | None = None,
+    ) -> None:
         return None
 
     def on_attempt(self, event: CallEvent) -> None:

@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { DownOutlined, UpOutlined } from "@ant-design/icons";
+import { DownOutlined, ReloadOutlined, UpOutlined } from "@ant-design/icons";
 import { Alert, Button, Descriptions, Drawer, Flex, Spin, Table, Tag, Tooltip, Typography } from "antd";
 import type { ColumnsType } from "antd/es/table";
 import type { ScoreSummary, SpanSummary } from "../../../lib/types";
@@ -190,7 +190,7 @@ export default function TraceDrawer({
   open: boolean;
   onClose: () => void;
 }) {
-  const { detail, loading, error } = useSessionDetail(sessionId, open);
+  const { detail, loading, error, reload } = useSessionDetail(sessionId, open);
   const nodes = detail ? flattenTree(detail.spans) : [];
 
   const [drawerWidth, setDrawerWidth] = useState(DEFAULT_DRAWER_WIDTH);
@@ -323,7 +323,17 @@ export default function TraceDrawer({
   ];
 
   return (
-    <Drawer title="Trace" open={open} onClose={onClose} width={drawerWidth}>
+    <Drawer
+      title="Trace"
+      open={open}
+      onClose={onClose}
+      width={drawerWidth}
+      extra={
+        <Button icon={<ReloadOutlined />} loading={loading} onClick={() => reload()}>
+          Refresh
+        </Button>
+      }
+    >
       {open && <DrawerResizeHandle width={drawerWidth} onResize={setDrawerWidth} />}
       {loading && (
         <Flex align="center" justify="center" style={{ minHeight: 300 }}>

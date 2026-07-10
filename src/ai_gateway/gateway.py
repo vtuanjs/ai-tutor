@@ -45,7 +45,7 @@ from ai_gateway.message_utils import (
     usage_from_result,
     wrap_tool_outputs,
 )
-from ai_gateway.model_selection import candidate_models, clamp_max_tokens
+from ai_gateway.model_selection import candidate_models, clamp_max_tokens, resolve_chain_name
 from ai_gateway.models import estimate_tokens
 from ai_gateway.pricing import estimate_cost_usd
 from ai_gateway.settings import Settings, get_settings
@@ -190,7 +190,11 @@ class AIGateway:
                 self._tracer.on_cache_hit(candidates, input=trace_input, output=result_text(cached))
                 return cached
 
-        self._tracer.on_call_start(candidates, prompt_chars=chars)
+        self._tracer.on_call_start(
+            candidates,
+            prompt_chars=chars,
+            model_chain_name=resolve_chain_name(model_chain, self._settings),
+        )
         attempts: dict[str, str] = {}
         for model_id in candidates:
             provider, _ = parse_model_id(model_id)
@@ -308,7 +312,11 @@ class AIGateway:
             max_tokens=max_tokens,
         )
         logger.debug("stream(): candidate models=%s", candidates)
-        self._tracer.on_call_start(candidates, prompt_chars=chars)
+        self._tracer.on_call_start(
+            candidates,
+            prompt_chars=chars,
+            model_chain_name=resolve_chain_name(model_chain, self._settings),
+        )
         attempts: dict[str, str] = {}
         for model_id in candidates:
             provider, _ = parse_model_id(model_id)
