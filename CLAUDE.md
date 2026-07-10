@@ -28,6 +28,7 @@ just init           # mise install + uv sync + npm install (web/)
 just dev            # FastAPI app (uvicorn --reload) on :3000
 just web-dev        # Vite dev server for web UI on :8000 (calls backend on :3000)
 just web-build / web-test   # build web UI  /  Playwright tests (backend mocked)
+just web-lint        # ESLint over web/ (web/eslint.config.js)
 just test           # uv run pytest
 just eval           # golden-set evals vs live models, concurrent (empty .env ⇒ needs OLLAMA_API_KEY)
 just lint / just fmt  # ruff check  /  ruff check --fix + format

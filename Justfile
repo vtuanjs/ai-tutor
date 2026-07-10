@@ -116,6 +116,11 @@ web-dev:
 web-build:
     cd web && npm run build
 
+# ESLint over the web UI (flat config, web/eslint.config.js) — catches things
+# tsc's `noEmit` type-check alone won't (unused vars/params, hook deps, ...)
+web-lint:
+    cd web && npm run lint
+
 # Browser tests for the web UI (Playwright; all backend calls are mocked —
 # no FastAPI app or model needs to be running)
 web-test:
