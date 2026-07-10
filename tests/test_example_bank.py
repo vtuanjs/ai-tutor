@@ -1,17 +1,37 @@
-"""Tests for the few-shot example bank: PostgresFewShotExampleStore's
+"""Tests for the few-shot example bank: `examples.loader`'s read of
+`data/few_shot_examples/<domain>/*.yaml`, PostgresFewShotExampleStore's
 per-output-column retrieval/upsert/prune, plus the `sync_examples` job that
-populates it from the in-code bank. In-memory SQLite, stubbed embeddings —
+populates it from the YAML-file bank. In-memory SQLite, stubbed embeddings —
 no real Postgres, no network, same rule the rest of the storage-layer tests
 follow (so retrieval exercises the Python brute-force path, not pgvector)."""
 
 import pytest
 
-from examples.bank import EXAMPLES, ExampleSpec
+from examples.bank import EXAMPLES, EXAMPLES_BY_DOMAIN, ExampleSpec
 from examples.catalog import example_content_hash, sync_examples
+from examples.loader import EXAMPLES_DIR, all_examples, load_examples
 from modules.hint import HintOutput
 from modules.solution import SolutionOutput
 from storages.interface import ExampleOutputField
 from storages.postgres import PostgresFewShotExampleStore
+
+
+class TestLoader:
+    def test_all_examples_match_their_files(self):
+        specs = all_examples()
+        files = {p.stem for p in EXAMPLES_DIR.glob("*/*.yaml")}
+        assert files == {spec.key for spec in specs}
+
+    def test_load_examples_matches_domain_directory(self):
+        for domain in EXAMPLES_BY_DOMAIN:
+            files = {p.stem for p in (EXAMPLES_DIR / domain.value).glob("*.yaml")}
+            assert files == {spec.key for spec in load_examples(domain.value)}
+
+    def test_load_examples_returns_empty_for_unknown_domain(self):
+        assert load_examples("not-a-real-domain") == []
+
+    def test_bank_matches_all_examples(self):
+        assert {e.key for e in EXAMPLES} == {e.key for e in all_examples()}
 
 
 @pytest.fixture

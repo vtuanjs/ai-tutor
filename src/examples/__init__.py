@@ -14,12 +14,12 @@ unsynced, or no close match all degrade to no example) — there's no static
 fallback anymore, so keeping the bank synced (`just sync-examples`) matters
 more than it would if this were merely supplementary.
 
-Examples are authored per domain — one package per `ToolDomain` (`math/`,
-`physics/`, `text/`, `measurement/`, `quant/`, `datetime/`, `chemistry/`),
-each with an `examples.py` exposing that domain's `EXAMPLES` — the same
-per-domain-package shape as `tools` (`math/tools.py`'s `RAW_TOOLS`,
-one package per domain). `bank.py` aggregates every domain's `EXAMPLES` into
-one flat list for `catalog.py`/`retriever.py` to consume; the domain
-grouping itself is a code-organization aid, not part of storage/retrieval
-(retrieval ranks purely by question similarity, scoped only by hint-vs-
-solution)."""
+Examples are data, not code: one YAML file per example under
+`data/few_shot_examples/<domain>/<key>.yaml` (`math/`, `physics/`, `text/`,
+`measurement/`, `quant/`, `datetime/`, `chemistry/`), read via
+`examples.loader.load_examples`/`all_examples` — the `examples` counterpart
+of `prompts`' `data/prompts/*.yaml` + `prompts.loader`. `bank.py` aggregates
+every domain's examples into one flat list for `catalog.py`/`retriever.py`
+to consume; the domain grouping itself is a code-organization aid, not part
+of storage/retrieval (retrieval ranks purely by question similarity, scoped
+only by hint-vs-solution)."""

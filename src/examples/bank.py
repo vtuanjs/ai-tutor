@@ -1,44 +1,38 @@
-"""Aggregates the few-shot example bank from its per-domain packages below
-(`math/`, `physics/`, `text/`, `measurement/`, `quant/`, `datetime/`,
-`chemistry/`) — the `examples` counterpart of `tools`
-aggregating `RAW_TOOLS_BY_DOMAIN` from its domain packages. Each domain
-package has an `examples.py` with that domain's `EXAMPLES: list[ExampleSpec]`
-(authored/reviewed in code like `tools.TOOL_EXEMPLARS`, not
-captured at runtime) — some domains start with an empty list until curated.
+"""Aggregates the few-shot example bank from `data/few_shot_examples/<domain>/*.yaml`
+— the `examples` counterpart of `prompts.loader.all_prompts`, grouped by
+`ToolDomain` the way `tools` aggregates `RAW_TOOLS_BY_DOMAIN` from its
+domain packages. Each domain's examples are authored as one YAML file per
+example (`examples.loader.load_examples`), reviewed like any other data
+file — some domains start with no files until curated.
 
 `examples.catalog.sync_examples` (`just sync-examples`) embeds each
 example's `question` and upserts it into `storages.postgres.FewShotExample`,
 one row per `key` (globally unique across all domains, not just within one).
-Growing the bank is adding an entry to the relevant domain's `examples.py`
+Growing the bank is adding a YAML file under the relevant domain directory
 and re-running the sync — no schema/code change needed elsewhere. Add a new
-domain by mirroring an existing one: a package with `examples.py` +
-`__init__.py`, then list it in `_EXAMPLE_DOMAINS` below.
+domain by mirroring an existing one: a `data/few_shot_examples/<domain>/` directory,
+then list it in `_EXAMPLE_DOMAINS` below.
 """
 
-from examples import chemistry as chemistry_domain
-from examples import datetime as datetime_domain
-from examples import math as math_domain
-from examples import measurement as measurement_domain
-from examples import physics as physics_domain
-from examples import quant as quant_domain
-from examples import text as text_domain
 from examples.common import ExampleSpec
+from examples.loader import load_examples
 from tool_names import ToolDomain
 
 # Mirrors tools._CATALOG_DOMAINS: the single place pairing a
-# ToolDomain to the package whose EXAMPLES it scopes.
-_EXAMPLE_DOMAINS: dict[ToolDomain, object] = {
-    ToolDomain.MATH: math_domain,
-    ToolDomain.TEXT: text_domain,
-    ToolDomain.MEASUREMENT: measurement_domain,
-    ToolDomain.QUANT: quant_domain,
-    ToolDomain.DATETIME: datetime_domain,
-    ToolDomain.PHYSICS: physics_domain,
-    ToolDomain.CHEMISTRY: chemistry_domain,
-}
+# ToolDomain to the data/few_shot_examples/<domain>/ directory it scopes. Directory
+# names match ToolDomain's string values.
+_EXAMPLE_DOMAINS: list[ToolDomain] = [
+    ToolDomain.MATH,
+    ToolDomain.TEXT,
+    ToolDomain.MEASUREMENT,
+    ToolDomain.QUANT,
+    ToolDomain.DATETIME,
+    ToolDomain.PHYSICS,
+    ToolDomain.CHEMISTRY,
+]
 
 EXAMPLES_BY_DOMAIN: dict[ToolDomain, list[ExampleSpec]] = {
-    domain: list(pkg.EXAMPLES) for domain, pkg in _EXAMPLE_DOMAINS.items()
+    domain: load_examples(domain.value) for domain in _EXAMPLE_DOMAINS
 }
 
 # Flat list every domain's examples feed into — the shape
