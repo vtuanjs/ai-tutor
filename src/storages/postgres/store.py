@@ -1427,16 +1427,25 @@ class PostgresEvalRunStore:
                 select(EvalRun).where(EvalRun.suite_id == suite_id, EvalRun.status == "RUNNING")
             )
         ).all()
-        all_in_progress = any(run.case_ids is None for run in running)
-        running_case_ids: set[str] = set()
-        if not all_in_progress:
-            for run in running:
-                running_case_ids.update(run.case_ids or [])
+        # Keyed by started_at, not a flat bool/set — see SuiteCaseStatuses's
+        # docstring for why: a case is only "in progress" if the covering
+        # RUNNING run started after that case's own latest result.
+        universal_running_since: datetime | None = None
+        running_case_started_at: dict[str, datetime] = {}
+        for run in running:
+            if run.case_ids is None:
+                if universal_running_since is None or run.started_at > universal_running_since:
+                    universal_running_since = run.started_at
+                continue
+            for case_id in run.case_ids:
+                existing = running_case_started_at.get(case_id)
+                if existing is None or run.started_at > existing:
+                    running_case_started_at[case_id] = run.started_at
 
         return SuiteCaseStatuses(
             by_case_id=by_case_id,
-            all_in_progress=all_in_progress,
-            running_case_ids=frozenset(running_case_ids),
+            universal_running_since=universal_running_since,
+            running_case_started_at=running_case_started_at,
         )
 
     async def history_for_case(

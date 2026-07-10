@@ -11,7 +11,11 @@ message to another worker). `reconcile_stale_eval_runs` covers the case the
 broker itself doesn't survive (e.g. Redis without persistence restarting
 empty): a still-`RUNNING` run older than `EVAL_RUN_STALE_AFTER` gets its
 missing cases re-submitted, diffed against `EvalCaseResult` rows already
-written.
+written. `run_periodic_reconciliation` runs that sweep on a recurring timer
+(started from the FastAPI lifespan) rather than once at boot, so a run
+orphaned while the app is already up still gets recovered without a restart;
+`reconcile_eval_run` is the same resubmit logic scoped to one run, for the
+admin-triggered `POST /admin/evals/runs/{run_id}/reconcile` manual retry.
 """
 
 import asyncio
@@ -24,7 +28,8 @@ from celery import Celery
 from evals.catalog import case_from_row
 from evals.runner import EvalCase, run_golden_set, single_model_context, summarize
 from pkg.utils import naive_utcnow
-from storages.postgres.models import EvalCaseResult
+from storages.postgres.models import EvalCaseResult, EvalRun
+from storages.interface import EvalCatalogStore, EvalRunStore
 from storages.providers import get_eval_catalog_store, get_eval_run_store
 from storages.redis.settings import get_redis_settings
 
@@ -35,6 +40,11 @@ logger = logging.getLogger(__name__)
 # merely slow — comfortably longer than any single case's live-model round
 # trip, so a legitimate in-flight run is never mistaken for dead.
 EVAL_RUN_STALE_AFTER = timedelta(minutes=15)
+
+# How often `run_periodic_reconciliation` re-sweeps for orphaned runs.
+# Shorter than EVAL_RUN_STALE_AFTER so a run doesn't sit stuck for long after
+# crossing the staleness threshold, but not so short it hammers Postgres.
+RECONCILE_INTERVAL = timedelta(minutes=5)
 
 # Falls back to the docker-compose Redis `just up` starts (see
 # storages.redis.settings.RedisSettings.url's doc comment) when REDIS_URL
@@ -144,33 +154,78 @@ def run_eval_case_task(
 _STALE_SCAN_LIMIT = 200
 
 
+async def _resubmit_missing_cases(
+    run: EvalRun, catalog_store: EvalCatalogStore, run_store: EvalRunStore
+) -> int:
+    """Diffs a RUNNING run's expected cases against its `EvalCaseResult` rows
+    and re-queues whatever is missing. Shared by the periodic sweep and the
+    single-run manual reconcile — both just differ in which run(s) they call
+    this for."""
+    case_rows = await catalog_store.cases_for_suite(run.suite_id)
+    cases = [case_from_row(row) for row in case_rows]
+    if run.case_ids is not None:
+        wanted = set(run.case_ids)
+        cases = [case for case in cases if case.id in wanted]
+    if not cases:
+        return 0
+    existing_ids = {result.case_id for result in await run_store.results_for_run(run.id)}
+    missing = [case for case in cases if case.id not in existing_ids]
+    for case in missing:
+        run_eval_case_task.delay(
+            run.id, len(cases), case.model_dump_json(), run.model, run.judge_model
+        )
+    return len(missing)
+
+
 async def reconcile_stale_eval_runs() -> None:
-    """Called once from the FastAPI lifespan on startup. Covers the gap
-    `task_acks_late`/`task_reject_on_worker_lost` can't: those only help when
-    the *worker* dies and the broker survives to redeliver the message. If
-    the broker itself didn't survive (e.g. Redis without persistence, or the
-    whole compose stack restarting together), an orphaned RUNNING run's
-    missing cases are re-submitted here instead."""
+    """Sweeps every RUNNING run older than `EVAL_RUN_STALE_AFTER` and
+    re-submits missing cases. Covers the gap `task_acks_late`/
+    `task_reject_on_worker_lost` can't: those only help when the *worker*
+    dies and the broker survives to redeliver the message. If the broker
+    itself didn't survive (e.g. Redis without persistence, or the whole
+    compose stack restarting together), an orphaned RUNNING run's missing
+    cases are re-submitted here instead. Called both once at FastAPI startup
+    and repeatedly by `run_periodic_reconciliation` — a run orphaned while
+    the app is already up would otherwise never be revisited until the next
+    process restart."""
     cutoff = naive_utcnow() - EVAL_RUN_STALE_AFTER
     async with get_eval_run_store() as run_store, get_eval_catalog_store() as catalog_store:
         rows, _ = await run_store.list_runs(limit=_STALE_SCAN_LIMIT, offset=0)
         stale_runs = [row for row in rows if row.status == "RUNNING" and row.started_at < cutoff]
         for run in stale_runs:
-            case_rows = await catalog_store.cases_for_suite(run.suite_id)
-            cases = [case_from_row(row) for row in case_rows]
-            if run.case_ids is not None:
-                wanted = set(run.case_ids)
-                cases = [case for case in cases if case.id in wanted]
-            if not cases:
-                continue
-            existing_ids = {result.case_id for result in await run_store.results_for_run(run.id)}
-            missing = [case for case in cases if case.id not in existing_ids]
-            if not missing:
-                continue
-            logger.warning(
-                "resubmitting %d orphaned case(s) for stale eval run %s", len(missing), run.id
-            )
-            for case in missing:
-                run_eval_case_task.delay(
-                    run.id, len(cases), case.model_dump_json(), run.model, run.judge_model
+            resubmitted = await _resubmit_missing_cases(run, catalog_store, run_store)
+            if resubmitted:
+                logger.warning(
+                    "resubmitted %d orphaned case(s) for stale eval run %s", resubmitted, run.id
                 )
+
+
+async def reconcile_eval_run(run_id: str) -> int:
+    """Admin-triggered manual retry for a single run (`POST
+    /admin/evals/runs/{run_id}/reconcile`) — same resubmit logic as
+    `reconcile_stale_eval_runs`, scoped to one run and with no staleness-age
+    check, so an admin can recover a stuck run immediately instead of waiting
+    for the next periodic sweep. Returns the number of cases resubmitted; 0
+    if the run doesn't exist, isn't RUNNING, or has nothing missing."""
+    async with get_eval_run_store() as run_store, get_eval_catalog_store() as catalog_store:
+        run = await run_store.get_run(run_id)
+        if run is None or run.status != "RUNNING":
+            return 0
+        return await _resubmit_missing_cases(run, catalog_store, run_store)
+
+
+async def run_periodic_reconciliation(stop_event: asyncio.Event) -> None:
+    """Background loop started from the FastAPI lifespan: re-runs
+    `reconcile_stale_eval_runs` every `RECONCILE_INTERVAL` until
+    `stop_event` is set, instead of only once at process boot. Each
+    iteration is isolated — a failure (e.g. Postgres briefly unreachable)
+    is logged and the loop keeps going rather than dying silently."""
+    while not stop_event.is_set():
+        try:
+            await reconcile_stale_eval_runs()
+        except Exception:  # noqa: BLE001 — one bad sweep must not kill the loop
+            logger.exception("periodic eval run reconciliation failed")
+        try:
+            await asyncio.wait_for(stop_event.wait(), timeout=RECONCILE_INTERVAL.total_seconds())
+        except TimeoutError:
+            pass

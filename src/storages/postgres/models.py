@@ -751,12 +751,20 @@ class EvalCaseStatus:
 class SuiteCaseStatuses:
     """Result of `EvalRunStore.case_statuses_for_suite` — `by_case_id` only
     has entries for cases with at least one result ever; a case missing from
-    it has never been run. `all_in_progress`/`running_case_ids` together tell
-    the caller which cases (including never-run ones) a currently-RUNNING run
-    covers: `all_in_progress` is set when a RUNNING run has `case_ids=None`
-    (the whole suite), otherwise `running_case_ids` is the union of every
-    RUNNING run's `case_ids`."""
+    it has never been run. `universal_running_since`/`running_case_started_at`
+    together tell the caller which cases a currently-RUNNING run covers, keyed
+    by *when* that run started rather than a flat bool/set: a case is only
+    truly "in progress" if the covering RUNNING run started after that case's
+    own latest result, not merely because some RUNNING run exists somewhere.
+    Without that comparison, one orphaned whole-suite run (`case_ids=None`)
+    that never finishes would permanently show every case as "in progress" —
+    including a case re-run individually afterward with a fresher completed
+    result. `universal_running_since` is the latest `started_at` among RUNNING
+    runs with `case_ids=None` (the whole suite), or `None` if none are
+    running; `running_case_started_at` maps each case id touched by a scoped
+    (`case_ids` not `None`) RUNNING run to that run's `started_at` (the max,
+    if more than one covers the same case)."""
 
     by_case_id: dict[str, EvalCaseStatus]
-    all_in_progress: bool
-    running_case_ids: frozenset[str]
+    universal_running_since: datetime | None
+    running_case_started_at: dict[str, datetime]

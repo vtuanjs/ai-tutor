@@ -159,15 +159,15 @@ class TestCaseStatusesForSuite:
         assert statuses.by_case_id["a"].latest_run.id == run2.id
 
     async def test_running_run_with_case_ids_marks_only_those(self, runs):
-        await runs.create_run(EvalRun(suite_id="s-1", status="RUNNING", case_ids=["a"]))
+        run = await runs.create_run(EvalRun(suite_id="s-1", status="RUNNING", case_ids=["a"]))
         statuses = await runs.case_statuses_for_suite("s-1")
-        assert statuses.all_in_progress is False
-        assert statuses.running_case_ids == frozenset({"a"})
+        assert statuses.universal_running_since is None
+        assert statuses.running_case_started_at == {"a": run.started_at}
 
-    async def test_running_run_without_case_ids_marks_all_in_progress(self, runs):
-        await runs.create_run(EvalRun(suite_id="s-1", status="RUNNING", case_ids=None))
+    async def test_running_run_without_case_ids_marks_universal(self, runs):
+        run = await runs.create_run(EvalRun(suite_id="s-1", status="RUNNING", case_ids=None))
         statuses = await runs.case_statuses_for_suite("s-1")
-        assert statuses.all_in_progress is True
+        assert statuses.universal_running_since == run.started_at
 
     async def test_scoped_to_suite(self, runs):
         run = await runs.create_run(EvalRun(suite_id="s-1", status="DONE"))
@@ -175,8 +175,29 @@ class TestCaseStatusesForSuite:
         await runs.create_run(EvalRun(suite_id="s-2", status="RUNNING", case_ids=None))
 
         statuses = await runs.case_statuses_for_suite("s-1")
-        assert statuses.all_in_progress is False
+        assert statuses.universal_running_since is None
         assert "a" in statuses.by_case_id
+
+    async def test_stale_universal_run_started_before_a_fresher_completed_rerun(self, runs):
+        # Regression: an orphaned "run all" that never finishes must not
+        # permanently mask a case that was individually rerun (and completed)
+        # after that stale run started.
+        now = naive_utcnow()
+        stale_run = await runs.create_run(
+            EvalRun(suite_id="s-1", status="RUNNING", case_ids=None, started_at=now)
+        )
+        fresh_run = await runs.create_run(
+            EvalRun(
+                suite_id="s-1", status="DONE", case_ids=["a"], started_at=now + timedelta(minutes=1)
+            )
+        )
+        await runs.add_result(
+            EvalCaseResult(run_id=fresh_run.id, case_id="a", passed=True, scores={})
+        )
+
+        statuses = await runs.case_statuses_for_suite("s-1")
+        assert statuses.universal_running_since == stale_run.started_at
+        assert statuses.by_case_id["a"].latest_run.id == fresh_run.id
 
 
 class TestHistoryForCase:

@@ -13,12 +13,14 @@ stubbed — no live model calls, no real Postgres, same rule the rest of the
 suite follows."""
 
 from contextlib import asynccontextmanager
+from datetime import timedelta
 
 import pytest
 
 from evals import tasks as tasks_module
 from evals.runner import EvalResult
-from storages.postgres.models import EvalCaseRow, EvalRun, EvalSuite
+from pkg.utils import naive_utcnow
+from storages.postgres.models import EvalCaseResult, EvalCaseRow, EvalRun, EvalSuite
 from storages.postgres.store import PostgresEvalCatalogStore, PostgresEvalRunStore
 
 
@@ -337,6 +339,40 @@ class TestCaseStatuses:
         )
         body = {c["case_id"]: c for c in response.json()["items"]}
         assert all(c["status"] == "RUNNING" for c in body.values())
+
+    async def test_stale_universal_run_does_not_mask_a_fresher_completed_rerun(
+        self, client, admin_headers, db_session_factory
+    ):
+        # Regression: an orphaned "run all" that never finishes must not
+        # permanently show a case as "in progress" once that case has been
+        # individually rerun (and completed) after the stale run started.
+        suite = await _seed_suite(db_session_factory)
+        now = naive_utcnow()
+        async with db_session_factory() as session:
+            store = PostgresEvalRunStore(session)
+            await store.create_run(
+                EvalRun(suite_id=suite.id, status="RUNNING", case_ids=None, started_at=now)
+            )
+            fresh_run = await store.create_run(
+                EvalRun(
+                    suite_id=suite.id,
+                    status="DONE",
+                    case_ids=["case-1"],
+                    started_at=now + timedelta(minutes=1),
+                )
+            )
+            await store.add_result(
+                EvalCaseResult(run_id=fresh_run.id, case_id="case-1", passed=True, scores={})
+            )
+
+        response = await client.get(
+            f"/admin/evals/suites/{suite.id}/case-statuses", headers=admin_headers
+        )
+        body = {c["case_id"]: c for c in response.json()["items"]}
+        assert body["case-1"]["status"] == "PASSED"
+        # case-2 was never touched by the fresher rerun, so the stale
+        # universal run still marks it in progress.
+        assert body["case-2"]["status"] == "RUNNING"
 
     async def test_case_statuses_missing_suite_404s(self, client, admin_headers):
         response = await client.get(

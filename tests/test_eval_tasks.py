@@ -216,5 +216,85 @@ class TestReconcileStaleEvalRuns:
         assert delayed == []
 
 
+class TestReconcileEvalRun:
+    async def test_resubmits_missing_cases_regardless_of_age(
+        self, sqlite_session_factory, patch_task_store, monkeypatch
+    ):
+        suite = await _seed_suite(sqlite_session_factory)
+        async with sqlite_session_factory() as session:
+            run_store = PostgresEvalRunStore(session)
+            run = await run_store.create_run(
+                EvalRun(suite_id=suite.id, status="RUNNING", case_ids=None)
+            )
+            await run_store.add_result(_result_row(run.id, "case-1"))
+
+        delayed = []
+        monkeypatch.setattr(
+            tasks_module.run_eval_case_task,
+            "delay",
+            lambda *args: delayed.append(args),
+        )
+
+        resubmitted = await tasks_module.reconcile_eval_run(run.id)
+
+        assert resubmitted == 1
+        assert EvalCase.model_validate_json(delayed[0][2]).id == "case-2"
+
+    async def test_no_op_for_missing_run(self, sqlite_session_factory, patch_task_store):
+        assert await tasks_module.reconcile_eval_run("does-not-exist") == 0
+
+    async def test_no_op_for_completed_run(
+        self, sqlite_session_factory, patch_task_store, monkeypatch
+    ):
+        suite = await _seed_suite(sqlite_session_factory)
+        async with sqlite_session_factory() as session:
+            run = await PostgresEvalRunStore(session).create_run(
+                EvalRun(suite_id=suite.id, status="DONE", case_ids=None)
+            )
+
+        delayed = []
+        monkeypatch.setattr(
+            tasks_module.run_eval_case_task,
+            "delay",
+            lambda *args: delayed.append(args),
+        )
+
+        assert await tasks_module.reconcile_eval_run(run.id) == 0
+        assert delayed == []
+
+
+class TestRunPeriodicReconciliation:
+    async def test_exits_immediately_if_stop_event_already_set(self, monkeypatch):
+        import asyncio
+
+        calls = []
+        monkeypatch.setattr(tasks_module, "reconcile_stale_eval_runs", lambda: calls.append(1))
+
+        stop_event = asyncio.Event()
+        stop_event.set()
+        await tasks_module.run_periodic_reconciliation(stop_event)
+
+        assert calls == []
+
+    async def test_survives_a_failed_sweep_and_stops_on_next_iteration(self, monkeypatch):
+        import asyncio
+
+        calls = []
+        stop_event = asyncio.Event()
+
+        async def _sweep():
+            calls.append(1)
+            if len(calls) == 1:
+                raise RuntimeError("boom")
+            stop_event.set()
+
+        monkeypatch.setattr(tasks_module, "reconcile_stale_eval_runs", _sweep)
+        monkeypatch.setattr(tasks_module, "RECONCILE_INTERVAL", timedelta(seconds=0))
+
+        await tasks_module.run_periodic_reconciliation(stop_event)
+
+        assert len(calls) == 2
+
+
 def _result_row(run_id: str, case_id: str) -> EvalCaseResult:
     return EvalCaseResult(run_id=run_id, case_id=case_id, passed=True, scores={})

@@ -15,6 +15,7 @@ routes) — routes are thin Depends-wiring that delegate to
 `api.service` for the actual request handling.
 """
 
+import asyncio
 import logging
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -30,7 +31,7 @@ from sse_starlette.sse import EventSourceResponse
 from ai_gateway.embeddings import prewarm_embeddings
 from ai_gateway.settings import get_settings as get_gateway_settings
 from agents.graph import graph, graph_builder
-from evals.tasks import reconcile_stale_eval_runs
+from evals.tasks import run_periodic_reconciliation
 from modules.hint import HintOutput
 from modules.solution import SolutionOutput
 from settings import get_settings as get_tutor_settings
@@ -102,17 +103,22 @@ async def lifespan(app: FastAPI):
     checkpointer = AsyncPostgresSaver(pool)
     await checkpointer.setup()
     chat_graph = graph_builder.compile(checkpointer=checkpointer)
-    # Best-effort: covers an eval run orphaned by a crash the broker itself
-    # didn't survive (task_acks_late's redelivery only helps when the broker
-    # does). A failure here (e.g. Redis unreachable) shouldn't block startup —
-    # eval runs are an admin-only surface, not the tutor's request path.
-    try:
-        await reconcile_stale_eval_runs()
-    except Exception:  # noqa: BLE001 — best-effort, must not block startup
-        logger.exception("eval run reconciliation failed at startup")
+    # Runs an immediate sweep, then repeats on a timer for the rest of the
+    # process's life — covers an eval run orphaned by a crash the broker
+    # itself didn't survive (task_acks_late's redelivery only helps when the
+    # broker does). A one-shot call here would only ever catch a run that was
+    # already stuck at the moment this process booted; the recurring loop
+    # also catches one orphaned while this process is already running,
+    # without needing another restart. Errors are handled inside the loop
+    # itself (best-effort) — eval runs are an admin-only surface, not the
+    # tutor's request path.
+    reconcile_stop = asyncio.Event()
+    reconcile_task = asyncio.create_task(run_periodic_reconciliation(reconcile_stop))
     try:
         yield
     finally:
+        reconcile_stop.set()
+        await reconcile_task
         await pool.close()
 
 

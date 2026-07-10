@@ -54,7 +54,7 @@ from api.schemas import (
 )
 from evals.catalog import case_from_row
 from evals.runner import select_cases
-from evals.tasks import run_eval_case_task
+from evals.tasks import reconcile_eval_run, run_eval_case_task
 from auth import get_current_admin
 from pkg.utils import naive_utcnow, uuid7
 from storages import (
@@ -374,6 +374,24 @@ async def get_eval_run(
     )
 
 
+@router.post("/evals/runs/{run_id}/reconcile", response_model=EvalRunSummary)
+async def reconcile_eval_run_endpoint(
+    run_id: str,
+    store: EvalRunStore = Depends(get_eval_run_store_dep),
+) -> EvalRunSummary:
+    """Manual stopgap for a run stuck in RUNNING (e.g. its worker/broker
+    never came back and the periodic sweep in `evals.tasks` hasn't caught it
+    yet): resubmits whatever cases are still missing a result, regardless of
+    the run's age. No-op (but still 200) if the run is missing a result for
+    zero cases or isn't RUNNING."""
+    run = await store.get_run(run_id)
+    if run is None:
+        raise _RUN_NOT_FOUND
+    await reconcile_eval_run(run_id)
+    refreshed = await store.get_run(run_id)
+    return EvalRunSummary.model_validate(refreshed, from_attributes=True)
+
+
 @router.get("/evals/suites/{suite_id}/case-statuses", response_model=EvalCaseStatusPage)
 async def list_eval_case_statuses(
     suite_id: str,
@@ -396,7 +414,21 @@ async def list_eval_case_statuses(
     items = []
     for row in page_rows:
         entry = statuses.by_case_id.get(row.case_id)
-        in_progress = statuses.all_in_progress or row.case_id in statuses.running_case_ids
+        last_result_at = entry.latest_run.started_at if entry is not None else None
+        # A covering RUNNING run only makes this case "in progress" if it
+        # started after the case's own latest result — otherwise that run
+        # has already been superseded by a fresher completed rerun and
+        # shouldn't override it (see SuiteCaseStatuses's docstring).
+        in_progress = (
+            statuses.universal_running_since is not None
+            and (last_result_at is None or last_result_at < statuses.universal_running_since)
+        ) or (
+            row.case_id in statuses.running_case_started_at
+            and (
+                last_result_at is None
+                or last_result_at < statuses.running_case_started_at[row.case_id]
+            )
+        )
         if entry is None:
             status_value = (
                 EvalCaseStatusValue.RUNNING if in_progress else EvalCaseStatusValue.NEVER_RUN
