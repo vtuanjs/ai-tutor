@@ -535,6 +535,24 @@ class PostgresToolCatalogStore:
         ranked = sorted(best.items(), key=lambda kv: kv[1], reverse=True)
         return [name for name, _ in ranked[:limit]]
 
+    async def list_tools(self, *, limit: int, offset: int) -> tuple[Sequence[AiTool], bool]:
+        # Same limit+1 pagination trick as `PostgresEscalationStore.list_all`.
+        result = await self._session.exec(
+            select(AiTool).order_by(sa.desc(AiTool.created_at)).limit(limit + 1).offset(offset)
+        )
+        rows = result.all()
+        return rows[:limit], len(rows) > limit
+
+    async def get_tool(self, name: str) -> AiTool | None:
+        result = await self._session.exec(select(AiTool).where(AiTool.name == name))
+        return result.first()
+
+    async def exemplars_for_tool(self, tool_name: str) -> Sequence[AiToolExemplar]:
+        result = await self._session.exec(
+            select(AiToolExemplar).where(AiToolExemplar.tool_name == tool_name)
+        )
+        return list(result.all())
+
     async def get_content_hashes(self) -> dict[str, str]:
         result = await self._session.exec(select(AiTool))
         return {row.name: row.content_hash for row in result.all()}
@@ -711,6 +729,20 @@ class PostgresToolDomainCatalogStore:
         await self._session.commit()
         return embedded
 
+    async def list_domains(self) -> Sequence[AiToolDomain]:
+        result = await self._session.exec(select(AiToolDomain).order_by(AiToolDomain.id))
+        return list(result.all())
+
+    async def get_domain(self, domain_id: str) -> AiToolDomain | None:
+        result = await self._session.exec(select(AiToolDomain).where(AiToolDomain.id == domain_id))
+        return result.first()
+
+    async def exemplars_for_domain(self, domain_id: str) -> Sequence[AiToolDomainExemplar]:
+        result = await self._session.exec(
+            select(AiToolDomainExemplar).where(AiToolDomainExemplar.domain_id == domain_id)
+        )
+        return list(result.all())
+
     async def get_catalog_hashes(self) -> dict[str, str]:
         result = await self._session.exec(select(AiToolDomain))
         return {row.id: row.catalog_hash for row in result.all()}
@@ -801,6 +833,22 @@ class PostgresFewShotExampleStore:
             {"question": row.question, "output": getattr(row, output_field.value)}
             for _, row in scored[:limit]
         ]
+
+    async def list_examples(
+        self, *, limit: int, offset: int
+    ) -> tuple[Sequence[FewShotExample], bool]:
+        result = await self._session.exec(
+            select(FewShotExample)
+            .order_by(sa.desc(FewShotExample.created_at))
+            .limit(limit + 1)
+            .offset(offset)
+        )
+        rows = result.all()
+        return rows[:limit], len(rows) > limit
+
+    async def get_example(self, key: str) -> FewShotExample | None:
+        result = await self._session.exec(select(FewShotExample).where(FewShotExample.key == key))
+        return result.first()
 
     async def get_content_hashes(self) -> dict[str, str]:
         result = await self._session.exec(select(FewShotExample))

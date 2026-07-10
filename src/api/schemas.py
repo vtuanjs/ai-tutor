@@ -148,6 +148,90 @@ class PromptDetail(PromptSummary):
     prompt: str
 
 
+class ToolExemplarSummary(BaseModel):
+    """One Layer-2 (tool) or Layer-1a (domain) retrieval exemplar — joined
+    onto `ToolDetail`/`ToolDomainDetail` for the `/admin` detail drawer."""
+
+    id: str
+    exemplar_text: str
+
+
+class ToolSummary(BaseModel):
+    """A catalogued tool (`just sync-tools`) — the `/admin` Tools list row.
+    Read-only: `tools.TOOL_REGISTRY` stays the runtime source of truth."""
+
+    id: int
+    name: str
+    domain_id: str
+    description: str
+    content_hash: str
+    created_at: datetime
+    updated_at: datetime
+
+
+class ToolDetail(ToolSummary):
+    """Full tool for the detail drawer — the schema/metadata the summary
+    omits, plus its Layer-2 retrieval exemplars (`ai_tool_exemplars`, joined
+    by `tool_name`)."""
+
+    model_config = ConfigDict(protected_namespaces=())
+
+    tool_schema: dict
+    tool_metadata: dict
+    exemplars: list[ToolExemplarSummary]
+
+
+class ToolPage(BaseModel):
+    items: list[ToolSummary]
+    has_more: bool
+
+
+class ToolDomainSummary(BaseModel):
+    """A catalogued tool domain (`just sync-tools`) — the `/admin` Tool
+    domains list row."""
+
+    id: str
+    description: str
+    catalog_hash: str
+    created_at: datetime
+    updated_at: datetime
+
+
+class ToolDomainDetail(ToolDomainSummary):
+    """Full domain for the detail drawer — its Layer-1a retrieval exemplars
+    (`ai_tool_domain_exemplars`, joined by `domain_id`)."""
+
+    exemplars: list[ToolExemplarSummary]
+
+
+class FewShotExampleSummary(BaseModel):
+    """A banked few-shot example (`just sync-examples`) — the `/admin`
+    Few-shot examples list row. `has_hint`/`has_solution` flag which output
+    columns are populated without shipping the (possibly large) payloads."""
+
+    id: str
+    key: str
+    question: str
+    has_hint: bool
+    has_solution: bool
+    content_hash: str
+    created_at: datetime
+    updated_at: datetime
+
+
+class FewShotExampleDetail(FewShotExampleSummary):
+    """Full example for the detail drawer — the hint/solution output
+    payloads the summary omits."""
+
+    hint_output: dict | None
+    solution_output: dict | None
+
+
+class FewShotExamplePage(BaseModel):
+    items: list[FewShotExampleSummary]
+    has_more: bool
+
+
 class EvalModelsResponse(BaseModel):
     """Selectable `"provider:model"` ids for the eval model-under-test
     dropdown — sourced from `ai_gateway` (`ai_gateway.settings.known_model_ids`),

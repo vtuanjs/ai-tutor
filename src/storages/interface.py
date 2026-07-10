@@ -13,6 +13,10 @@ from pydantic import BaseModel
 
 from storages.postgres.models import (
     DEFAULT_PENDING_ESCALATION_LIMIT,
+    AiTool,
+    AiToolDomain,
+    AiToolDomainExemplar,
+    AiToolExemplar,
     ChatThreadOwner,
     EscalationStatus,
     EvalCaseResult,
@@ -21,6 +25,7 @@ from storages.postgres.models import (
     EvalSuite,
     SuiteCaseStatuses,
     ExampleOutputField,
+    FewShotExample,
     RefreshToken,
     SpanKind,
     SyncedPrompt,
@@ -245,6 +250,19 @@ class ToolCatalogStore(Protocol):
         the number of tool rows deleted."""
         ...
 
+    async def list_tools(self, *, limit: int, offset: int) -> tuple[Sequence[AiTool], bool]:
+        """Paginated browse of the whole catalog for `/admin`'s Tools list —
+        distinct from `retrieve` (domain-filtered, embedding-ranked, names
+        only). Newest first."""
+        ...
+
+    async def get_tool(self, name: str) -> AiTool | None: ...
+
+    async def exemplars_for_tool(self, tool_name: str) -> Sequence[AiToolExemplar]:
+        """A tool's Layer-2 exemplars — the `/admin` Tools detail view joins
+        these onto `get_tool`'s row."""
+        ...
+
 
 class ToolDomainCatalogStore(Protocol):
     """Contract for the Layer-1 domain catalog (`storages.postgres.
@@ -291,6 +309,19 @@ class ToolDomainCatalogStore(Protocol):
         """Delete catalog rows whose `domain_id` is not in `keep_domain_ids`
         (domains removed from the code), along with their orphaned exemplars.
         Returns the number of domain rows deleted."""
+        ...
+
+    async def list_domains(self) -> Sequence[AiToolDomain]:
+        """Every catalogued domain for `/admin`'s Tool domains list — one row
+        per `ToolDomain`, small enough to return unpaginated, same shape as
+        `PromptCatalogStore.list_prompts`."""
+        ...
+
+    async def get_domain(self, domain_id: str) -> AiToolDomain | None: ...
+
+    async def exemplars_for_domain(self, domain_id: str) -> Sequence[AiToolDomainExemplar]:
+        """A domain's Layer-1a exemplars — the `/admin` Tool domains detail
+        view joins these onto `get_domain`'s row."""
         ...
 
 
@@ -367,6 +398,16 @@ class FewShotExampleStore(Protocol):
         """Delete bank rows whose `key` is not in `keep_keys` (examples
         removed from the code). Returns the number of rows deleted."""
         ...
+
+    async def list_examples(
+        self, *, limit: int, offset: int
+    ) -> tuple[Sequence[FewShotExample], bool]:
+        """Paginated browse of the whole bank for `/admin`'s Few-shot
+        examples list — distinct from `retrieve` (embedding-ranked). Newest
+        first."""
+        ...
+
+    async def get_example(self, key: str) -> FewShotExample | None: ...
 
 
 class EscalationStore(Protocol):

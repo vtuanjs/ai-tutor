@@ -1,0 +1,62 @@
+import { useState } from "react";
+import { Alert, Flex, Tag, Typography } from "antd";
+import type { ColumnsType } from "antd/es/table";
+import BaseTable from "../../../components/common/BaseTable";
+import type { ToolSummary } from "../../../lib/types";
+import { useTools } from "../_logic/useTools";
+import ToolDetailDrawer from "./ToolDetailDrawer";
+
+// Read-only browser for the synced tool catalog (`just sync-tools`) —
+// tools.TOOL_REGISTRY stays the runtime source of truth (2-layer tool
+// routing, ADR 0002); editing a tool is still a code change + resync, not
+// done here.
+export default function ToolsTab() {
+  const { items, hasMore, loading, error, offset, pageSize, goToPage } = useTools();
+  const [openName, setOpenName] = useState<string | null>(null);
+
+  const columns: ColumnsType<ToolSummary> = [
+    { title: "Name", dataIndex: "name", width: 220 },
+    {
+      title: "Domain",
+      dataIndex: "domain_id",
+      width: 140,
+      render: (value: string) => <Tag>{value}</Tag>,
+    },
+    { title: "Description", dataIndex: "description", ellipsis: true },
+    {
+      title: "Last updated",
+      dataIndex: "updated_at",
+      width: 180,
+      render: (value: string) => new Date(value).toLocaleString(),
+    },
+  ];
+
+  return (
+    <Flex vertical gap={16}>
+      <Typography.Title level={3} style={{ margin: 0 }}>
+        Tools
+      </Typography.Title>
+      {error && <Alert type="error" message={error} showIcon />}
+
+      <BaseTable<ToolSummary>
+        rowKey="name"
+        loading={loading}
+        columns={columns}
+        dataSource={items}
+        paging={{
+          offset,
+          pageSize,
+          hasMore,
+          itemCount: items.length,
+          onPageChange: goToPage,
+        }}
+        onRow={(record) => ({
+          onClick: () => setOpenName(record.name),
+          style: { cursor: "pointer" },
+        })}
+      />
+
+      <ToolDetailDrawer name={openName} onClose={() => setOpenName(null)} />
+    </Flex>
+  );
+}

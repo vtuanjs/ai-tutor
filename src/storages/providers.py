@@ -129,6 +129,32 @@ async def get_eval_run_store_dep(
     return PostgresEvalRunStore(session)
 
 
+async def get_tool_catalog_store_dep(
+    session: AsyncSession = Depends(get_session),
+) -> ToolCatalogStore:
+    """Request-scoped `ToolCatalogStore` for the `/admin` Tools list/detail —
+    ordinary `Depends(get_session)` shape, like `get_prompt_catalog_store_dep`.
+    The router/sync path uses the `get_tool_catalog_store` context manager
+    below instead, having no ambient request session."""
+    return PostgresToolCatalogStore(session)
+
+
+async def get_tool_domain_catalog_store_dep(
+    session: AsyncSession = Depends(get_session),
+) -> ToolDomainCatalogStore:
+    """Request-scoped `ToolDomainCatalogStore` for the `/admin` Tool domains
+    list/detail — same shape as `get_tool_catalog_store_dep`."""
+    return PostgresToolDomainCatalogStore(session)
+
+
+async def get_few_shot_example_store_dep(
+    session: AsyncSession = Depends(get_session),
+) -> FewShotExampleStore:
+    """Request-scoped `FewShotExampleStore` for the `/admin` Few-shot
+    examples list/detail — same shape as `get_tool_catalog_store_dep`."""
+    return PostgresFewShotExampleStore(session)
+
+
 async def get_object_store() -> ObjectStore:
     return RustfsObjectStore(get_boto_session())
 

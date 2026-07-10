@@ -198,6 +198,71 @@ export interface PromptDetail extends PromptSummary {
   prompt: string;
 }
 
+// Admin tool-catalog types (read-only) — mirror ai_tutor.api.schemas'
+// ToolExemplarSummary/ToolSummary/ToolDetail/ToolPage/ToolDomainSummary/
+// ToolDomainDetail. `just sync-tools` stays the runtime source of truth.
+export interface ToolExemplarSummary {
+  id: string;
+  exemplar_text: string;
+}
+
+export interface ToolSummary {
+  id: number;
+  name: string;
+  domain_id: string;
+  description: string;
+  content_hash: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ToolDetail extends ToolSummary {
+  tool_schema: Record<string, unknown>;
+  tool_metadata: Record<string, unknown>;
+  exemplars: ToolExemplarSummary[];
+}
+
+export interface ToolPage {
+  items: ToolSummary[];
+  has_more: boolean;
+}
+
+export interface ToolDomainSummary {
+  id: string;
+  description: string;
+  catalog_hash: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ToolDomainDetail extends ToolDomainSummary {
+  exemplars: ToolExemplarSummary[];
+}
+
+// Admin few-shot example types (read-only) — mirror ai_tutor.api.schemas'
+// FewShotExampleSummary/FewShotExampleDetail/FewShotExamplePage. `just
+// sync-examples` stays the runtime source of truth.
+export interface FewShotExampleSummary {
+  id: string;
+  key: string;
+  question: string;
+  has_hint: boolean;
+  has_solution: boolean;
+  content_hash: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface FewShotExampleDetail extends FewShotExampleSummary {
+  hint_output: Record<string, unknown> | null;
+  solution_output: Record<string, unknown> | null;
+}
+
+export interface FewShotExamplePage {
+  items: FewShotExampleSummary[];
+  has_more: boolean;
+}
+
 export interface TriggerEvalRunRequest {
   suite_id: string;
   model?: string | null;

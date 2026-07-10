@@ -1,11 +1,14 @@
 import {
   AlertOutlined,
+  ApartmentOutlined,
+  BulbOutlined,
   ClockCircleOutlined,
   ExperimentOutlined,
   FileTextOutlined,
   LogoutOutlined,
   NodeIndexOutlined,
   RollbackOutlined,
+  ToolOutlined,
 } from "@ant-design/icons";
 import { Button, Flex, Layout, Menu, Typography } from "antd";
 import type { MenuProps } from "antd";
@@ -26,8 +29,11 @@ const NAV_ITEMS: MenuProps["items"] = [
   { key: "/admin/evaluate", icon: <ExperimentOutlined />, label: "Evaluations" },
   { key: "tools", label: "Tools", type: "group" },
   { key: "/admin/escalations", icon: <AlertOutlined />, label: "Escalations" },
-  { key: "content", label: "Content", type: "group" },
+  { key: "prompt-management", label: "Prompt management", type: "group" },
   { key: "/admin/prompts", icon: <FileTextOutlined />, label: "Prompts" },
+  { key: "/admin/few-shot-examples", icon: <BulbOutlined />, label: "Few-shot examples" },
+  { key: "/admin/tools", icon: <ToolOutlined />, label: "Tools" },
+  { key: "/admin/tool-domains", icon: <ApartmentOutlined />, label: "Tool domains" },
 ];
 
 function selectedKeyFor(pathname: string): string {

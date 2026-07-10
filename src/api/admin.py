@@ -32,6 +32,9 @@ from api.schemas import (
     EvalRunPage,
     EvalRunSummary,
     EvalSuiteSummary,
+    FewShotExampleDetail,
+    FewShotExamplePage,
+    FewShotExampleSummary,
     PromptDetail,
     PromptSummary,
     ScoreSummary,
@@ -40,6 +43,12 @@ from api.schemas import (
     SessionSummary,
     SpanPage,
     SpanSummary,
+    ToolDetail,
+    ToolDomainDetail,
+    ToolDomainSummary,
+    ToolExemplarSummary,
+    ToolPage,
+    ToolSummary,
     TriggerEvalRunRequest,
     UpdateEscalationRequest,
 )
@@ -54,9 +63,12 @@ from storages import (
     EvalCatalogStore,
     EvalRun,
     EvalRunStore,
+    FewShotExampleStore,
     PromptCatalogStore,
     SessionStore,
     SpanKind,
+    ToolCatalogStore,
+    ToolDomainCatalogStore,
     ToolEscalation,
     TraceSession,
     TraceSessionKind,
@@ -66,8 +78,11 @@ from storages import (
     get_escalation_store_dep,
     get_eval_catalog_store_dep,
     get_eval_run_store_dep,
+    get_few_shot_example_store_dep,
     get_prompt_catalog_store_dep,
     get_session_store_dep,
+    get_tool_catalog_store_dep,
+    get_tool_domain_catalog_store_dep,
     get_trace_store_dep,
     get_user_store,
 )
@@ -83,6 +98,9 @@ _SUITE_NOT_FOUND = HTTPException(status.HTTP_404_NOT_FOUND, detail="Eval suite n
 _PROMPT_NOT_FOUND = HTTPException(status.HTTP_404_NOT_FOUND, detail="Prompt not found")
 _RUN_NOT_FOUND = HTTPException(status.HTTP_404_NOT_FOUND, detail="Eval run not found")
 _SESSION_NOT_FOUND = HTTPException(status.HTTP_404_NOT_FOUND, detail="Session not found")
+_TOOL_NOT_FOUND = HTTPException(status.HTTP_404_NOT_FOUND, detail="Tool not found")
+_TOOL_DOMAIN_NOT_FOUND = HTTPException(status.HTTP_404_NOT_FOUND, detail="Tool domain not found")
+_EXAMPLE_NOT_FOUND = HTTPException(status.HTTP_404_NOT_FOUND, detail="Few-shot example not found")
 
 # Default page size for the admin escalation list, mirroring
 # `service.DEFAULT_THREAD_LIST_LIMIT`'s role for the chat sidebar.
@@ -91,6 +109,8 @@ DEFAULT_EVAL_RUN_LIST_LIMIT = 20
 DEFAULT_EVAL_CASE_LIST_LIMIT = 20
 DEFAULT_SESSION_LIST_LIMIT = 20
 DEFAULT_SPAN_LIST_LIMIT = 50
+DEFAULT_TOOL_LIST_LIMIT = 50
+DEFAULT_EXAMPLE_LIST_LIMIT = 20
 
 
 def _to_detail(row: ToolEscalation) -> EscalationDetail:
@@ -179,6 +199,95 @@ async def get_prompt(
     if row is None:
         raise _PROMPT_NOT_FOUND
     return PromptDetail.model_validate(row, from_attributes=True)
+
+
+@router.get("/tools", response_model=ToolPage)
+async def list_tools(
+    limit: int = Query(DEFAULT_TOOL_LIST_LIMIT, ge=1, le=200),
+    offset: int = Query(0, ge=0),
+    store: ToolCatalogStore = Depends(get_tool_catalog_store_dep),
+) -> ToolPage:
+    rows, has_more = await store.list_tools(limit=limit, offset=offset)
+    items = [ToolSummary.model_validate(row, from_attributes=True) for row in rows]
+    return ToolPage(items=items, has_more=has_more)
+
+
+@router.get("/tools/{name}", response_model=ToolDetail)
+async def get_tool(
+    name: str,
+    store: ToolCatalogStore = Depends(get_tool_catalog_store_dep),
+) -> ToolDetail:
+    row = await store.get_tool(name)
+    if row is None:
+        raise _TOOL_NOT_FOUND
+    exemplars = await store.exemplars_for_tool(name)
+    return ToolDetail(
+        **ToolSummary.model_validate(row, from_attributes=True).model_dump(),
+        tool_schema=row.tool_schema,
+        tool_metadata=row.tool_metadata,
+        exemplars=[ToolExemplarSummary.model_validate(e, from_attributes=True) for e in exemplars],
+    )
+
+
+@router.get("/tool-domains", response_model=list[ToolDomainSummary])
+async def list_tool_domains(
+    store: ToolDomainCatalogStore = Depends(get_tool_domain_catalog_store_dep),
+) -> list[ToolDomainSummary]:
+    rows = await store.list_domains()
+    return [ToolDomainSummary.model_validate(row, from_attributes=True) for row in rows]
+
+
+@router.get("/tool-domains/{domain_id}", response_model=ToolDomainDetail)
+async def get_tool_domain(
+    domain_id: str,
+    store: ToolDomainCatalogStore = Depends(get_tool_domain_catalog_store_dep),
+) -> ToolDomainDetail:
+    row = await store.get_domain(domain_id)
+    if row is None:
+        raise _TOOL_DOMAIN_NOT_FOUND
+    exemplars = await store.exemplars_for_domain(domain_id)
+    return ToolDomainDetail(
+        **ToolDomainSummary.model_validate(row, from_attributes=True).model_dump(),
+        exemplars=[ToolExemplarSummary.model_validate(e, from_attributes=True) for e in exemplars],
+    )
+
+
+def _to_example_summary(row) -> FewShotExampleSummary:
+    return FewShotExampleSummary(
+        id=row.id,
+        key=row.key,
+        question=row.question,
+        has_hint=row.hint_output is not None,
+        has_solution=row.solution_output is not None,
+        content_hash=row.content_hash,
+        created_at=row.created_at,
+        updated_at=row.updated_at,
+    )
+
+
+@router.get("/examples", response_model=FewShotExamplePage)
+async def list_examples(
+    limit: int = Query(DEFAULT_EXAMPLE_LIST_LIMIT, ge=1, le=200),
+    offset: int = Query(0, ge=0),
+    store: FewShotExampleStore = Depends(get_few_shot_example_store_dep),
+) -> FewShotExamplePage:
+    rows, has_more = await store.list_examples(limit=limit, offset=offset)
+    return FewShotExamplePage(items=[_to_example_summary(row) for row in rows], has_more=has_more)
+
+
+@router.get("/examples/{key}", response_model=FewShotExampleDetail)
+async def get_example(
+    key: str,
+    store: FewShotExampleStore = Depends(get_few_shot_example_store_dep),
+) -> FewShotExampleDetail:
+    row = await store.get_example(key)
+    if row is None:
+        raise _EXAMPLE_NOT_FOUND
+    return FewShotExampleDetail(
+        **_to_example_summary(row).model_dump(),
+        hint_output=row.hint_output,
+        solution_output=row.solution_output,
+    )
 
 
 @router.get("/evals/models", response_model=EvalModelsResponse)
