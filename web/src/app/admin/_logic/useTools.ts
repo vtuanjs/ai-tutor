@@ -4,25 +4,32 @@ import type { ToolDetail, ToolPage, ToolSummary } from "../../../lib/types";
 
 const PAGE_SIZE = 20;
 
+interface Filters {
+  domainId: string | null;
+  search: string | null;
+}
+
 // Loads a page of the synced tool catalog (`just sync-tools`) for the Tools
-// tab, re-fetching whenever the page offset changes. Mirrors the backend's
-// limit/offset + has_more contract (api.admin.list_tools), same shape as
-// useEscalations. Read-only: tools.TOOL_REGISTRY stays the runtime source of
-// truth.
+// tab, re-fetching whenever the domain/search filters or the page offset
+// change. Mirrors the backend's limit/offset + has_more contract
+// (api.admin.list_tools), same shape as useEscalations. Read-only:
+// tools.TOOL_REGISTRY stays the runtime source of truth.
 export function useTools() {
   const [items, setItems] = useState<ToolSummary[]>([]);
   const [hasMore, setHasMore] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [offset, setOffset] = useState(0);
+  const [filters, setFilters] = useState<Filters>({ domainId: null, search: null });
 
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);
+    const params = new URLSearchParams({ limit: String(PAGE_SIZE), offset: String(offset) });
+    if (filters.domainId) params.set("domain_id", filters.domainId);
+    if (filters.search) params.set("search", filters.search);
     try {
-      const page = await getJSON<ToolPage>(
-        `/admin/tools?limit=${PAGE_SIZE}&offset=${offset}`
-      );
+      const page = await getJSON<ToolPage>(`/admin/tools?${params.toString()}`);
       setItems(page.items);
       setHasMore(page.has_more);
     } catch (err) {
@@ -30,11 +37,21 @@ export function useTools() {
     } finally {
       setLoading(false);
     }
-  }, [offset]);
+  }, [offset, filters]);
 
   useEffect(() => {
     load();
   }, [load]);
+
+  function setDomainFilter(domainId: string | null) {
+    setOffset(0);
+    setFilters((f) => ({ ...f, domainId }));
+  }
+
+  function setSearchFilter(search: string | null) {
+    setOffset(0);
+    setFilters((f) => ({ ...f, search }));
+  }
 
   return {
     items,
@@ -43,6 +60,9 @@ export function useTools() {
     error,
     offset,
     pageSize: PAGE_SIZE,
+    filters,
+    setDomainFilter,
+    setSearchFilter,
     goToPage: (page: number) => setOffset((page - 1) * PAGE_SIZE),
     reload: load,
   };

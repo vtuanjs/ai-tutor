@@ -1,9 +1,10 @@
 import { useState } from "react";
-import { Alert, Flex, Tag, Typography } from "antd";
+import { Alert, Flex, Input, Select, Tag, Typography } from "antd";
 import type { ColumnsType } from "antd/es/table";
 import BaseTable from "../../../components/common/BaseTable";
 import type { ToolSummary } from "../../../lib/types";
 import { useTools } from "../_logic/useTools";
+import { useToolDomains } from "../_logic/useToolDomains";
 import ToolDetailDrawer from "./ToolDetailDrawer";
 
 // Read-only browser for the synced tool catalog (`just sync-tools`) —
@@ -11,7 +12,19 @@ import ToolDetailDrawer from "./ToolDetailDrawer";
 // routing, ADR 0002); editing a tool is still a code change + resync, not
 // done here.
 export default function ToolsTab() {
-  const { items, hasMore, loading, error, offset, pageSize, goToPage } = useTools();
+  const {
+    items,
+    hasMore,
+    loading,
+    error,
+    offset,
+    pageSize,
+    filters,
+    setDomainFilter,
+    setSearchFilter,
+    goToPage,
+  } = useTools();
+  const { domains } = useToolDomains();
   const [openName, setOpenName] = useState<string | null>(null);
 
   const columns: ColumnsType<ToolSummary> = [
@@ -36,6 +49,25 @@ export default function ToolsTab() {
       <Typography.Title level={3} style={{ margin: 0 }}>
         Tools
       </Typography.Title>
+
+      <Flex gap={12} wrap="wrap">
+        <Select
+          allowClear
+          placeholder="Filter by domain"
+          style={{ minWidth: 180 }}
+          value={filters.domainId ?? undefined}
+          options={domains.map((domain) => ({ value: domain.id, label: domain.id }))}
+          onChange={(value) => setDomainFilter((value as string) ?? null)}
+        />
+        <Input.Search
+          allowClear
+          placeholder="Search name or description"
+          style={{ minWidth: 260 }}
+          defaultValue={filters.search ?? undefined}
+          onSearch={(value) => setSearchFilter(value.trim() || null)}
+        />
+      </Flex>
+
       {error && <Alert type="error" message={error} showIcon />}
 
       <BaseTable<ToolSummary>

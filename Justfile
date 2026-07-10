@@ -87,24 +87,25 @@ seed-down:
 db-makeseed name:
     goose -dir db/seed -s create {{name}} sql
 
-# Start the local ollama server in the background and pull the given model(s) (space-separated)
-ollama-up models="qwen3:4b":
-    #!/usr/bin/env bash
-    set -euo pipefail
-    mise exec -- ollama serve > /tmp/ollama-serve.log 2>&1 &
-    disown
-    sleep 2
-    for model in {{models}}; do
-        mise exec -- ollama pull "$model"
-    done
-
-# Stop the local ollama server
-ollama-down:
-    pkill -f "ollama serve" || true
-
 # Run the FastAPI app on :3000 (--reload)
 dev:
+    just db-migrate
+    just seed
+    just sync-tools
+    just sync-examples
+    just sync-evals
+    just sync-prompts
     uv run uvicorn api.app:app --reload --port 3000
+
+# Run the Celery worker that executes admin-triggered eval-run cases
+# (evals.tasks) in the foreground — `just up` already starts one in
+# the background automatically; use this to restart it standalone (e.g. after
+# it crashed) without tearing down the rest of `just up`. Needs Redis +
+# Postgres (`just up`) + REDIS_URL set. --pool=solo avoids prefork/asyncpg-
+# across-fork edge cases for this low-volume, occasional-run use case.
+eval-worker:
+    uv run celery -A evals.tasks worker --loglevel=info --pool=solo
+
 
 # Vite dev server for the React+antd web UI on :8000 (hot reload; calls the
 # backend on :3000 directly — run `just dev` alongside)
@@ -146,15 +147,6 @@ eval model="" judge_model="" case="":
         CIRCUIT_FAILURE_THRESHOLD="${CIRCUIT_FAILURE_THRESHOLD:-1}" \
         EVAL_MODEL="{{model}}" EVAL_JUDGE_MODEL="{{judge_model}}" EVAL_CASE="{{case}}" \
         uv run python -m evals
-
-# Run the Celery worker that executes admin-triggered eval-run cases
-# (evals.tasks) in the foreground — `just up` already starts one in
-# the background automatically; use this to restart it standalone (e.g. after
-# it crashed) without tearing down the rest of `just up`. Needs Redis +
-# Postgres (`just up`) + REDIS_URL set. --pool=solo avoids prefork/asyncpg-
-# across-fork edge cases for this low-volume, occasional-run use case.
-eval-worker:
-    uv run celery -A evals.tasks worker --loglevel=info --pool=solo
 
 # Stress-test one domain's tool domain against the live model chain — run
 # this whenever you add a tool that could plausibly be confused with an

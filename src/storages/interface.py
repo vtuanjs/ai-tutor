@@ -250,10 +250,18 @@ class ToolCatalogStore(Protocol):
         the number of tool rows deleted."""
         ...
 
-    async def list_tools(self, *, limit: int, offset: int) -> tuple[Sequence[AiTool], bool]:
-        """Paginated browse of the whole catalog for `/admin`'s Tools list —
-        distinct from `retrieve` (domain-filtered, embedding-ranked, names
-        only). Newest first."""
+    async def list_tools(
+        self,
+        *,
+        domain_id: str | None = None,
+        search: str | None = None,
+        limit: int,
+        offset: int,
+    ) -> tuple[Sequence[AiTool], bool]:
+        """Paginated, filterable browse of the whole catalog for `/admin`'s
+        Tools list — distinct from `retrieve` (domain-filtered, embedding-
+        ranked, names only). `search` matches `name`/`description`
+        case-insensitively. Newest first."""
         ...
 
     async def get_tool(self, name: str) -> AiTool | None: ...
@@ -400,11 +408,19 @@ class FewShotExampleStore(Protocol):
         ...
 
     async def list_examples(
-        self, *, limit: int, offset: int
+        self,
+        *,
+        has_hint: bool | None = None,
+        has_solution: bool | None = None,
+        search: str | None = None,
+        limit: int,
+        offset: int,
     ) -> tuple[Sequence[FewShotExample], bool]:
-        """Paginated browse of the whole bank for `/admin`'s Few-shot
-        examples list — distinct from `retrieve` (embedding-ranked). Newest
-        first."""
+        """Paginated, filterable browse of the whole bank for `/admin`'s
+        Few-shot examples list — distinct from `retrieve` (embedding-ranked).
+        `has_hint`/`has_solution` filter on whether that output column is
+        populated; `search` matches `key`/`question` case-insensitively.
+        Newest first."""
         ...
 
     async def get_example(self, key: str) -> FewShotExample | None: ...

@@ -203,11 +203,15 @@ async def get_prompt(
 
 @router.get("/tools", response_model=ToolPage)
 async def list_tools(
+    domain_id: str | None = Query(None),
+    search: str | None = Query(None),
     limit: int = Query(DEFAULT_TOOL_LIST_LIMIT, ge=1, le=200),
     offset: int = Query(0, ge=0),
     store: ToolCatalogStore = Depends(get_tool_catalog_store_dep),
 ) -> ToolPage:
-    rows, has_more = await store.list_tools(limit=limit, offset=offset)
+    rows, has_more = await store.list_tools(
+        domain_id=domain_id, search=search, limit=limit, offset=offset
+    )
     items = [ToolSummary.model_validate(row, from_attributes=True) for row in rows]
     return ToolPage(items=items, has_more=has_more)
 
@@ -267,11 +271,16 @@ def _to_example_summary(row) -> FewShotExampleSummary:
 
 @router.get("/examples", response_model=FewShotExamplePage)
 async def list_examples(
+    has_hint: bool | None = Query(None),
+    has_solution: bool | None = Query(None),
+    search: str | None = Query(None),
     limit: int = Query(DEFAULT_EXAMPLE_LIST_LIMIT, ge=1, le=200),
     offset: int = Query(0, ge=0),
     store: FewShotExampleStore = Depends(get_few_shot_example_store_dep),
 ) -> FewShotExamplePage:
-    rows, has_more = await store.list_examples(limit=limit, offset=offset)
+    rows, has_more = await store.list_examples(
+        has_hint=has_hint, has_solution=has_solution, search=search, limit=limit, offset=offset
+    )
     return FewShotExamplePage(items=[_to_example_summary(row) for row in rows], has_more=has_more)
 
 

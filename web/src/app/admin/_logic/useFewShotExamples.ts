@@ -8,26 +8,45 @@ import type {
 
 const PAGE_SIZE = 20;
 
+// "all" leaves the field unfiltered; "yes"/"no" map to the backend's
+// has_hint/has_solution boolean query params.
+export type CoverageFilter = "all" | "yes" | "no";
+
+interface Filters {
+  hasHint: CoverageFilter;
+  hasSolution: CoverageFilter;
+  search: string | null;
+}
+
 // Loads a page of the synced few-shot example bank (`just sync-examples`)
-// for the Few-shot examples tab, re-fetching whenever the page offset
-// changes. Mirrors the backend's limit/offset + has_more contract
-// (api.admin.list_examples), same shape as useEscalations/useTools.
-// Read-only: data/few_shot_examples/*/*.yaml stays the runtime source of
-// truth.
+// for the Few-shot examples tab, re-fetching whenever the coverage/search
+// filters or the page offset change. Mirrors the backend's limit/offset +
+// has_more contract (api.admin.list_examples), same shape as
+// useEscalations/useTools. Read-only: data/few_shot_examples/*/*.yaml stays
+// the runtime source of truth.
 export function useFewShotExamples() {
   const [items, setItems] = useState<FewShotExampleSummary[]>([]);
   const [hasMore, setHasMore] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [offset, setOffset] = useState(0);
+  const [filters, setFilters] = useState<Filters>({
+    hasHint: "all",
+    hasSolution: "all",
+    search: null,
+  });
 
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);
+    const params = new URLSearchParams({ limit: String(PAGE_SIZE), offset: String(offset) });
+    if (filters.hasHint !== "all") params.set("has_hint", String(filters.hasHint === "yes"));
+    if (filters.hasSolution !== "all") {
+      params.set("has_solution", String(filters.hasSolution === "yes"));
+    }
+    if (filters.search) params.set("search", filters.search);
     try {
-      const page = await getJSON<FewShotExamplePage>(
-        `/admin/examples?limit=${PAGE_SIZE}&offset=${offset}`
-      );
+      const page = await getJSON<FewShotExamplePage>(`/admin/examples?${params.toString()}`);
       setItems(page.items);
       setHasMore(page.has_more);
     } catch (err) {
@@ -35,11 +54,26 @@ export function useFewShotExamples() {
     } finally {
       setLoading(false);
     }
-  }, [offset]);
+  }, [offset, filters]);
 
   useEffect(() => {
     load();
   }, [load]);
+
+  function setHasHintFilter(hasHint: CoverageFilter) {
+    setOffset(0);
+    setFilters((f) => ({ ...f, hasHint }));
+  }
+
+  function setHasSolutionFilter(hasSolution: CoverageFilter) {
+    setOffset(0);
+    setFilters((f) => ({ ...f, hasSolution }));
+  }
+
+  function setSearchFilter(search: string | null) {
+    setOffset(0);
+    setFilters((f) => ({ ...f, search }));
+  }
 
   return {
     items,
@@ -48,6 +82,10 @@ export function useFewShotExamples() {
     error,
     offset,
     pageSize: PAGE_SIZE,
+    filters,
+    setHasHintFilter,
+    setHasSolutionFilter,
+    setSearchFilter,
     goToPage: (page: number) => setOffset((page - 1) * PAGE_SIZE),
     reload: load,
   };

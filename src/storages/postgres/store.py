@@ -535,10 +535,25 @@ class PostgresToolCatalogStore:
         ranked = sorted(best.items(), key=lambda kv: kv[1], reverse=True)
         return [name for name, _ in ranked[:limit]]
 
-    async def list_tools(self, *, limit: int, offset: int) -> tuple[Sequence[AiTool], bool]:
+    async def list_tools(
+        self,
+        *,
+        domain_id: str | None = None,
+        search: str | None = None,
+        limit: int,
+        offset: int,
+    ) -> tuple[Sequence[AiTool], bool]:
         # Same limit+1 pagination trick as `PostgresEscalationStore.list_all`.
+        # `.ilike` is dialect-agnostic (compiles to `lower(...) LIKE lower(...)`
+        # on SQLite), same as `PostgresSessionStore.list`'s `user_email` filter.
+        stmt = select(AiTool)
+        if domain_id is not None:
+            stmt = stmt.where(AiTool.domain_id == domain_id)
+        if search is not None:
+            pattern = f"%{search}%"
+            stmt = stmt.where(sa.or_(AiTool.name.ilike(pattern), AiTool.description.ilike(pattern)))
         result = await self._session.exec(
-            select(AiTool).order_by(sa.desc(AiTool.created_at)).limit(limit + 1).offset(offset)
+            stmt.order_by(sa.desc(AiTool.created_at)).limit(limit + 1).offset(offset)
         )
         rows = result.all()
         return rows[:limit], len(rows) > limit
@@ -835,13 +850,34 @@ class PostgresFewShotExampleStore:
         ]
 
     async def list_examples(
-        self, *, limit: int, offset: int
+        self,
+        *,
+        has_hint: bool | None = None,
+        has_solution: bool | None = None,
+        search: str | None = None,
+        limit: int,
+        offset: int,
     ) -> tuple[Sequence[FewShotExample], bool]:
+        stmt = select(FewShotExample)
+        if has_hint is not None:
+            stmt = stmt.where(
+                FewShotExample.hint_output.is_not(None)
+                if has_hint
+                else FewShotExample.hint_output.is_(None)
+            )
+        if has_solution is not None:
+            stmt = stmt.where(
+                FewShotExample.solution_output.is_not(None)
+                if has_solution
+                else FewShotExample.solution_output.is_(None)
+            )
+        if search is not None:
+            pattern = f"%{search}%"
+            stmt = stmt.where(
+                sa.or_(FewShotExample.key.ilike(pattern), FewShotExample.question.ilike(pattern))
+            )
         result = await self._session.exec(
-            select(FewShotExample)
-            .order_by(sa.desc(FewShotExample.created_at))
-            .limit(limit + 1)
-            .offset(offset)
+            stmt.order_by(sa.desc(FewShotExample.created_at)).limit(limit + 1).offset(offset)
         )
         rows = result.all()
         return rows[:limit], len(rows) > limit

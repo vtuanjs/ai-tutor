@@ -10,11 +10,14 @@ from storages.postgres.store import (
 )
 
 
-async def _seed_tool(session_factory, *, name="add", domain_id="math"):
+async def _seed_tool(session_factory, *, name="add", domain_id="math", description=None):
     async with session_factory() as session:
         store = PostgresToolCatalogStore(session)
         await store.upsert(
-            name=name, domain_id=domain_id, description="adds two numbers", schema_json={}
+            name=name,
+            domain_id=domain_id,
+            description=description or f"a tool named {name}",
+            schema_json={},
         )
         await store.replace_exemplars(
             tool_name=name, domain_id=domain_id, exemplars=[("2 + 2", None)]
@@ -66,6 +69,22 @@ class TestTools:
         response = await client.get("/admin/tools/does-not-exist", headers=admin_headers)
         assert response.status_code == 404
 
+    async def test_list_tools_filters_by_domain(self, client, admin_headers, db_session_factory):
+        await _seed_tool(db_session_factory, name="add", domain_id="math")
+        await _seed_tool(db_session_factory, name="upper", domain_id="text")
+        response = await client.get("/admin/tools?domain_id=text", headers=admin_headers)
+        assert response.status_code == 200
+        names = [item["name"] for item in response.json()["items"]]
+        assert names == ["upper"]
+
+    async def test_list_tools_filters_by_search(self, client, admin_headers, db_session_factory):
+        await _seed_tool(db_session_factory, name="add", domain_id="math")
+        await _seed_tool(db_session_factory, name="upper", domain_id="text")
+        response = await client.get("/admin/tools?search=ADD", headers=admin_headers)
+        assert response.status_code == 200
+        names = [item["name"] for item in response.json()["items"]]
+        assert names == ["add"]
+
 
 class TestToolDomains:
     async def test_list_tool_domains_requires_admin(self, client, auth_headers):
@@ -80,9 +99,7 @@ class TestToolDomains:
         assert len(body) == 1
         assert body[0]["id"] == "math"
 
-    async def test_get_tool_domain_joins_exemplars(
-        self, client, admin_headers, db_session_factory
-    ):
+    async def test_get_tool_domain_joins_exemplars(self, client, admin_headers, db_session_factory):
         await _seed_domain(db_session_factory)
         response = await client.get("/admin/tool-domains/math", headers=admin_headers)
         assert response.status_code == 200
@@ -121,3 +138,35 @@ class TestFewShotExamples:
     async def test_get_missing_example_404s(self, client, admin_headers):
         response = await client.get("/admin/examples/does-not-exist", headers=admin_headers)
         assert response.status_code == 404
+
+    async def test_list_examples_filters_by_has_solution(
+        self, client, admin_headers, db_session_factory
+    ):
+        await _seed_example(db_session_factory, key="hint_only")
+        async with db_session_factory() as session:
+            await PostgresFewShotExampleStore(session).upsert(
+                key="solution_only",
+                question="What is 3 + 3?",
+                hint_output=None,
+                solution_output={"overview": "o", "steps": ["s"], "final_answer": "6"},
+                embedding=None,
+            )
+        response = await client.get("/admin/examples?has_solution=true", headers=admin_headers)
+        assert response.status_code == 200
+        keys = [item["key"] for item in response.json()["items"]]
+        assert keys == ["solution_only"]
+
+    async def test_list_examples_filters_by_search(self, client, admin_headers, db_session_factory):
+        await _seed_example(db_session_factory, key="add_example")
+        async with db_session_factory() as session:
+            await PostgresFewShotExampleStore(session).upsert(
+                key="other_example",
+                question="What is the capital of France?",
+                hint_output={"hints": ["think geography"]},
+                solution_output=None,
+                embedding=None,
+            )
+        response = await client.get("/admin/examples?search=capital", headers=admin_headers)
+        assert response.status_code == 200
+        keys = [item["key"] for item in response.json()["items"]]
+        assert keys == ["other_example"]
