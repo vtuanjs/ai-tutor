@@ -491,9 +491,14 @@ class SpanKind(StrEnum):
     cache (`ai_gateway.cache.KVCache`) without a model attempt;
     `SEMANTIC_CACHE_HIT` a reply served from the escalation embedding-
     similarity cache (`ai_gateway.cache.SemanticCache`) instead of a fresh
-    `EscalationModule` call; `TOOL_DOMAIN` the tool router's Layer 1a
-    embedding-ranked vector lookup (`ToolRouter._retrieve_domain_candidates`)
-    that narrows the query to candidate `ToolDomain`s."""
+    `EscalationModule` call; `AI_TOOL_DOMAIN_EXEMPLARS` the tool router's
+    Layer 1a embedding-ranked vector lookup over `AiToolDomainExemplar`
+    (`ToolRouter._retrieve_domain_candidates`) that narrows the query to
+    candidate `ToolDomain`s; `AI_TOOL_EXEMPLARS` the router's Layer 2
+    embedding-ranked vector lookup over `AiToolExemplar`
+    (`ToolRouter._retrieve`) that ranks tools within the confirmed domain;
+    `FEW_SHOT_EXEMPLARS` the few-shot example bank's embedding-ranked vector
+    lookup over `FewShotExample` (`ExampleRetriever.retrieve`)."""
 
     GATEWAY_CALL = "GATEWAY_CALL"
     MODEL_ATTEMPT = "MODEL_ATTEMPT"
@@ -501,7 +506,9 @@ class SpanKind(StrEnum):
     TOOL = "TOOL"
     KV_CACHE_HIT = "KV_CACHE_HIT"
     SEMANTIC_CACHE_HIT = "SEMANTIC_CACHE_HIT"
-    TOOL_DOMAIN = "TOOL_DOMAIN"
+    AI_TOOL_DOMAIN_EXEMPLARS = "AI_TOOL_DOMAIN_EXEMPLARS"
+    AI_TOOL_EXEMPLARS = "AI_TOOL_EXEMPLARS"
+    FEW_SHOT_EXEMPLARS = "FEW_SHOT_EXEMPLARS"
 
 
 class ScoreType(StrEnum):

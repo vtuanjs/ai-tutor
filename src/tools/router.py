@@ -215,7 +215,7 @@ class ToolRouter:
         # a model may hallucinate an id outside that set.
         return {g.value: g for g in candidates}.get(output.domain_id)
 
-    @observe(name="tool_domain_retrieval", kind=SpanKind.TOOL_DOMAIN)
+    @observe(name="tool_domain_retrieval", kind=SpanKind.AI_TOOL_DOMAIN_EXEMPLARS)
     async def _retrieve_domain_candidates(self, query: str) -> list[ToolDomain]:
         settings = get_tutor_settings()
         try:
@@ -239,6 +239,7 @@ class ToolRouter:
         update_current_span(metadata={"domain_candidates": [c.value for c in candidates]})
         return candidates
 
+    @observe(name="tool_exemplar_retrieval", kind=SpanKind.AI_TOOL_EXEMPLARS)
     async def _retrieve(self, query: str, domain: ToolDomain) -> list[str]:
         settings = get_tutor_settings()
         try:

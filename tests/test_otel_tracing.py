@@ -353,17 +353,22 @@ class TestToolRoutingSpanMetadata:
         async with sqlite_trace_store_factory() as store:
             spans = await store.spans_for_session(session_row.id)
         span = next(s for s in spans if s.name == "tool_routing_test")
-        assert span.attributes["metadata.tool_candidates"] == "['is_prime', 'calculate']"
         assert span.attributes["metadata.router_domain_id"] == "math"
         assert span.attributes["metadata.router_confidence"] == "0.9"
 
         # Layer 1a's own span (`_retrieve_domain_candidates` carries its own
-        # `@observe(kind=SpanKind.TOOL_DOMAIN)` now), not the outer span —
-        # the vector-search candidates it surfaces are logged where the
-        # lookup actually happened.
+        # `@observe(kind=SpanKind.AI_TOOL_DOMAIN_EXEMPLARS)` now), not the
+        # outer span — the vector-search candidates it surfaces are logged
+        # where the lookup actually happened.
         domain_span = next(s for s in spans if s.name == "tool_domain_retrieval")
-        assert domain_span.kind == SpanKind.TOOL_DOMAIN
+        assert domain_span.kind == SpanKind.AI_TOOL_DOMAIN_EXEMPLARS
         assert domain_span.attributes["metadata.domain_candidates"] == "['math', 'physics']"
+
+        # Layer 2 (`_retrieve`) now carries its own
+        # `@observe(kind=SpanKind.AI_TOOL_EXEMPLARS)` span too.
+        tool_span = next(s for s in spans if s.name == "tool_exemplar_retrieval")
+        assert tool_span.kind == SpanKind.AI_TOOL_EXEMPLARS
+        assert tool_span.attributes["metadata.tool_candidates"] == "['is_prime', 'calculate']"
 
 
 class TestSessionAssembly:

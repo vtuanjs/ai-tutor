@@ -18,7 +18,9 @@ from ai_gateway.embeddings import embed_text
 from examples.bank import ExampleSpec
 from modules.hint import HintOutput
 from modules.solution import SolutionOutput
+from observability.otel import observe
 from storages.interface import ExampleOutputField
+from storages.postgres.models import SpanKind
 from storages.providers import get_few_shot_example_store
 
 logger = logging.getLogger(__name__)
@@ -42,6 +44,7 @@ class ExampleRetriever:
     same way `ToolRouter` is, so a call site doesn't have to know the
     embedding/store plumbing."""
 
+    @observe(name="few_shot_example_retrieval", kind=SpanKind.FEW_SHOT_EXEMPLARS)
     async def retrieve(
         self, *, output_field: ExampleOutputField, question: str, limit: int = DEFAULT_EXAMPLE_LIMIT
     ) -> list[ExampleSpec]:
