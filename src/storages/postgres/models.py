@@ -669,9 +669,11 @@ class EvalSuite(SQLModel, table=True):
 
 class EvalCaseRow(SQLModel, table=True):
     """One synced `evals.runner.EvalCase`. Columns mirror that model;
-    `criteria` is a plain JSON list of criterion names. `case_id` is the
-    source case's own id (unique within a suite), `content_hash` scopes
-    incremental re-sync to the individual case."""
+    `criteria` is a plain JSON list of criterion names. `case_type` is
+    `evals.runner.CaseType`, derived (not authored) from `criteria` by
+    `evals.catalog._case_row`. `case_id` is the source case's own id (unique
+    within a suite), `content_hash` scopes incremental re-sync to the
+    individual case."""
 
     __tablename__ = "eval_cases"
 
@@ -684,6 +686,7 @@ class EvalCaseRow(SQLModel, table=True):
     expected_tool: str | None = Field(default=None)
     expected_tool_domain: str | None = Field(default=None)
     criteria: list[str] = Field(sa_column=Column(JSON, nullable=False))
+    case_type: str = Field(default="CODE_EVAL")
     content_hash: str = Field(default="")
 
 

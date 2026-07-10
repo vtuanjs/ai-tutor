@@ -3,7 +3,7 @@ import { ReloadOutlined } from "@ant-design/icons";
 import { Alert, Button, Flex, Select, Tag, Typography } from "antd";
 import type { ColumnsType } from "antd/es/table";
 import BaseTable from "../../../components/common/BaseTable";
-import type { EvalCaseStatusSummary, EvalCaseStatusValue } from "../../../lib/types";
+import type { EvalCaseStatusSummary, EvalCaseStatusValue, EvalCaseType } from "../../../lib/types";
 import { useEvalSuites } from "../_logic/useEvalSuites";
 import { useEvalCaseStatuses } from "../_logic/useEvalCaseStatuses";
 import { useEvalTrigger } from "../_logic/useEvalTrigger";
@@ -22,6 +22,16 @@ const CASE_STATUS_LABELS: Record<EvalCaseStatusValue, string> = {
   RUNNING: "In progress",
   PASSED: "Passed",
   FAILED: "Failed",
+};
+
+const CASE_TYPE_COLORS: Record<EvalCaseType, string> = {
+  LLM_EVAL: "purple",
+  CODE_EVAL: "blue",
+};
+
+const CASE_TYPE_LABELS: Record<EvalCaseType, string> = {
+  LLM_EVAL: "LLM eval",
+  CODE_EVAL: "Code eval",
 };
 
 // Test-case-first Evaluate view: pick a suite, see every test case with its
@@ -80,6 +90,14 @@ export default function EvaluateTab() {
       title: "Criteria",
       dataIndex: "criteria",
       render: (criteria: string[]) => criteria.map((c) => <Tag key={c}>{c}</Tag>),
+    },
+    {
+      title: "Type",
+      dataIndex: "case_type",
+      width: 110,
+      render: (caseType: EvalCaseType) => (
+        <Tag color={CASE_TYPE_COLORS[caseType]}>{CASE_TYPE_LABELS[caseType]}</Tag>
+      ),
     },
     {
       title: "Status",

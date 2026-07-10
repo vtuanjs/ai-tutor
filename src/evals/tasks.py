@@ -21,7 +21,7 @@ admin-triggered `POST /admin/evals/runs/{run_id}/reconcile` manual retry.
 import asyncio
 import concurrent.futures
 import logging
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 from celery import Celery
 
@@ -45,6 +45,44 @@ EVAL_RUN_STALE_AFTER = timedelta(minutes=15)
 # Shorter than EVAL_RUN_STALE_AFTER so a run doesn't sit stuck for long after
 # crossing the staleness threshold, but not so short it hammers Postgres.
 RECONCILE_INTERVAL = timedelta(minutes=5)
+
+# Bounds on the *automatic* periodic sweep's resubmissions of the same
+# still-missing (run_id, case_id) — without this, a case that never gets a
+# result (dead worker with no one restarting it, or a case that keeps failing
+# before `add_result` runs) would get a fresh duplicate task queued on every
+# single sweep forever: unbounded duplicate Celery messages, and unbounded
+# duplicate live-model calls once a worker is available to drain them.
+# RECONCILE_MAX_ATTEMPTS caps the total number of automatic resubmissions per
+# case; RECONCILE_MIN_RETRY_GAP spaces them out so a merely-slow (not dead)
+# case isn't handed a second concurrent execution before the first has had a
+# reasonable chance to finish. Deliberately does NOT apply to the manual
+# `POST /admin/evals/runs/{run_id}/reconcile` action — that's an explicit,
+# human-paced retry, not an unattended loop.
+RECONCILE_MAX_ATTEMPTS = 5
+RECONCILE_MIN_RETRY_GAP = EVAL_RUN_STALE_AFTER
+
+# In-process bookkeeping only, (run_id, case_id) -> (attempt_count,
+# last_attempted_at). Reset on restart — acceptable, since a restart is
+# itself a legitimate fresh attempt window (matching the one-shot boot sweep
+# this loop replaced). Left unbounded in size: golden-set suites are small
+# and admin-triggered, so the number of distinct (run, case) pairs a process
+# ever sees in its lifetime stays negligible.
+_resubmit_attempts: dict[tuple[str, str], tuple[int, datetime]] = {}
+
+
+def _should_resubmit(run_id: str, case_id: str, now: datetime) -> bool:
+    attempt_count, last_attempted_at = _resubmit_attempts.get((run_id, case_id), (0, None))
+    if attempt_count >= RECONCILE_MAX_ATTEMPTS:
+        return False
+    if last_attempted_at is not None and now - last_attempted_at < RECONCILE_MIN_RETRY_GAP:
+        return False
+    return True
+
+
+def _record_resubmit_attempt(run_id: str, case_id: str, now: datetime) -> None:
+    attempt_count, _ = _resubmit_attempts.get((run_id, case_id), (0, None))
+    _resubmit_attempts[(run_id, case_id)] = (attempt_count + 1, now)
+
 
 # Falls back to the docker-compose Redis `just up` starts (see
 # storages.redis.settings.RedisSettings.url's doc comment) when REDIS_URL
@@ -155,12 +193,18 @@ _STALE_SCAN_LIMIT = 200
 
 
 async def _resubmit_missing_cases(
-    run: EvalRun, catalog_store: EvalCatalogStore, run_store: EvalRunStore
+    run: EvalRun,
+    catalog_store: EvalCatalogStore,
+    run_store: EvalRunStore,
+    *,
+    throttle: bool = False,
 ) -> int:
     """Diffs a RUNNING run's expected cases against its `EvalCaseResult` rows
     and re-queues whatever is missing. Shared by the periodic sweep and the
     single-run manual reconcile — both just differ in which run(s) they call
-    this for."""
+    this for, and in whether `throttle` applies (see `RECONCILE_MAX_ATTEMPTS`/
+    `RECONCILE_MIN_RETRY_GAP`'s docstring: only the unattended periodic sweep
+    is throttled, never the manual admin action)."""
     case_rows = await catalog_store.cases_for_suite(run.suite_id)
     cases = [case_from_row(row) for row in case_rows]
     if run.case_ids is not None:
@@ -170,7 +214,20 @@ async def _resubmit_missing_cases(
         return 0
     existing_ids = {result.case_id for result in await run_store.results_for_run(run.id)}
     missing = [case for case in cases if case.id not in existing_ids]
+    if throttle:
+        now = naive_utcnow()
+        resubmittable = [case for case in missing if _should_resubmit(run.id, case.id, now)]
+        skipped = len(missing) - len(resubmittable)
+        if skipped:
+            logger.warning(
+                "skipping resubmit for %d case(s) on run %s — exceeded retry attempts/backoff",
+                skipped,
+                run.id,
+            )
+        missing = resubmittable
     for case in missing:
+        if throttle:
+            _record_resubmit_attempt(run.id, case.id, naive_utcnow())
         run_eval_case_task.delay(
             run.id, len(cases), case.model_dump_json(), run.model, run.judge_model
         )
@@ -193,7 +250,9 @@ async def reconcile_stale_eval_runs() -> None:
         rows, _ = await run_store.list_runs(limit=_STALE_SCAN_LIMIT, offset=0)
         stale_runs = [row for row in rows if row.status == "RUNNING" and row.started_at < cutoff]
         for run in stale_runs:
-            resubmitted = await _resubmit_missing_cases(run, catalog_store, run_store)
+            resubmitted = await _resubmit_missing_cases(
+                run, catalog_store, run_store, throttle=True
+            )
             if resubmitted:
                 logger.warning(
                     "resubmitted %d orphaned case(s) for stale eval run %s", resubmitted, run.id

@@ -168,6 +168,11 @@ export interface EvalSuiteSummary {
   synced_at: string;
 }
 
+// Mirrors ai_tutor.evals.runner.CaseType — LLM_EVAL if any of a case's
+// criteria is judge-scored, CODE_EVAL only if every criterion is a
+// deterministic code check.
+export type EvalCaseType = "LLM_EVAL" | "CODE_EVAL";
+
 export interface EvalCaseSummary {
   id: string;
   case_id: string;
@@ -177,6 +182,7 @@ export interface EvalCaseSummary {
   expected_tool: string | null;
   expected_tool_domain: string | null;
   criteria: string[];
+  case_type: EvalCaseType;
 }
 
 export interface EvalModelsResponse {
@@ -319,6 +325,7 @@ export interface EvalCaseStatusSummary {
   question: string;
   expected_tool: string | null;
   criteria: string[];
+  case_type: EvalCaseType;
   status: EvalCaseStatusValue;
   last_run_id: string | null;
   last_run_started_at: string | null;

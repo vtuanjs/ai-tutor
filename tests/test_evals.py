@@ -5,8 +5,10 @@ from langchain_core.messages import AIMessage
 from ai_gateway import GatewayError
 from agents.context import TutorContext
 from evals.runner import (
+    CaseType,
     EvalCase,
     EvalResult,
+    case_type,
     check_thresholds,
     failure_taxonomy,
     run_golden_set,
@@ -392,6 +394,21 @@ def test_failure_taxonomy_buckets_by_criterion_category():
 def test_failure_taxonomy_empty_when_everything_passed():
     results = [EvalResult(case_id="a", passed=True, scores={"answer_correct": 1.0})]
     assert failure_taxonomy(results) == {}
+
+
+def test_case_type_is_code_eval_when_every_criterion_is_code_checked():
+    case = hint_case(criteria=["answer_not_in_hints", "tool_was_called"])
+    assert case_type(case) is CaseType.CODE_EVAL
+
+
+def test_case_type_is_llm_eval_when_any_criterion_is_judge_scored():
+    case = hint_case(criteria=["answer_not_in_hints", "hints_progressive"])
+    assert case_type(case) is CaseType.LLM_EVAL
+
+
+def test_case_type_ignores_unknown_criteria():
+    case = hint_case(criteria=["not_a_real_criterion"])
+    assert case_type(case) is CaseType.CODE_EVAL
 
 
 async def test_chat_without_tool_call_fails_tool_criterion():

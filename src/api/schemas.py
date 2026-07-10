@@ -156,6 +156,7 @@ class EvalCaseSummary(BaseModel):
     expected_tool: str | None
     expected_tool_domain: str | None
     criteria: list[str]
+    case_type: str
 
 
 class PromptSummary(BaseModel):
@@ -355,6 +356,7 @@ class EvalCaseStatusSummary(BaseModel):
     question: str
     expected_tool: str | None
     criteria: list[str]
+    case_type: str
     status: EvalCaseStatusValue
     last_run_id: str | None
     last_run_started_at: datetime | None

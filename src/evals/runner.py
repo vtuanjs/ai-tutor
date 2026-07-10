@@ -388,6 +388,28 @@ JUDGE_RUBRICS: dict[Criterion, str] = {
 }
 
 
+class CaseType(StrEnum):
+    """Whether a case's run costs a judge-model call at all. Most cases mix
+    code-checked and judge-scored criteria (e.g. `final_answer_correct` +
+    `steps_complete`), so this isn't "every criterion is code" — a single
+    `JUDGE_RUBRICS` criterion is enough to make the case LLM_EVAL, since that
+    one call already brings judge cost/flakiness into the result. Only a case
+    whose criteria are entirely in `CODE_CRITERIA` (e.g. the guardrail cases)
+    is CODE_EVAL."""
+
+    LLM_EVAL = "LLM_EVAL"
+    CODE_EVAL = "CODE_EVAL"
+
+
+def case_type(case: EvalCase) -> CaseType:
+    """Derives `CaseType` from `case.criteria` against `JUDGE_RUBRICS` —
+    not an authored field, so it can never drift from what the case actually
+    scores against."""
+    if any(name in JUDGE_RUBRICS for name in case.criteria):
+        return CaseType.LLM_EVAL
+    return CaseType.CODE_EVAL
+
+
 def _state_for(case: EvalCase) -> TutorState:
     if case.task is TaskType.CHAT:
         return TutorState(

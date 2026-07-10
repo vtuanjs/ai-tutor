@@ -454,6 +454,7 @@ async def list_eval_case_statuses(
                 question=row.question,
                 expected_tool=row.expected_tool,
                 criteria=row.criteria,
+                case_type=row.case_type,
                 status=status_value,
                 last_run_id=last_run_id,
                 last_run_started_at=last_run_started_at,

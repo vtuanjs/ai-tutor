@@ -26,7 +26,7 @@ import logging
 
 from pydantic import BaseModel
 
-from evals.runner import GOLDEN_SET, EvalCase
+from evals.runner import GOLDEN_SET, EvalCase, case_type
 from task_type import TaskType
 from tool_names import ToolDomain
 from pkg.utils import naive_utcnow, uuid7
@@ -79,6 +79,7 @@ def _case_row(case: EvalCase) -> EvalCaseRow:
         expected_tool=case.expected_tool,
         expected_tool_domain=case.expected_tool_domain.value if case.expected_tool_domain else None,
         criteria=list(case.criteria),
+        case_type=case_type(case).value,
         content_hash=case_content_hash(case),
     )
 
