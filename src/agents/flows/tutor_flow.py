@@ -226,10 +226,14 @@ class TutorFlow:
             return [blocked]
 
         # Rolling-summary memory: condense old turns so long threads stop
-        # growing the prompt linearly. Persisted back onto self.state so the
-        # caller (graph.py's chat node) can checkpoint it for next turn.
+        # growing the prompt linearly. Only the tail not yet folded into
+        # chat_summary is considered — otherwise every turn past
+        # keep_recent_turns would re-condense turns a prior call already
+        # summarized. Persisted back onto self.state so the caller
+        # (graph.py's chat node) can checkpoint it for next turn.
+        unfolded = history[self.state.condensed_message_count :]
         summary, recent = await condense_history(
-            history,
+            unfolded,
             existing_summary=self.state.chat_summary,
             gateway=self.gateway,
             model_chain=self.context.memory_model_chain,
@@ -239,6 +243,7 @@ class TutorFlow:
             config=config,
         )
         self.state.chat_summary = summary
+        self.state.condensed_message_count = len(history) - len(recent)
 
         query = self._latest_user_text(history)
         selection = await self._resolve_chat_tools(history)

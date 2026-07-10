@@ -147,6 +147,35 @@ async def test_token_budget_never_folds_away_the_single_most_recent_message():
     assert result == (None, messages)
 
 
+async def test_chat_reply_only_condenses_the_unfolded_tail_on_later_turns():
+    # First turn: 16 messages, past keep_recent_turns=10 -> one fold.
+    long_history = _turns(8)
+    state = TutorState(routing_command=RoutingCommand.CHAT, messages=long_history)
+    context = TutorContext()
+    gateway = ScriptedGateway(
+        [SummaryOutput(summary="rolled up"), AIMessage(content="first reply")]
+    )
+    flow = TutorFlow(state, context, gateway=gateway)
+    await flow.chat_reply()
+
+    assert state.chat_summary == "rolled up"
+    assert state.condensed_message_count == len(long_history) - 10
+
+    # Second turn: one more exchange appended. Only the newly unfolded
+    # messages should be sent to the summary module, not the whole history
+    # (which already includes turns folded on the prior call).
+    state.messages = state.messages + _turns(1)
+    gateway.replies = [SummaryOutput(summary="rolled up again"), AIMessage(content="second reply")]
+    gateway.calls.clear()
+    await flow.chat_reply()
+
+    summary_call_messages = gateway.calls[0]["messages"]
+    transcript = summary_call_messages[-1].content
+    assert "question 0" not in transcript  # already folded on the first call
+    assert "rolled up" in transcript  # prior summary carried forward
+    assert state.condensed_message_count == len(state.messages) - 10
+
+
 async def test_chat_reply_leaves_summary_none_for_short_threads():
     state = TutorState(routing_command=RoutingCommand.CHAT, messages=[HumanMessage(content="hi")])
     context = TutorContext()

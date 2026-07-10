@@ -42,6 +42,12 @@ class TutorState(BaseModel):
     # (no reducer) — each turn's summary replaces the last, persisted by the
     # checkpointer like everything else on this state.
     chat_summary: str | None = None
+    # How many leading messages in `messages` have already been folded into
+    # `chat_summary`. Lets each turn feed condense_history only the unfolded
+    # tail instead of the whole ever-growing history — otherwise every turn
+    # past `keep_recent_turns` re-condenses turns already summarized on a
+    # prior call.
+    condensed_message_count: int = 0
 
     # Outputs, persisted on the thread by the checkpointer.
     hints: HintOutput | None = None
