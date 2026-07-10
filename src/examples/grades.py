@@ -14,7 +14,7 @@ rank without changing its authored label, so it won't be picked up by
 --force` after any change here.
 """
 
-GRADES: tuple[str, ...] = tuple(str(n) for n in range(1, 13))
+GRADES: tuple[str, ...] = tuple(str(n) for n in range(1, 14))
 
 
 def grade_rank(grade: str) -> int:

@@ -253,6 +253,52 @@ class TestRetrieve:
         )
         assert rows == []
 
+    async def test_grade_in_prioritizes_the_requested_grade_over_lower_or_generic(self, store):
+        # All three rows embed identically (same question) so similarity
+        # can't be the tiebreaker — grade proximity to the request must be
+        # what orders them: requested grade first, then progressively
+        # lower grades, generic (NULL) last.
+        await store.upsert(
+            key="generic",
+            question="q",
+            hint_output={"hints": ["generic"]},
+            solution_output=None,
+            embedding=[1.0, 0.0, 0.0],
+            grade=None,
+        )
+        await store.upsert(
+            key="grade5",
+            question="q",
+            hint_output={"hints": ["g5"]},
+            solution_output=None,
+            embedding=[1.0, 0.0, 0.0],
+            grade="5",
+        )
+        await store.upsert(
+            key="grade8",
+            question="q",
+            hint_output={"hints": ["g8"]},
+            solution_output=None,
+            embedding=[1.0, 0.0, 0.0],
+            grade="8",
+        )
+        await store.upsert(
+            key="grade10",
+            question="q",
+            hint_output={"hints": ["g10"]},
+            solution_output=None,
+            embedding=[1.0, 0.0, 0.0],
+            grade="10",
+        )
+
+        rows = await store.retrieve(
+            output_field=ExampleOutputField.HINT,
+            embedding=[1.0, 0.0, 0.0],
+            limit=4,
+            grade_in=["1", "2", "3", "4", "5", "6", "7", "8", "9", "10"],
+        )
+        assert [r["output"]["hints"][0] for r in rows] == ["g10", "g8", "g5", "generic"]
+
     async def test_null_grade_and_school_are_generic_and_match_any_filter_value(self, store):
         await store.upsert(
             key="generic",

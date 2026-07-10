@@ -791,6 +791,16 @@ class PostgresToolDomainCatalogStore:
         return deleted
 
 
+def _grade_priority(row_grade: str | None, grade_in: list[str]) -> int:
+    """Lower is better. The requested grade itself (last in `grade_in`,
+    which the caller built ascending) ranks 0; each grade below it ranks
+    one worse; a generic (NULL) row ranks worst of all — mirrors the
+    `sa.case` built in `_retrieve_pgvector`."""
+    if row_grade is None:
+        return len(grade_in)
+    return len(grade_in) - 1 - grade_in.index(row_grade)
+
+
 class PostgresFewShotExampleStore:
     """`storages.interface.FewShotExampleStore` over the `few_shot_examples`
     table. Takes an injected session like the other `Postgres*Store` classes
@@ -855,8 +865,9 @@ class PostgresFewShotExampleStore:
         # unknown" — it matches every value for that dimension rather than
         # only being visible when the caller passes no filter at all.
         # `grade_in` is the already-expanded set of acceptable grade labels
-        # (every grade at or below the one requested) — the caller resolved
-        # the ordering, this layer just does a plain membership check.
+        # (every grade at or below the one requested, ascending) — the
+        # caller resolved the ordering, this layer just does a plain
+        # membership check for the WHERE clause.
         if grade_in is not None:
             stmt = stmt.where(
                 sa.or_(FewShotExample.grade.is_(None), FewShotExample.grade.in_(grade_in))
@@ -865,7 +876,25 @@ class PostgresFewShotExampleStore:
             stmt = stmt.where(
                 sa.or_(FewShotExample.school.is_(None), FewShotExample.school == school)
             )
-        result = await self._session.exec(stmt.order_by(dist).limit(limit))
+        if grade_in is not None:
+            # Primary sort key: how close a row's grade is to the one
+            # requested — the requested grade itself (last in `grade_in`)
+            # ranks 0 (best), each grade below it ranks one worse, and a
+            # generic (NULL) row ranks worst of all, so a grade-10 student
+            # sees the grade-10 example before a grade-8 or generic one for
+            # the same question, not merely whichever embeds closest.
+            # Cosine distance is only the tiebreaker.
+            priority = sa.case(
+                *[
+                    (FewShotExample.grade == label, len(grade_in) - 1 - i)
+                    for i, label in enumerate(grade_in)
+                ],
+                else_=len(grade_in),
+            )
+            stmt = stmt.order_by(priority, dist)
+        else:
+            stmt = stmt.order_by(dist)
+        result = await self._session.exec(stmt.limit(limit))
         return [
             {"question": row.question, "output": getattr(row, output_field.value)}
             for row in result.all()
@@ -882,7 +911,7 @@ class PostgresFewShotExampleStore:
         school: str | None,
     ) -> list[dict[str, Any]]:
         result = await self._session.exec(select(FewShotExample))
-        scored: list[tuple[float, FewShotExample]] = []
+        scored: list[tuple[int, float, FewShotExample]] = []
         for row in result.all():
             output = getattr(row, output_field.value)
             if output is None or row.embedding is None:
@@ -895,11 +924,14 @@ class PostgresFewShotExampleStore:
                 continue
             if school is not None and row.school is not None and row.school != school:
                 continue
-            scored.append((cosine_similarity(embedding, row.embedding), row))
-        scored.sort(key=lambda pair: pair[0], reverse=True)
+            priority = _grade_priority(row.grade, grade_in) if grade_in is not None else 0
+            scored.append((priority, cosine_similarity(embedding, row.embedding), row))
+        # Ascending priority (0 = requested grade itself), descending
+        # similarity as the tiebreaker within the same priority.
+        scored.sort(key=lambda item: (item[0], -item[1]))
         return [
             {"question": row.question, "output": getattr(row, output_field.value)}
-            for _, row in scored[:limit]
+            for _, _, row in scored[:limit]
         ]
 
     async def list_examples(

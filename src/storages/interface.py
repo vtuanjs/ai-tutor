@@ -399,10 +399,19 @@ class FewShotExampleStore(Protocol):
         caller (`ExampleRetriever`) is responsible for expanding one
         requested grade into "every grade at or below it" via
         `examples.grades.GRADES` before calling this, since ordering
-        `grade`'s plain string values is not this layer's job. `None` (the
-        default for all three) leaves that dimension unscoped. `[]` when
-        `embedding` is `None` (no query embedding available — the caller
-        degrades to "no examples") or nothing matches."""
+        `grade`'s plain string values is not this layer's job. When
+        `grade_in` is given, it *also* becomes the primary sort key ahead
+        of similarity: the last (highest, i.e. requested) grade in the
+        list ranks best, each grade below it ranks progressively worse,
+        and a NULL-grade (generic) row ranks worst — so a grade-10 query
+        prefers a grade-10-authored example over a grade-8 or generic one
+        for the same question, falling back to lower grades only when
+        nothing at the requested grade is close enough. Cosine similarity
+        is the tiebreaker within a priority tier, and the only sort key
+        when `grade_in` is `None`. `None` (the default for all three)
+        leaves that dimension unscoped. `[]` when `embedding` is `None` (no
+        query embedding available — the caller degrades to "no examples")
+        or nothing matches."""
         ...
 
     async def get_content_hashes(self) -> dict[str, str]:

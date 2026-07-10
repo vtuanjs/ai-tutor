@@ -5,13 +5,17 @@ import ChatPanel from "./chat/_ui/ChatPanel";
 import HintsPanel from "./hints/_ui/HintsPanel";
 import SolutionPanel from "./solution/_ui/SolutionPanel";
 import { useChatThreads } from "./chat/_logic/useChatThreads";
-
-const PROJECT_OPTIONS = [{ value: "default", label: "AI Tutor" }];
+import {
+  GRADE_OPTIONS,
+  SCHOOL_LEVEL_OPTIONS,
+  useTutorPreferences,
+} from "./_logic/useTutorPreferences";
 
 export default function TutorPage() {
   const [collapsed, setCollapsed] = useState(false);
   const [activeTab, setActiveTab] = useState("chat");
   const chatThreads = useChatThreads();
+  const preferences = useTutorPreferences();
 
   function handleSelectTab(key: string) {
     setActiveTab(key);
@@ -57,12 +61,24 @@ export default function TutorPage() {
       <Layout>
         <div className="app-topbar">
           <Select
-            variant="borderless"
-            defaultValue="default"
-            options={PROJECT_OPTIONS}
-            className="app-topbar-project-select"
+            allowClear
+            placeholder="School"
+            value={preferences.school ?? undefined}
+            onChange={(value) => preferences.setSchool(value ?? null)}
+            options={SCHOOL_LEVEL_OPTIONS}
+            className="app-topbar-select"
             popupMatchSelectWidth={false}
-            aria-label="Select project"
+            aria-label="Select school"
+          />
+          <Select
+            allowClear
+            placeholder="Grade"
+            value={preferences.grade ?? undefined}
+            onChange={(value) => preferences.setGrade(value ?? null)}
+            options={GRADE_OPTIONS}
+            className="app-topbar-select"
+            popupMatchSelectWidth={false}
+            aria-label="Select grade"
           />
         </div>
         <Layout.Content className="app-content">

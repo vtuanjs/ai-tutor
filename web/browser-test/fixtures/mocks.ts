@@ -221,6 +221,57 @@ export async function installAdminMocks(page: Page, escalations: MockEscalation[
   });
 }
 
+export interface MockSpan {
+  id: string;
+  session_id: string;
+  parent_id: string | null;
+  name: string;
+  kind: string;
+  model_id: string | null;
+  provider: string | null;
+  outcome: string | null;
+  input_tokens: number | null;
+  output_tokens: number | null;
+  cost_usd: number | null;
+  ttft_ms: number | null;
+  duration_ms: number | null;
+  error: string | null;
+  attributes: Record<string, unknown>;
+  started_at: string;
+}
+
+export function mockSpan(overrides: Partial<MockSpan> = {}): MockSpan {
+  return {
+    id: "span-1",
+    session_id: "sess-1",
+    parent_id: null,
+    name: "chat_reply",
+    kind: "FLOW_METHOD",
+    model_id: null,
+    provider: null,
+    outcome: "success",
+    input_tokens: null,
+    output_tokens: null,
+    cost_usd: null,
+    ttft_ms: null,
+    duration_ms: 120,
+    error: null,
+    attributes: {},
+    started_at: "2026-07-06T12:00:00Z",
+    ...overrides,
+  };
+}
+
+// Stubs GET /admin/spans for the Tracing tab — the default /admin landing
+// page (AdminLayout's index route redirects there), so every admin.spec.ts
+// test that reaches /admin at all needs this mocked or the tab's fetch falls
+// through to real network.
+export async function installSpanMocks(page: Page, spans: MockSpan[] = []) {
+  await page.route("**/admin/spans**", (route) =>
+    route.fulfill({ json: { items: spans, has_more: false } })
+  );
+}
+
 export interface MockSession {
   id: string;
   kind: "CHAT" | "HINT" | "SOLUTION" | "EVAL";
@@ -275,21 +326,65 @@ export async function installSessionMocks(page: Page, sessions: MockSession[]) {
   });
 }
 
-// Stubs the /admin/evals API for the Evaluate tab — suites, models, and an
+export interface MockEvalCaseStatus {
+  id: string;
+  case_id: string;
+  task: string;
+  question: string;
+  expected_tool: string | null;
+  criteria: string[];
+  status: "NEVER_RUN" | "PASSED" | "FAILED" | "RUNNING";
+  last_run_id: string | null;
+  last_run_started_at: string | null;
+  last_passed: boolean | null;
+  last_model: string | null;
+}
+
+export function mockEvalCaseStatus(overrides: Partial<MockEvalCaseStatus> = {}): MockEvalCaseStatus {
+  return {
+    id: "case-1",
+    case_id: "case-1",
+    task: "hint",
+    question: "What is 2 + 2?",
+    expected_tool: null,
+    criteria: ["correctness"],
+    status: "NEVER_RUN",
+    last_run_id: null,
+    last_run_started_at: null,
+    last_passed: null,
+    last_model: null,
+    ...overrides,
+  };
+}
+
+// Stubs the /admin/evals API for the Evaluate tab — suites, models, an
 // in-memory run list that a triggered POST appends to (mirrors
-// installAdminMocks' mutable-array pattern for escalations).
+// installAdminMocks' mutable-array pattern for escalations), and the
+// test-case-first status list a suite shows (GET .../case-statuses).
+// Triggering a run flips the matched cases (by `case_ids`, or every case
+// when unset) to RUNNING, same as a real run would eventually reflect once
+// its first task starts — lets a spec assert on the visible status change
+// after clicking "Run" without needing a live Celery worker.
 export async function installEvalMocks(
   page: Page,
-  config: { suites?: unknown[]; models?: string[]; runs?: unknown[] } = {}
+  config: {
+    suites?: unknown[];
+    models?: string[];
+    runs?: unknown[];
+    cases?: MockEvalCaseStatus[];
+  } = {}
 ) {
   const suites = config.suites ?? [];
   const models = config.models ?? ["openrouter:openai/gpt-4o"];
   const runs = [...(config.runs ?? [])];
+  const cases = [...(config.cases ?? [])];
 
   await page.route("**/admin/evals/suites**", async (route) => {
     const { pathname } = new URL(route.request().url());
     const casesMatch = pathname.match(/^\/admin\/evals\/suites\/([^/]+)\/cases$/);
     if (casesMatch) return route.fulfill({ json: [] });
+    const statusesMatch = pathname.match(/^\/admin\/evals\/suites\/([^/]+)\/case-statuses$/);
+    if (statusesMatch) return route.fulfill({ json: { items: cases, has_more: false } });
     return route.fulfill({ json: suites });
   });
 
@@ -324,6 +419,14 @@ export async function installEvalMocks(
         results: [],
       };
       runs.unshift(newRun);
+      const affected: Set<string> | null = body.case_ids ? new Set(body.case_ids) : null;
+      for (const c of cases) {
+        if (!affected || affected.has(c.case_id)) {
+          c.status = "RUNNING";
+          c.last_run_id = newRun.id;
+          c.last_run_started_at = newRun.started_at;
+        }
+      }
       return route.fulfill({ status: 202, json: newRun });
     }
 
