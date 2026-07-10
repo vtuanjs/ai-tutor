@@ -36,6 +36,7 @@ from storages.postgres.models import (
     SemanticCacheEntry,
     SpanKind,
     SuiteCaseStatuses,
+    SyncedPrompt,
     ToolEscalation,
     TraceScore,
     TraceSession,
@@ -1006,6 +1007,54 @@ class PostgresTraceStore:
             }
             for session_id, span_count, total_cost, total_tokens in result.all()
         }
+
+
+class PostgresPromptCatalogStore:
+    """`prompts` catalog — see `storages.interface.PromptCatalogStore`.
+    Mirrors `data/prompts/*.yaml` for a future admin dashboard; never read
+    back into a live call (`prompts.loader` reads the files directly)."""
+
+    def __init__(self, session: AsyncSession) -> None:
+        self._session = session
+
+    async def get_content_hashes(self) -> dict[str, str]:
+        result = await self._session.exec(select(SyncedPrompt))
+        return {row.name: row.content_hash for row in result.all()}
+
+    async def upsert_prompt(self, prompt: SyncedPrompt) -> None:
+        result = await self._session.exec(
+            select(SyncedPrompt).where(SyncedPrompt.name == prompt.name)
+        )
+        row = result.first()
+        if row is None:
+            self._session.add(prompt)
+        else:
+            row.description = prompt.description
+            row.prompt = prompt.prompt
+            row.content_hash = prompt.content_hash
+            row.synced_at = prompt.synced_at
+            self._session.add(row)
+        await self._session.commit()
+
+    async def list_prompts(self) -> Sequence[SyncedPrompt]:
+        result = await self._session.exec(select(SyncedPrompt).order_by(SyncedPrompt.name))
+        return list(result.all())
+
+    async def get_prompt(self, name: str) -> SyncedPrompt | None:
+        result = await self._session.exec(select(SyncedPrompt).where(SyncedPrompt.name == name))
+        return result.first()
+
+    async def prune(self, keep_names: Sequence[str]) -> int:
+        keep = set(keep_names)
+        result = await self._session.exec(select(SyncedPrompt))
+        deleted = 0
+        for row in result.all():
+            if row.name not in keep:
+                await self._session.delete(row)
+                deleted += 1
+        if deleted:
+            await self._session.commit()
+        return deleted
 
 
 class PostgresEvalCatalogStore:

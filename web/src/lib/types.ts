@@ -183,6 +183,21 @@ export interface EvalModelsResponse {
   models: string[];
 }
 
+// Admin prompts types (read-only) — mirror ai_tutor.api.schemas'
+// PromptSummary/PromptDetail. data/prompts/*.yaml stays the runtime source
+// of truth (ADR 0009); this is a browsable mirror only.
+export interface PromptSummary {
+  id: string;
+  name: string;
+  description: string;
+  content_hash: string;
+  synced_at: string;
+}
+
+export interface PromptDetail extends PromptSummary {
+  prompt: string;
+}
+
 export interface TriggerEvalRunRequest {
   suite_id: string;
   model?: string | null;

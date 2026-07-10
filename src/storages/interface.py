@@ -23,6 +23,7 @@ from storages.postgres.models import (
     ExampleOutputField,
     RefreshToken,
     SpanKind,
+    SyncedPrompt,
     ToolEscalation,
     TraceScore,
     TraceSession,
@@ -290,6 +291,35 @@ class ToolDomainCatalogStore(Protocol):
         """Delete catalog rows whose `domain_id` is not in `keep_domain_ids`
         (domains removed from the code), along with their orphaned exemplars.
         Returns the number of domain rows deleted."""
+        ...
+
+
+class PromptCatalogStore(Protocol):
+    """Contract for the DB prompt catalog synced from source (`just
+    sync-prompts`, `data/prompts/*.yaml` via `prompts.loader.all_prompts`):
+    upsert a prompt by `content_hash`, list/read the catalog for a future
+    admin dashboard, and prune rows for removed prompt files. Same
+    incremental-sync shape as `FewShotExampleStore`/`EvalCatalogStore`,
+    minus any embedding column — prompts aren't retrieved by similarity, and
+    the DB is never read back into a live call (`prompts.loader` reads the
+    YAML files directly at runtime)."""
+
+    async def get_content_hashes(self) -> dict[str, str]:
+        """`{name: content_hash}` for every catalogued prompt — the
+        last-synced content hash, which `sync_prompts` compares against each
+        file's current hash to skip unchanged prompts."""
+        ...
+
+    async def upsert_prompt(self, prompt: SyncedPrompt) -> None: ...
+
+    async def list_prompts(self) -> Sequence[SyncedPrompt]: ...
+
+    async def get_prompt(self, name: str) -> SyncedPrompt | None: ...
+
+    async def prune(self, keep_names: Sequence[str]) -> int:
+        """Delete catalog rows whose `name` is not in `keep_names` (prompt
+        files removed from `data/prompts/`). Returns the number of rows
+        deleted."""
         ...
 
 

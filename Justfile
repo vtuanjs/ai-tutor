@@ -204,6 +204,17 @@ sync-evals force="false":
     uv run python -m evals.catalog \
         {{ if force =~ "true" { "--force" } else { "" } }}
 
+# Rebuild the DB prompt catalog (prompts) from the in-code prompt files
+# (data/prompts/*.yaml) — lets a future admin UI browse the catalog without
+# reading the repo. The YAML files stay the runtime source of truth
+# (prompts.loader); this table is a mirror, never read back into a live
+# call. No embedding step, so like sync-evals this only needs Postgres.
+# Skip is per-prompt (content hash of description+text); force="true"
+# always rewrites.
+sync-prompts force="false":
+    uv run python -m prompts.catalog \
+        {{ if force =~ "true" { "--force" } else { "" } }}
+
 # List escalations with no tool covering them yet (tools.escalation.admin).
 list-escalations tool_domain="" limit="50":
     uv run python -m tools.escalation.admin list \

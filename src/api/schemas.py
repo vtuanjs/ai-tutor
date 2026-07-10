@@ -129,6 +129,25 @@ class EvalCaseSummary(BaseModel):
     criteria: list[str]
 
 
+class PromptSummary(BaseModel):
+    """A synced prompt (`just sync-prompts`) — lets `/admin` list every
+    prompt without importing Python. `data/prompts/*.yaml` stays the
+    runtime source of truth (ADR 0009); this is read-only, view-only."""
+
+    id: str
+    name: str
+    description: str
+    content_hash: str
+    synced_at: datetime
+
+
+class PromptDetail(PromptSummary):
+    """Full prompt for the detail view — adds the prompt text the summary
+    omits."""
+
+    prompt: str
+
+
 class EvalModelsResponse(BaseModel):
     """Selectable `"provider:model"` ids for the eval model-under-test
     dropdown — sourced from `ai_gateway` (`ai_gateway.settings.known_model_ids`),

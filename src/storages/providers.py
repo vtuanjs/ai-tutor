@@ -22,6 +22,7 @@ from storages.interface import (
     EvalRunStore,
     FewShotExampleStore,
     ObjectStore,
+    PromptCatalogStore,
     RefreshTokenStore,
     SessionStore,
     ToolCatalogStore,
@@ -37,6 +38,7 @@ from storages.postgres import (
     PostgresEvalCatalogStore,
     PostgresEvalRunStore,
     PostgresFewShotExampleStore,
+    PostgresPromptCatalogStore,
     PostgresRefreshTokenStore,
     PostgresSessionStore,
     PostgresToolCatalogStore,
@@ -108,6 +110,16 @@ async def get_eval_catalog_store_dep(
 ) -> EvalCatalogStore:
     """Request-scoped `EvalCatalogStore` for the `/admin` suite list."""
     return PostgresEvalCatalogStore(session)
+
+
+async def get_prompt_catalog_store_dep(
+    session: AsyncSession = Depends(get_session),
+) -> PromptCatalogStore:
+    """Request-scoped `PromptCatalogStore` for the `/admin` prompt list —
+    ordinary `Depends(get_session)` shape, like `get_eval_catalog_store_dep`.
+    The sync path (`just sync-prompts`) uses the `get_prompt_catalog_store`
+    context manager below instead, having no ambient request session."""
+    return PostgresPromptCatalogStore(session)
 
 
 async def get_eval_run_store_dep(
@@ -187,6 +199,14 @@ async def get_eval_catalog_store() -> AsyncIterator[EvalCatalogStore]:
     session, same shape as `get_tool_catalog_store`."""
     async with new_session_factory()() as session:
         yield PostgresEvalCatalogStore(session)
+
+
+@asynccontextmanager
+async def get_prompt_catalog_store() -> AsyncIterator[PromptCatalogStore]:
+    """`PromptCatalogStore` for `just sync-prompts` — a CLI with no request
+    session, same shape as `get_eval_catalog_store`."""
+    async with new_session_factory()() as session:
+        yield PostgresPromptCatalogStore(session)
 
 
 @asynccontextmanager

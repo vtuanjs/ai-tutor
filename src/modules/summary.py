@@ -7,15 +7,9 @@ Called from `agents.memory.condense_history`.
 from pydantic import BaseModel
 
 from modules.base import BaseModule, ModuleConfig
+from prompts.loader import load_prompt
 
-DEFAULT_SUMMARY_PROMPT = """\
-You maintain a running summary of an ongoing tutoring conversation. You are
-given the previous summary (if any) and the next chunk of the transcript.
-Produce an updated summary that preserves: the topic/problem being worked
-on, key facts and numbers already established (e.g. tool results), what the
-student has tried, and any hints already given. Be concise — this replaces
-the raw transcript, not a copy of it. Never invent details that aren't in
-the input."""
+DEFAULT_SUMMARY_PROMPT = load_prompt("summary").prompt
 
 
 class SummaryInput(BaseModel):

@@ -1,6 +1,8 @@
 """Admin-only REST surface for reviewing the `tool_escalations` audit trail
 (`tools.escalation`), running golden-set evals (`evals`),
-and browsing OTel sessions/traces (`observability.otel`, ADR 0008)
+browsing OTel sessions/traces (`observability.otel`, ADR 0008),
+and browsing the synced prompt catalog (`prompts.catalog`, ADR 0009 — read-only,
+`data/prompts/*.yaml` stays the runtime source of truth)
 from the dashboard. Every route is gated by `auth.get_current_admin`, so only
 an `ADMIN` account reaches it; the web `/admin` area (`web/src/app/admin`) is
 the primary client. Thin Depends-wiring over `storages` Protocols, same shape
@@ -30,6 +32,8 @@ from api.schemas import (
     EvalRunPage,
     EvalRunSummary,
     EvalSuiteSummary,
+    PromptDetail,
+    PromptSummary,
     ScoreSummary,
     SessionDetail,
     SessionPage,
@@ -50,6 +54,7 @@ from storages import (
     EvalCatalogStore,
     EvalRun,
     EvalRunStore,
+    PromptCatalogStore,
     SessionStore,
     SpanKind,
     ToolEscalation,
@@ -61,6 +66,7 @@ from storages import (
     get_escalation_store_dep,
     get_eval_catalog_store_dep,
     get_eval_run_store_dep,
+    get_prompt_catalog_store_dep,
     get_session_store_dep,
     get_trace_store_dep,
     get_user_store,
@@ -74,6 +80,7 @@ router = APIRouter(
 
 _NOT_FOUND = HTTPException(status.HTTP_404_NOT_FOUND, detail="Escalation not found")
 _SUITE_NOT_FOUND = HTTPException(status.HTTP_404_NOT_FOUND, detail="Eval suite not found")
+_PROMPT_NOT_FOUND = HTTPException(status.HTTP_404_NOT_FOUND, detail="Prompt not found")
 _RUN_NOT_FOUND = HTTPException(status.HTTP_404_NOT_FOUND, detail="Eval run not found")
 _SESSION_NOT_FOUND = HTTPException(status.HTTP_404_NOT_FOUND, detail="Session not found")
 
@@ -153,6 +160,25 @@ async def list_eval_suite_cases(
         raise _SUITE_NOT_FOUND
     rows = await store.cases_for_suite(suite_id)
     return [EvalCaseSummary.model_validate(row, from_attributes=True) for row in rows]
+
+
+@router.get("/prompts", response_model=list[PromptSummary])
+async def list_prompts(
+    store: PromptCatalogStore = Depends(get_prompt_catalog_store_dep),
+) -> list[PromptSummary]:
+    rows = await store.list_prompts()
+    return [PromptSummary.model_validate(row, from_attributes=True) for row in rows]
+
+
+@router.get("/prompts/{name}", response_model=PromptDetail)
+async def get_prompt(
+    name: str,
+    store: PromptCatalogStore = Depends(get_prompt_catalog_store_dep),
+) -> PromptDetail:
+    row = await store.get_prompt(name)
+    if row is None:
+        raise _PROMPT_NOT_FOUND
+    return PromptDetail.model_validate(row, from_attributes=True)
 
 
 @router.get("/evals/models", response_model=EvalModelsResponse)

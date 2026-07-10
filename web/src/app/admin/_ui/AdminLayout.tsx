@@ -2,6 +2,7 @@ import {
   AlertOutlined,
   ClockCircleOutlined,
   ExperimentOutlined,
+  FileTextOutlined,
   LogoutOutlined,
   NodeIndexOutlined,
   RollbackOutlined,
@@ -25,6 +26,8 @@ const NAV_ITEMS: MenuProps["items"] = [
   { key: "/admin/evaluate", icon: <ExperimentOutlined />, label: "Evaluations" },
   { key: "tools", label: "Tools", type: "group" },
   { key: "/admin/escalations", icon: <AlertOutlined />, label: "Escalations" },
+  { key: "content", label: "Content", type: "group" },
+  { key: "/admin/prompts", icon: <FileTextOutlined />, label: "Prompts" },
 ];
 
 function selectedKeyFor(pathname: string): string {

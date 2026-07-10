@@ -596,6 +596,25 @@ class TraceScore(SQLModel, table=True):
     created_at: datetime = Field(default_factory=naive_utcnow)
 
 
+class SyncedPrompt(SQLModel, table=True):
+    """A named system prompt, synced from source (`data/prompts/*.yaml`,
+    via `prompts.loader.all_prompts`) by `just sync-prompts`. The YAML file
+    stays the runtime source of truth (`prompts.loader.load_prompt`) — this
+    row only lets a future admin dashboard browse/version the catalog
+    without reading the repo. `content_hash` drives incremental re-sync,
+    same shape as `EvalSuite`/`FewShotExample`, minus any embedding column
+    (prompts aren't retrieved by similarity)."""
+
+    __tablename__ = "prompts"
+
+    id: str = Field(default_factory=uuid7, primary_key=True)
+    name: str = Field(unique=True, index=True)
+    description: str = Field(default="")
+    prompt: str
+    content_hash: str = Field(default="")
+    synced_at: datetime = Field(default_factory=naive_utcnow)
+
+
 class EvalSuite(SQLModel, table=True):
     """A named eval suite, synced from source (`evals` `GOLDEN_SET`)
     by `just sync-evals`. Source stays the source of truth for *what* is

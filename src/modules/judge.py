@@ -13,14 +13,9 @@ at a different family than the one under evaluation
 from pydantic import BaseModel, Field
 
 from modules.base import BaseModule, ModuleConfig
+from prompts.loader import load_prompt
 
-DEFAULT_JUDGE_PROMPT = """\
-You are a strict evaluation judge for an AI tutoring system. You are given
-the task the system was asked to do, the output it produced, and ONE
-criterion with a rubric. Judge ONLY that criterion — ignore every other
-quality (length, style, formatting, whether you would answer differently).
-Reason through the concrete evidence first, then give your verdict.
-Be conservative: when the evidence is ambiguous, fail the criterion."""
+DEFAULT_JUDGE_PROMPT = load_prompt("judge").prompt
 
 
 class JudgeInput(BaseModel):

@@ -3,17 +3,9 @@
 from pydantic import BaseModel, Field
 
 from modules.base import BaseModule, ModuleConfig
+from prompts.loader import load_prompt
 
-DEFAULT_SOLUTION_PROMPT = """\
-You are an expert tutor writing a worked solution. Given a question, produce:
-1. A short overview of the approach.
-2. Numbered solution steps, each one self-contained and verifiable.
-3. The final answer, stated plainly.
-Show reasoning at the level a student can follow. When writing math, wrap every
-expression in LaTeX delimiters — $...$ or \\(...\\) for inline, $$...$$ or
-\\[...\\] for display. Never leave math as bare [...] or (...) without
-delimiters. This applies to the final answer too: wrap any math in it, including
-words like "or"/"and" joining multiple values, e.g. $x = 2 \\text{ or } x = 3$."""
+DEFAULT_SOLUTION_PROMPT = load_prompt("solution").prompt
 
 
 class SolutionInput(BaseModel):

@@ -30,6 +30,10 @@ WORKDIR /app
 COPY --from=python-deps /app/.venv /app/.venv
 COPY --from=python-deps /app/src /app/src
 COPY pyproject.toml ./
+# data/prompts/*.yaml is the runtime source of truth for system prompts
+# (src/prompts/loader.py resolves it relative to the repo root) — must ship
+# alongside src/, not just be synced into Postgres.
+COPY data/prompts ./data/prompts
 
 ENV PATH="/app/.venv/bin:${PATH}" \
     PYTHONUNBUFFERED=1 \
