@@ -118,7 +118,11 @@ class TutorFlow:
             config=config,
         )
         examples = await self.example_retriever.retrieve(
-            output_field=ExampleOutputField.HINT, question=question or "", domain=tool_domain
+            output_field=ExampleOutputField.HINT,
+            question=question or "",
+            domain=tool_domain,
+            grade=self.context.grade,
+            school=self.context.school.value if self.context.school else None,
         )
         module = HintModule(
             ModuleConfig(
@@ -136,6 +140,7 @@ class TutorFlow:
                 image_url=self.state.question_image_url,
                 tool_context=tool_context,
                 few_shot_examples=format_examples(ExampleOutputField.HINT, examples),
+                student_level=self.context.student_level_description(),
             ),
             config=config,
         )
@@ -168,7 +173,11 @@ class TutorFlow:
             config=config,
         )
         examples = await self.example_retriever.retrieve(
-            output_field=ExampleOutputField.SOLUTION, question=question, domain=tool_domain
+            output_field=ExampleOutputField.SOLUTION,
+            question=question,
+            domain=tool_domain,
+            grade=self.context.grade,
+            school=self.context.school.value if self.context.school else None,
         )
         module = SolutionModule(
             ModuleConfig(
@@ -187,6 +196,7 @@ class TutorFlow:
                 image_url=self.state.question_image_url,
                 tool_context=tool_context,
                 few_shot_examples=format_examples(ExampleOutputField.SOLUTION, examples),
+                student_level=self.context.student_level_description(),
             ),
             config=config,
         )
@@ -256,6 +266,17 @@ class TutorFlow:
         tools = selection.tools
         tools_by_name = {tool.name: tool for tool in tools}
         messages: list = [SystemMessage(content=self.context.chat_system_prompt)]
+        student_level = self.context.student_level_description()
+        if student_level:
+            messages.append(
+                SystemMessage(
+                    content=(
+                        f"Student level: {student_level}. Use only methods appropriate for "
+                        "this level (e.g. don't reach for a technique not yet taught at "
+                        "this grade)."
+                    )
+                )
+            )
         if selection.notice:
             messages.append(SystemMessage(content=selection.notice))
         # Same few-shot grounding hint/solution already get (examples),
@@ -268,7 +289,11 @@ class TutorFlow:
         # every other example-bank lookup: a miss just omits the block.
         if selection.domain_matched and query:
             examples = await self.example_retriever.retrieve(
-                output_field=ExampleOutputField.SOLUTION, question=query, domain=selection.domain
+                output_field=ExampleOutputField.SOLUTION,
+                question=query,
+                domain=selection.domain,
+                grade=self.context.grade,
+                school=self.context.school.value if self.context.school else None,
             )
             examples_block = format_examples(ExampleOutputField.SOLUTION, examples)
             if examples_block:

@@ -82,9 +82,19 @@ export default function TutorPage() {
           />
         </div>
         <Layout.Content className="app-content">
-          {activeTab === "chat" && <ChatPanel chatThreads={chatThreads} />}
-          {activeTab === "hints" && <HintsPanel />}
-          {activeTab === "solution" && <SolutionPanel />}
+          {activeTab === "chat" && (
+            <ChatPanel
+              chatThreads={chatThreads}
+              grade={preferences.grade}
+              school={preferences.school}
+            />
+          )}
+          {activeTab === "hints" && (
+            <HintsPanel grade={preferences.grade} school={preferences.school} />
+          )}
+          {activeTab === "solution" && (
+            <SolutionPanel grade={preferences.grade} school={preferences.school} />
+          )}
         </Layout.Content>
       </Layout>
     </Layout>

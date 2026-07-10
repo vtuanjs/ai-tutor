@@ -5,8 +5,10 @@ split out so route signatures and the service-layer logic that fills them in
 from datetime import datetime
 from enum import StrEnum
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from examples.grades import GRADES
+from examples.school import SchoolLevel
 from storages import EscalationStatus
 
 # Server-side backstop on free-text request bodies — the web UI enforces the
@@ -18,7 +20,26 @@ MAX_CHAT_MESSAGE_LENGTH = 8000
 MAX_THREAD_TITLE_LENGTH = 200
 
 
-class QuestionRequest(BaseModel):
+class GradeSchoolFields(BaseModel):
+    """Shared by every request that can carry a student's grade/school —
+    `QuestionRequest` (hints/solution) and `ChatRequest`. `None` (the
+    default for both) leaves few-shot retrieval unscoped, same as before
+    this existed. `grade` is validated against `examples.grades.GRADES`,
+    the single source of truth for valid labels/ordering; `school` is a
+    plain enum since it carries no ordering of its own."""
+
+    grade: str | None = None
+    school: SchoolLevel | None = None
+
+    @field_validator("grade")
+    @classmethod
+    def _grade_must_be_known(cls, value: str | None) -> str | None:
+        if value is not None and value not in GRADES:
+            raise ValueError(f"grade must be one of {GRADES}")
+        return value
+
+
+class QuestionRequest(GradeSchoolFields):
     question: str = Field(min_length=1, max_length=MAX_QUESTION_LENGTH)
     student_attempt: str | None = Field(default=None, max_length=MAX_STUDENT_ATTEMPT_LENGTH)
     # Path returned by POST /files, e.g. "/files/<key>" — a photo of the
@@ -26,7 +47,7 @@ class QuestionRequest(BaseModel):
     image_path: str | None = None
 
 
-class ChatRequest(BaseModel):
+class ChatRequest(GradeSchoolFields):
     message: str = Field(min_length=1, max_length=MAX_CHAT_MESSAGE_LENGTH)
     thread_id: str | None = None
     # Path returned by POST /files, e.g. "/files/<key>".

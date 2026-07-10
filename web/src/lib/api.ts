@@ -132,6 +132,8 @@ export interface ChatStreamBody {
   message: string;
   thread_id: string | null;
   image_path: string | null;
+  grade?: string | null;
+  school?: string | null;
 }
 
 export type ChatStreamEventHandler = (event: string, data: string) => void;

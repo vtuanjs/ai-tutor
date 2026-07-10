@@ -598,8 +598,18 @@ class _FakeExampleRetriever:
         self.examples = examples
         self.calls = []
 
-    async def retrieve(self, *, output_field, question, limit=2, domain=None):
-        self.calls.append({"output_field": output_field, "question": question, "domain": domain})
+    async def retrieve(
+        self, *, output_field, question, limit=2, domain=None, grade=None, school=None
+    ):
+        self.calls.append(
+            {
+                "output_field": output_field,
+                "question": question,
+                "domain": domain,
+                "grade": grade,
+                "school": school,
+            }
+        )
         return self.examples
 
 
@@ -624,12 +634,37 @@ async def test_generate_hints_passes_few_shot_examples_to_module():
     await flow.generate_hints()
 
     assert fake_retriever.calls == [
-        {"output_field": ExampleOutputField.HINT, "question": "2+2", "domain": None}
+        {
+            "output_field": ExampleOutputField.HINT,
+            "question": "2+2",
+            "domain": None,
+            "grade": None,
+            "school": None,
+        }
     ]
     final_call_content = gateway.calls[-1]["messages"][-1].content
     assert "Similar worked examples" in final_call_content
     assert "similar q" in final_call_content
     assert "h1" in final_call_content
+
+
+async def test_generate_hints_tells_the_model_the_students_grade():
+    from modules.hint import HintOutput
+
+    gateway = ScriptedGateway(
+        [
+            AIMessage(content="no tool needed"),
+            HintOutput(hints=["a real hint"]),
+        ]
+    )
+    state = TutorState(routing_command=RoutingCommand.HINT, question="2+2")
+    flow = TutorFlow(state, TutorContext(grade="8"), gateway=gateway)
+    flow.example_retriever = _FakeExampleRetriever([])
+
+    await flow.generate_hints()
+
+    final_call_content = gateway.calls[-1]["messages"][-1].content
+    assert "Student level: Grade 8" in final_call_content
 
 
 async def test_generate_solution_passes_few_shot_examples_to_module():
@@ -659,12 +694,38 @@ async def test_generate_solution_passes_few_shot_examples_to_module():
     await flow.generate_solution()
 
     assert fake_retriever.calls == [
-        {"output_field": ExampleOutputField.SOLUTION, "question": "2+2", "domain": None}
+        {
+            "output_field": ExampleOutputField.SOLUTION,
+            "question": "2+2",
+            "domain": None,
+            "grade": None,
+            "school": None,
+        }
     ]
     final_call_content = gateway.calls[-1]["messages"][-1].content
     assert "Similar worked examples" in final_call_content
     assert "similar q" in final_call_content
     assert "step1" in final_call_content
+
+
+async def test_generate_solution_tells_the_model_the_students_school():
+    from examples.school import SchoolLevel
+    from modules.solution import SolutionOutput
+
+    gateway = ScriptedGateway(
+        [
+            AIMessage(content="no tool needed"),
+            SolutionOutput(overview="o", steps=["s1"], final_answer="42"),
+        ]
+    )
+    state = TutorState(routing_command=RoutingCommand.SOLUTION, question="2+2")
+    flow = TutorFlow(state, TutorContext(school=SchoolLevel.HIGH), gateway=gateway)
+    flow.example_retriever = _FakeExampleRetriever([])
+
+    await flow.generate_solution()
+
+    final_call_content = gateway.calls[-1]["messages"][-1].content
+    assert "Student level: High School" in final_call_content
 
 
 async def test_generate_hints_scopes_example_retrieval_to_the_matched_domain():
@@ -738,11 +799,41 @@ async def test_chat_reply_injects_solution_examples_on_domain_match():
             "output_field": ExampleOutputField.SOLUTION,
             "question": "What is sqrt(144) + 8?",
             "domain": None,
+            "grade": None,
+            "school": None,
         }
     ]
     round0_content = "\n".join(m.content for m in gateway.calls[0]["messages"] if m.content)
     assert "Similar worked examples" in round0_content
     assert "step1" in round0_content
+
+
+async def test_chat_reply_tells_the_model_the_students_grade():
+    gateway = ScriptedGateway([AIMessage(content="a conceptual answer, no tool needed")])
+    state = TutorState(
+        routing_command=RoutingCommand.CHAT,
+        messages=[HumanMessage(content="What is sqrt(144) + 8?")],
+    )
+    flow = TutorFlow(state, TutorContext(grade="8"), gateway=gateway)
+    _force_selection(flow, domain_matched=False)
+    flow.example_retriever = _FakeExampleRetriever([])
+
+    await flow.chat_reply()
+
+    round0_content = "\n".join(m.content for m in gateway.calls[0]["messages"] if m.content)
+    assert "Student level: Grade 8" in round0_content
+
+
+async def test_chat_reply_omits_student_level_message_when_unset():
+    gateway = ScriptedGateway([AIMessage(content="a conceptual answer, no tool needed")])
+    flow = make_flow(gateway)
+    _force_selection(flow, domain_matched=False)
+    flow.example_retriever = _FakeExampleRetriever([])
+
+    await flow.chat_reply()
+
+    round0_content = "\n".join(m.content for m in gateway.calls[0]["messages"] if m.content)
+    assert "Student level" not in round0_content
 
 
 async def test_chat_reply_skips_example_retrieval_when_no_domain_matched():

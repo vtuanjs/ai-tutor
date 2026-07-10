@@ -12,7 +12,7 @@ interface HintsResponse {
   hints: Hints;
 }
 
-export function useHints() {
+export function useHints(grade?: string | null, school?: string | null) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [hints, setHints] = useState<Hints | null>(null);
@@ -26,6 +26,8 @@ export function useHints() {
         question,
         student_attempt: student_attempt || null,
         image_path: image_path || null,
+        grade: grade || null,
+        school: school || null,
       });
       setHints(data.hints);
     } catch (err) {

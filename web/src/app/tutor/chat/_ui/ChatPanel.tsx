@@ -24,9 +24,11 @@ const MAX_MESSAGE_LENGTH = 8000;
 
 interface ChatPanelProps {
   chatThreads: ReturnType<typeof useChatThreads>;
+  grade?: string | null;
+  school?: string | null;
 }
 
-export default function ChatPanel({ chatThreads }: ChatPanelProps) {
+export default function ChatPanel({ chatThreads, grade, school }: ChatPanelProps) {
   const [input, setInput] = useState("");
   const logRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -48,6 +50,8 @@ export default function ChatPanel({ chatThreads }: ChatPanelProps) {
     messages,
     setMessages,
     onSent: refreshThreads,
+    grade,
+    school,
   });
   const image = useImageAttachment();
   const { isDragging, dropHandlers } = useImageDropZone(image);

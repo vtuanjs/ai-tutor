@@ -37,6 +37,8 @@ interface UseChatStreamArgs {
   messages: ChatMessage[];
   setMessages: Dispatch<SetStateAction<ChatMessage[]>>;
   onSent?: () => void;
+  grade?: string | null;
+  school?: string | null;
 }
 
 export function useChatStream({
@@ -45,6 +47,8 @@ export function useChatStream({
   messages,
   setMessages,
   onSent,
+  grade,
+  school,
 }: UseChatStreamArgs) {
   const [sending, setSending] = useState(false);
   const [status, setStatus] = useState<string | null>(null);
@@ -67,7 +71,13 @@ export function useChatStream({
     let replyText = "";
     try {
       await streamChat(
-        { message: text, thread_id: threadId, image_path: imagePath || null },
+        {
+          message: text,
+          thread_id: threadId,
+          image_path: imagePath || null,
+          grade: grade || null,
+          school: school || null,
+        },
         (event, data) => {
           if (event === "thread") {
             setActiveThreadId(data);

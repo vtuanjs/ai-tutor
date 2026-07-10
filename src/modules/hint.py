@@ -11,6 +11,12 @@ DEFAULT_HINT_PROMPT = load_prompt("hint").prompt
 class HintInput(BaseModel):
     question: str
     student_attempt: str | None = None
+    # Human-readable grade/school line (see
+    # agents.context.TutorContext.student_level_description) — told to the
+    # model explicitly so it picks a grade-appropriate method itself,
+    # rather than relying solely on which few-shot example happened to
+    # rank first. `None` when the caller didn't set a grade/school.
+    student_level: str | None = None
     # A `data:` URI for an image of the question, if the student attached one.
     image_url: str | None = None
     # Exact tool results gathered ahead of this call (see
@@ -64,6 +70,11 @@ class HintModule(BaseModule[HintInput, HintOutput]):
 
     def render_input(self, data: HintInput) -> str | list[dict]:
         parts = [f"Question:\n{data.question}"]
+        if data.student_level:
+            parts.append(
+                f"Student level: {data.student_level}. Use only methods appropriate for "
+                "this level (e.g. don't reach for a technique not yet taught at this grade)."
+            )
         if data.student_attempt:
             parts.append(f"Student's attempt so far:\n{data.student_attempt}")
         if data.tool_context:

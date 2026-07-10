@@ -14,8 +14,13 @@ interface HintsFormValues {
   student_attempt?: string;
 }
 
-export default function HintsPanel() {
-  const { submit, loading, error, hints } = useHints();
+interface HintsPanelProps {
+  grade?: string | null;
+  school?: string | null;
+}
+
+export default function HintsPanel({ grade, school }: HintsPanelProps) {
+  const { submit, loading, error, hints } = useHints(grade, school);
   const image = useImageAttachment();
 
   function handleFinish(values: HintsFormValues) {

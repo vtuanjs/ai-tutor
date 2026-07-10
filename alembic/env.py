@@ -1,5 +1,6 @@
 import asyncio
 import re
+from datetime import datetime
 from logging.config import fileConfig
 
 from sqlalchemy import pool
@@ -60,6 +61,12 @@ def include_object(object, name, type_, reflected, compare_to):
     return True
 
 
+def process_revision_directives(context, revision, directives):
+    # Use a sortable YYYYMMDDHHMMSS revision id instead of alembic's default
+    # random hex, so `alembic/versions/` filenames sort in creation order.
+    directives[0].rev_id = datetime.now().strftime("%Y%m%d%H%M%S")
+
+
 # Overrides alembic.ini's placeholder URL with the app's own settings (same
 # env/.env file the FastAPI app reads), so there's one source of truth for
 # the database location instead of keeping it in sync in two places.
@@ -89,6 +96,7 @@ def run_migrations_offline() -> None:
         target_metadata=target_metadata,
         literal_binds=True,
         dialect_opts={"paramstyle": "named"},
+        process_revision_directives=process_revision_directives,
     )
 
     with context.begin_transaction():
@@ -97,7 +105,10 @@ def run_migrations_offline() -> None:
 
 def do_run_migrations(connection: Connection) -> None:
     context.configure(
-        connection=connection, target_metadata=target_metadata, include_object=include_object
+        connection=connection,
+        target_metadata=target_metadata,
+        include_object=include_object,
+        process_revision_directives=process_revision_directives,
     )
 
     with context.begin_transaction():

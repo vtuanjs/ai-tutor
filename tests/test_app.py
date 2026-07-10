@@ -54,6 +54,27 @@ async def test_chat_stream_requires_authentication(client):
         assert response.status_code == 401
 
 
+async def test_chat_stream_passes_grade_and_school_into_context(client, auth_headers, monkeypatch):
+    captured = {}
+
+    async def fake_astream(state, config, context=None, stream_mode=None):
+        captured["context"] = context
+        yield ("updates", {"chat": {"messages": [AIMessage(content="ok")]}})
+
+    monkeypatch.setattr(app_module.chat_graph, "astream", fake_astream)
+    async with client.stream(
+        "POST",
+        "/tutor/chat/stream",
+        json={"message": "hi", "grade": "10", "school": "high"},
+        headers=auth_headers,
+    ) as response:
+        async for _ in response.aiter_bytes():
+            pass
+
+    assert captured["context"].grade == "10"
+    assert captured["context"].school.value == "high"
+
+
 async def test_chat_stream_emits_status_events_from_the_flow(client, auth_headers, monkeypatch):
     """The custom stream channel carries `emit_status` payloads out as SSE
     `status` events, in the order the flow emits them; the final reply then
@@ -131,7 +152,7 @@ def test_emit_status_is_a_no_op_outside_a_graph_run():
 
 
 async def test_hints_returns_503_on_gateway_error(client, auth_headers, monkeypatch):
-    async def fake_ainvoke(state, config=None):
+    async def fake_ainvoke(state, context=None, config=None):
         raise GatewayError("no model in chain has credentials configured")
 
     monkeypatch.setattr(app_module.graph, "ainvoke", fake_ainvoke)
@@ -766,7 +787,7 @@ async def test_hints_hydrates_image_path_into_a_data_url(client, auth_headers, m
 
     captured_state = {}
 
-    async def fake_ainvoke(state, config=None):
+    async def fake_ainvoke(state, context=None, config=None):
         captured_state["state"] = state
         return {"hints": type("Hints", (), {"hints": ["hint 1"]})()}
 
@@ -780,3 +801,46 @@ async def test_hints_hydrates_image_path_into_a_data_url(client, auth_headers, m
     assert (
         captured_state["state"].question_image_url == "data:image/png;base64,ZmFrZSBwbmcgYnl0ZXM="
     )
+
+
+async def test_hints_passes_grade_and_school_into_context(client, auth_headers, monkeypatch):
+    captured = {}
+
+    async def fake_ainvoke(state, context=None, config=None):
+        captured["context"] = context
+        return {"hints": type("Hints", (), {"hints": ["hint 1"]})()}
+
+    monkeypatch.setattr(app_module.graph, "ainvoke", fake_ainvoke)
+    response = await client.post(
+        "/tutor/hints",
+        json={"question": "solve for x", "grade": "8", "school": "middle"},
+        headers=auth_headers,
+    )
+    assert response.status_code == 200
+    assert captured["context"].grade == "8"
+    assert captured["context"].school.value == "middle"
+
+
+async def test_hints_rejects_an_unknown_grade(client, auth_headers):
+    response = await client.post(
+        "/tutor/hints",
+        json={"question": "solve for x", "grade": "not-a-grade"},
+        headers=auth_headers,
+    )
+    assert response.status_code == 422
+
+
+async def test_hints_defaults_grade_and_school_to_none(client, auth_headers, monkeypatch):
+    captured = {}
+
+    async def fake_ainvoke(state, context=None, config=None):
+        captured["context"] = context
+        return {"hints": type("Hints", (), {"hints": ["hint 1"]})()}
+
+    monkeypatch.setattr(app_module.graph, "ainvoke", fake_ainvoke)
+    response = await client.post(
+        "/tutor/hints", json={"question": "solve for x"}, headers=auth_headers
+    )
+    assert response.status_code == 200
+    assert captured["context"].grade is None
+    assert captured["context"].school is None

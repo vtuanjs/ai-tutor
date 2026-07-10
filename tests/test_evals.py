@@ -125,6 +125,26 @@ async def test_solution_case_checks_final_answer():
     assert "Overview: Isolate x." in gateway.calls[2]["messages"][-1].content
 
 
+async def test_solution_case_grade_overrides_the_runs_context():
+    """A case's `grade`/`school` override whatever context the run was
+    given (CONTEXT has neither set) — the flow's model call must see the
+    case's level, not the run-wide default."""
+    solution = SolutionOutput(overview="Factor it.", steps=["(x-3)(x-4)=0"], final_answer="x = 3")
+    case = EvalCase(
+        id="solution-grade-override",
+        task=TaskType.SOLUTION,
+        question="Solve x^2 - 7x + 12 = 0",
+        grade="8",
+        expected_answer="3",
+        criteria=["final_answer_correct"],
+    )
+    gateway = ScriptedGateway([_NO_TOOL_NEEDED, solution])
+    result = await run_one(case, gateway)
+    assert result.passed
+    final_call_content = gateway.calls[-1]["messages"][-1].content
+    assert "Student level: Grade 8" in final_call_content
+
+
 async def test_solution_wrong_answer_fails():
     solution = SolutionOutput(overview="…", steps=["…"], final_answer="x = 3")
     case = EvalCase(

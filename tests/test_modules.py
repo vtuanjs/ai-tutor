@@ -47,6 +47,18 @@ def test_hint_render_input_is_multimodal_with_an_image():
     ]
 
 
+def test_hint_render_input_includes_student_level_when_set():
+    module = HintModule(default_hint_config())
+    content = module.render_input(HintInput(question="2+2", student_level="Grade 8"))
+    assert "Student level: Grade 8" in content
+
+
+def test_hint_render_input_omits_student_level_when_unset():
+    module = HintModule(default_hint_config())
+    content = module.render_input(HintInput(question="2+2"))
+    assert "Student level" not in content
+
+
 def test_hint_output_unwraps_ollama_single_key_hint_objects():
     output = HintOutput.model_validate(
         {"hints": [{"hint": "Try factoring."}, "Plain string hint still works."]}
@@ -84,6 +96,20 @@ def test_solution_render_input_is_multimodal_with_an_image():
         {"type": "text", "text": "Question:\n2+2"},
         {"type": "image_url", "image_url": {"url": "data:image/png;base64,Zm9v"}},
     ]
+
+
+def test_solution_render_input_includes_student_level_when_set():
+    module = SolutionModule(default_solution_config())
+    content = module.render_input(
+        SolutionInput(question="2+2", student_level="Grade 10 (High School)")
+    )
+    assert "Student level: Grade 10 (High School)" in content
+
+
+def test_solution_render_input_omits_student_level_when_unset():
+    module = SolutionModule(default_solution_config())
+    content = module.render_input(SolutionInput(question="2+2"))
+    assert "Student level" not in content
 
 
 def test_escalation_render_input_is_plain_text():

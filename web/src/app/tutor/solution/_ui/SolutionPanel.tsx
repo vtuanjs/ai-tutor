@@ -31,8 +31,13 @@ interface SolutionFormValues {
   question: string;
 }
 
-export default function SolutionPanel() {
-  const { submit, loading, error, solution } = useSolution();
+interface SolutionPanelProps {
+  grade?: string | null;
+  school?: string | null;
+}
+
+export default function SolutionPanel({ grade, school }: SolutionPanelProps) {
+  const { submit, loading, error, solution } = useSolution(grade, school);
   const image = useImageAttachment();
 
   function handleFinish(values: SolutionFormValues) {

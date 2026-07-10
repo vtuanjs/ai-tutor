@@ -9,6 +9,7 @@ LangGraph Studio/Platform renders them as editable prompt fields.
 from pydantic import BaseModel, Field
 
 from ai_gateway.thinking import DEFAULT_THINKING_BUDGET_TOKENS
+from examples.school import SCHOOL_LEVEL_LABELS, SchoolLevel
 from modules.hint import DEFAULT_HINT_PROMPT
 from modules.solution import DEFAULT_SOLUTION_PROMPT
 from modules.summary import DEFAULT_SUMMARY_PROMPT
@@ -62,6 +63,31 @@ class TutorContext(BaseModel):
     # state.messages) isn't checkpointed. TutorFlow.chat_reply attaches it
     # to the newest message for the gateway call only.
     chat_image_block: dict | None = None
+
+    # Student grade/school-level, set per-invocation from the request body
+    # (api/service.py) — same "never persisted" rule as chat_image_block.
+    # Threaded into ExampleRetriever.retrieve (TutorFlow.generate_hints/
+    # generate_solution/chat_reply) so few-shot grounding can prefer an
+    # example authored for this grade over one for a lower or unspecified
+    # grade (examples.grades.GRADES), and can filter to this school level.
+    # `None` (the default) leaves both dimensions unscoped, same as today.
+    grade: str | None = None
+    school: SchoolLevel | None = None
+
+    def student_level_description(self) -> str | None:
+        """Human-readable line for the model's prompt (e.g. "Grade 8
+        (Middle School)") — told explicitly, not left for the model to
+        infer solely from which few-shot example happened to rank first.
+        `None` when neither `grade` nor `school` is set."""
+        if self.grade is None and self.school is None:
+            return None
+        parts = []
+        if self.grade is not None:
+            parts.append(f"Grade {self.grade}")
+        if self.school is not None:
+            label = SCHOOL_LEVEL_LABELS[self.school]
+            parts.append(f"({label})" if parts else label)
+        return " ".join(parts)
 
     chat_temperature: float = 0.5
     hint_temperature: float = 0.3

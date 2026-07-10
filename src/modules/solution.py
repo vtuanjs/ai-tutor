@@ -10,6 +10,12 @@ DEFAULT_SOLUTION_PROMPT = load_prompt("solution").prompt
 
 class SolutionInput(BaseModel):
     question: str
+    # Human-readable grade/school line (see
+    # agents.context.TutorContext.student_level_description) — told to the
+    # model explicitly so it picks a grade-appropriate method itself,
+    # rather than relying solely on which few-shot example happened to
+    # rank first. `None` when the caller didn't set a grade/school.
+    student_level: str | None = None
     # A `data:` URI for an image of the question, if one was attached.
     image_url: str | None = None
     # Exact tool results gathered ahead of this call (see
@@ -38,6 +44,11 @@ class SolutionModule(BaseModule[SolutionInput, SolutionOutput]):
 
     def render_input(self, data: SolutionInput) -> str | list[dict]:
         text = f"Question:\n{data.question}"
+        if data.student_level:
+            text += (
+                f"\n\nStudent level: {data.student_level}. Use only methods appropriate for "
+                "this level (e.g. don't reach for a technique not yet taught at this grade)."
+            )
         if data.tool_context:
             text += (
                 f"\n\nVerified tool results (rely on these, don't recompute):\n{data.tool_context}"

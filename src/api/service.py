@@ -101,11 +101,19 @@ async def require_owned_thread(
     return owner
 
 
-async def invoke_graph(graph: CompiledStateGraph, state: TutorState, *, user_id: int) -> dict:
+async def invoke_graph(
+    graph: CompiledStateGraph,
+    state: TutorState,
+    *,
+    user_id: int,
+    context: TutorContext | None = None,
+) -> dict:
     session_kind = TraceSessionKind[state.routing_command.name]
     try:
         async with open_session(session_kind, user_id=user_id, request_id=request_id_var.get()):
-            return await graph.ainvoke(state, config={"callbacks": trace_callbacks()})
+            return await graph.ainvoke(
+                state, context=context, config={"callbacks": trace_callbacks()}
+            )
     except GatewayError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
 
@@ -123,7 +131,8 @@ async def get_hints(
         student_attempt=body.student_attempt,
         question_image_url=await hydrate_image_url(body.image_path, object_store),
     )
-    result = await invoke_graph(graph, state, user_id=current_user.id)
+    context = default_context(state).model_copy(update={"grade": body.grade, "school": body.school})
+    result = await invoke_graph(graph, state, user_id=current_user.id, context=context)
     return result["hints"]
 
 
@@ -139,7 +148,8 @@ async def get_solution(
         question=body.question,
         question_image_url=await hydrate_image_url(body.image_path, object_store),
     )
-    result = await invoke_graph(graph, state, user_id=current_user.id)
+    context = default_context(state).model_copy(update={"grade": body.grade, "school": body.school})
+    result = await invoke_graph(graph, state, user_id=current_user.id, context=context)
     return result["solution"]
 
 
@@ -202,7 +212,7 @@ async def build_chat_state_and_context(
     state = TutorState(
         routing_command=RoutingCommand.CHAT, messages=[HumanMessage(content=message_content)]
     )
-    context = default_context(state)
+    context = default_context(state).model_copy(update={"grade": body.grade, "school": body.school})
     if body.image_path:
         data, content_type = await object_store.get(object_key_from_path(body.image_path))
         context = context.model_copy(
