@@ -1,12 +1,12 @@
-"""Tests for rolling-summary memory: ai_tutor.agents.ai_tutor.memory."""
+"""Tests for rolling-summary memory: agents.memory."""
 
 from langchain_core.messages import AIMessage, HumanMessage
 
-from ai_tutor.agents.ai_tutor.context import TutorContext
-from ai_tutor.agents.ai_tutor.flows.tutor_flow import TutorFlow
-from ai_tutor.agents.ai_tutor.memory import condense_history
-from ai_tutor.agents.ai_tutor.state import RoutingCommand, TutorState
-from ai_tutor.modules.summary import SummaryOutput
+from agents.context import TutorContext
+from agents.flows.tutor_flow import TutorFlow
+from agents.memory import condense_history
+from agents.state import RoutingCommand, TutorState
+from modules.summary import SummaryOutput
 
 
 class ScriptedGateway:
@@ -47,7 +47,7 @@ async def test_below_threshold_is_a_passthrough_with_no_gateway_call():
 
 
 async def test_summarizing_status_emitted_only_when_condensing(monkeypatch):
-    import ai_tutor.agents.ai_tutor.memory as memory_module
+    import agents.memory as memory_module
 
     emitted = []
     monkeypatch.setattr(memory_module, "emit_status", lambda stage, **f: emitted.append(stage))

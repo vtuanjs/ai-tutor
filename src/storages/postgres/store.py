@@ -419,8 +419,8 @@ class PostgresSemanticCacheStore:
 class PostgresEmbeddingCacheStore:
     """`storages.interface.EmbeddingCacheStore` backed by
     `PostgresSemanticCacheStore`. Opens its own session per call rather than
-    taking one injected — called deep in a tool-execution path (`ai_tutor.
-    tools.escalation.agent`) with no ambient request-scoped session to
+    taking one injected — called deep in a tool-execution path
+    (`tools.escalation.agent`) with no ambient request-scoped session to
     inject, same reasoning as `storages.providers.get_escalation_store`.
     Best-effort: a lookup/save/invalidate failure degrades to a no-op,
     never an error surfaced to the caller."""

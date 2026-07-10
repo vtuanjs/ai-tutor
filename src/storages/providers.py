@@ -153,7 +153,7 @@ def get_circuit_breaker_store() -> CircuitBreakerStore | None:
 async def get_escalation_store() -> AsyncIterator[EscalationStore]:
     """A second, structurally different exception to the `Depends`-only
     pattern above (after `get_chat_cache_store`): called from
-    `ai_tutor.tools.escalation.admin`, the maintenance CLI — deep inside a
+    `tools.escalation.admin`, the maintenance CLI — deep inside a
     script with no ambient request-scoped session, unlike every other store
     here, there's no FastAPI request to hang a `Depends(get_session)` off
     of. An async context manager (rather than a bare callable) so the
@@ -223,7 +223,7 @@ async def get_tool_domain_catalog_store() -> AsyncIterator[ToolDomainCatalogStor
 
 @asynccontextmanager
 async def get_few_shot_example_store() -> AsyncIterator[FewShotExampleStore]:
-    """`FewShotExampleStore` for `ai_tutor.examples.retriever.ExampleRetriever`
+    """`FewShotExampleStore` for `examples.retriever.ExampleRetriever`
     and the `just sync-examples` bank sync — same shape and reasoning as
     `get_tool_catalog_store`: both callers (a hint/solution flow call, and a
     CLI sync job) run with no ambient request-scoped session to hang a
@@ -236,7 +236,7 @@ async def get_few_shot_example_store() -> AsyncIterator[FewShotExampleStore]:
 
 def get_embedding_cache_store() -> EmbeddingCacheStore:
     """Builds an `EmbeddingCacheStore` for `ai_gateway.cache.SemanticCache` —
-    called from `ai_tutor.tools.escalation.agent`. A plain callable, not a
+    called from `tools.escalation.agent`. A plain callable, not a
     FastAPI `Depends` provider or an async context manager like
     `get_escalation_store` above — `PostgresEmbeddingCacheStore` opens its
     own short-lived session per `find_similar`/`save`/`delete_by_ref` call
@@ -250,7 +250,7 @@ def get_embedding_cache_store() -> EmbeddingCacheStore:
 
 async def invalidate_embedding_cache(source_ref: str) -> None:
     """Deletes every semantic-cache entry tagged with `source_ref` — how
-    promoting an escalation (`ai_tutor.tools.escalation.admin`'s promote
+    promoting an escalation (`tools.escalation.admin`'s promote
     command) stops a stale cached answer from being served immediately,
     even before a real tool exists to replace it. Best-effort, same as
     every other `PostgresEmbeddingCacheStore` operation."""

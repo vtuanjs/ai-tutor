@@ -2,7 +2,7 @@
 
 You know how to design systems. This is a map from things you already know in
 Go and Node/TS to their Python equivalent, using real code from this repo
-(`src/ai_gateway`, `src/ai_tutor`) as examples. Skim top to bottom once, then
+(`src/ai_gateway`, `src/tools`) as examples. Skim top to bottom once, then
 use it as a reference while reading the codebase.
 
 ## 1. The interpreter, not the compiler
@@ -26,7 +26,7 @@ wrap the common ones.
   directly analogous to a Go package, not a Node/CJS module (there's no
   per-file module boundary; anything at module scope is importable).
 - `__init__.py` can re-export names, like a Go package's exported
-  identifiers or a barrel `index.ts`. E.g. `src/ai_tutor/tools/math/__init__.py`
+  identifiers or a barrel `index.ts`. E.g. `src/tools/math/__init__.py`
   re-exports `RAW_TOOLS` and the tool functions so `tools/__init__.py` can
   build `TOOL_REGISTRY` without reaching into `math/tools.py` directly.
 - Imports are absolute from a configured root (`src/` here, via
@@ -62,11 +62,11 @@ def render_input(self, data: HintInput) -> str | list[dict]: ...   # union retur
 - `Any` (from `typing`) is Python's escape hatch, like TS's `any` or Go's
   `interface{}`/`any`. Used sparingly and intentionally in this repo, e.g.
   `_BINARY_OPS: dict[type[ast.operator], Any]` in
-  `src/ai_tutor/tools/math/tools.py` because the values are heterogeneous
+  `src/tools/math/tools.py` because the values are heterogeneous
   callables.
 - Generics you define yourself look like Go generics or TS generics:
   `class BaseModule[InputT, OutputT]` (or the older `Generic[InputT, OutputT]`
-  base-class form) — see `BaseModule` in `src/ai_tutor/modules/base.py`,
+  base-class form) — see `BaseModule` in `src/modules/base.py`,
   subclassed as `HintModule(BaseModule[HintInput, HintOutput])`.
 
 ## 4. Pydantic ≈ your Go structs + validation tags, in one
@@ -260,12 +260,12 @@ non-idiomatic code.
 
 ## 11. Where to look next in this repo
 
-- `src/ai_tutor/modules/base.py` — a minimal generic base class + Pydantic
+- `src/modules/base.py` — a minimal generic base class + Pydantic
   I/O, the cleanest small example of §3–§5 together.
 - `src/ai_gateway/settings.py` — `pydantic-settings`, enums instead of raw
   strings (`.claude/rules/style-and-tests.md`: "Enums over raw strings for
   anything with a fixed vocabulary").
-- `src/ai_tutor/tools/math/tools.py` — decorators (`@tool`), dict-dispatch
+- `src/tools/math/tools.py` — decorators (`@tool`), dict-dispatch
   instead of a `switch`/`match` (also note: Python *does* have
   `match`/`case`, 3.10+, structurally similar to a Go type switch).
 - `src/ai_gateway/gateway.py` — async/await, exception handling, and

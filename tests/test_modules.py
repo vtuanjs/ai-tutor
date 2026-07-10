@@ -1,21 +1,21 @@
 """Unit tests for module `render_input` — pure content-shaping, no gateway
 call needed — plus BaseModule's gateway-call wiring."""
 
-from ai_tutor.modules.base import ModuleConfig
-from ai_tutor.modules.hint import (
+from modules.base import ModuleConfig
+from modules.hint import (
     DEFAULT_HINT_PROMPT,
     HintInput,
     HintModule,
     HintOutput,
     default_hint_config,
 )
-from ai_tutor.modules.escalation import (
+from modules.escalation import (
     EscalationInput,
     EscalationModule,
     EscalationOutput,
     default_escalation_config,
 )
-from ai_tutor.modules.solution import SolutionInput, SolutionModule, default_solution_config
+from modules.solution import SolutionInput, SolutionModule, default_solution_config
 
 
 class RecordingGateway:
@@ -106,7 +106,7 @@ async def test_escalation_module_forwards_thinking_kwargs_to_gateway():
 
 
 async def test_base_module_forwards_configured_max_tokens_to_gateway():
-    from ai_tutor.modules.hint import HintOutput
+    from modules.hint import HintOutput
 
     gateway = RecordingGateway(reply=HintOutput(hints=["hint"]))
     config = ModuleConfig(system_prompt=DEFAULT_HINT_PROMPT, max_tokens=300)
@@ -116,7 +116,7 @@ async def test_base_module_forwards_configured_max_tokens_to_gateway():
 
 
 async def test_base_module_defaults_max_tokens_to_none():
-    from ai_tutor.modules.hint import HintOutput
+    from modules.hint import HintOutput
 
     gateway = RecordingGateway(reply=HintOutput(hints=["hint"]))
     module = HintModule(default_hint_config(), gateway=gateway)

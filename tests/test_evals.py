@@ -3,8 +3,8 @@
 from langchain_core.messages import AIMessage
 
 from ai_gateway import GatewayError
-from ai_tutor.agents.ai_tutor.context import TutorContext
-from ai_tutor.evals.runner import (
+from agents.context import TutorContext
+from evals.runner import (
     EvalCase,
     EvalResult,
     check_thresholds,
@@ -13,12 +13,12 @@ from ai_tutor.evals.runner import (
     steps_distribution,
     summarize,
 )
-from ai_tutor.modules.base import ModuleConfig
-from ai_tutor.modules.hint import HintOutput
-from ai_tutor.modules.judge import DEFAULT_JUDGE_PROMPT, JudgeInput, JudgeModule, JudgeOutput
-from ai_tutor.modules.solution import SolutionOutput
-from ai_tutor.task_type import TaskType
-from ai_tutor.tool_names import ToolDomain
+from modules.base import ModuleConfig
+from modules.hint import HintOutput
+from modules.judge import DEFAULT_JUDGE_PROMPT, JudgeInput, JudgeModule, JudgeOutput
+from modules.solution import SolutionOutput
+from task_type import TaskType
+from tool_names import ToolDomain
 
 from tests.test_tool_loop import ScriptedGateway, tool_call_message
 
@@ -55,7 +55,7 @@ async def run_one(case, gateway, context=CONTEXT):
 
 # A plain reply with no tool_calls, prepended to every hint/solution
 # gateway script below: escalation_tools_agent is now bound unconditionally
-# (ai_tutor.tools.router.ToolRouter), so `_gather_tool_context` always runs
+# (tools.router.ToolRouter), so `_gather_tool_context` always runs
 # one tool-gathering round (finding nothing to call here) ahead of the
 # actual structured-output call.
 _NO_TOOL_NEEDED = AIMessage(content="no tool needed")

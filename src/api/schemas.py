@@ -132,7 +132,7 @@ class EvalCaseSummary(BaseModel):
 class EvalModelsResponse(BaseModel):
     """Selectable `"provider:model"` ids for the eval model-under-test
     dropdown — sourced from `ai_gateway` (`ai_gateway.settings.known_model_ids`),
-    never a hardcoded model name in `ai_tutor` (`.claude/rules/architecture.md`)."""
+    never a hardcoded model name in a tutor-domain package (`.claude/rules/architecture.md`)."""
 
     models: list[str]
 

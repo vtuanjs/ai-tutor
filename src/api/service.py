@@ -15,10 +15,10 @@ from fastapi import HTTPException
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage
 from langgraph.graph.state import CompiledStateGraph
 
-from ai_tutor.agents.ai_tutor.context import TutorContext
-from ai_tutor.agents.ai_tutor.flows.tutor_flow import NEED_VERIFIED_KEY
-from ai_tutor.agents.ai_tutor.graph import default_context
-from ai_tutor.agents.ai_tutor.state import RoutingCommand, TutorState
+from agents.context import TutorContext
+from agents.flows.tutor_flow import NEED_VERIFIED_KEY
+from agents.graph import default_context
+from agents.state import RoutingCommand, TutorState
 from ai_gateway import GatewayError, image_content_block
 from api.schemas import (
     ChatMessage,
@@ -29,8 +29,8 @@ from api.schemas import (
     QuestionRequest,
 )
 from observability.otel import open_session, trace_callbacks
-from ai_tutor.modules.hint import HintOutput
-from ai_tutor.modules.solution import SolutionOutput
+from modules.hint import HintOutput
+from modules.solution import SolutionOutput
 from middlewares import request_id_var, thread_id_var, user_id_var
 from pkg.utils import uuid7
 from api.platform import FILES_PATH_PREFIX
@@ -230,7 +230,7 @@ async def stream_chat_events(
     the model's real tokens via `emit_token`, relayed here directly. Either
     way, progress through the call (orchestrating, delegating to a
     sub-agent, calling a tool, answering) is streamed live as "status"
-    events via the flow's `emit_status` (`ai_tutor.status`) — both ride the
+    events via the flow's `emit_status` (`status`) — both ride the
     same LangGraph custom stream channel, distinguished by payload shape.
     """
     thread_id_var.set(thread_id)

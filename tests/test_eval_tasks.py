@@ -1,4 +1,4 @@
-"""Unit tests for `ai_tutor.evals.tasks`: idempotent per-case persistence
+"""Unit tests for `evals.tasks`: idempotent per-case persistence
 (a redelivered/retried Celery task must not duplicate a result or double-run
 finalization) and startup reconciliation of orphaned `RUNNING` runs. Same
 in-memory SQLite rule as the rest of the suite — no live model calls, no
@@ -9,9 +9,9 @@ from datetime import timedelta
 
 import pytest
 
-from ai_tutor.evals import tasks as tasks_module
-from ai_tutor.evals.runner import EvalCase, EvalResult
-from ai_tutor.task_type import TaskType
+from evals import tasks as tasks_module
+from evals.runner import EvalCase, EvalResult
+from task_type import TaskType
 from pkg.utils import naive_utcnow
 from storages.postgres.models import EvalCaseResult, EvalCaseRow, EvalRun, EvalSuite
 from storages.postgres.store import PostgresEvalCatalogStore, PostgresEvalRunStore

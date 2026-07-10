@@ -12,19 +12,19 @@ import pytest
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 
 from ai_gateway import GatewayError
-from ai_tutor.agents.ai_tutor.context import TutorContext
-from ai_tutor.agents.ai_tutor.flows.tutor_flow import TutorFlow
-from ai_tutor.agents.ai_tutor.state import RoutingCommand, TutorState
-from ai_tutor.modules.router import (
+from agents.context import TutorContext
+from agents.flows.tutor_flow import TutorFlow
+from agents.state import RoutingCommand, TutorState
+from modules.router import (
     RouterInput,
     RouterModule,
     RouterOutput,
     ToolDomainChoice,
     default_router_config,
 )
-from ai_tutor.settings import TutorSettings
-from ai_tutor.tool_names import DomainToolName
-from ai_tutor.tools.router import (
+from settings import TutorSettings
+from tool_names import DomainToolName
+from tools.router import (
     _ROUTER_DEGRADED_SCORE,
     CATEGORY_NOT_SUPPORTED_NOTICE,
     RouterDegradedCause,
@@ -104,19 +104,17 @@ def known_settings(monkeypatch):
     """Force known settings so a developer's .env can't change thresholds
     under the tests."""
     settings = TutorSettings(_env_file=None)
-    monkeypatch.setattr("ai_tutor.tools.router.get_tutor_settings", lambda: settings)
+    monkeypatch.setattr("tools.router.get_tutor_settings", lambda: settings)
     return settings
 
 
 def _stub_layers(monkeypatch, *, domain_candidates, tool_names):
-    monkeypatch.setattr("ai_tutor.tools.router.embed_text", _embed)
+    monkeypatch.setattr("tools.router.embed_text", _embed)
     monkeypatch.setattr(
-        "ai_tutor.tools.router.get_tool_domain_catalog_store",
+        "tools.router.get_tool_domain_catalog_store",
         _domain_catalog_provider(domain_candidates),
     )
-    monkeypatch.setattr(
-        "ai_tutor.tools.router.get_tool_catalog_store", _tool_catalog_provider(tool_names)
-    )
+    monkeypatch.setattr("tools.router.get_tool_catalog_store", _tool_catalog_provider(tool_names))
 
 
 class TestSelectTools:
@@ -136,7 +134,7 @@ class TestSelectTools:
     async def test_routing_status_emitted_for_real_routing_but_not_the_bypass(
         self, known_settings, monkeypatch
     ):
-        import ai_tutor.tools.router as router_module
+        import tools.router as router_module
 
         emitted = []
         monkeypatch.setattr(router_module, "emit_status", lambda stage, **f: emitted.append(stage))
@@ -177,9 +175,9 @@ class TestSelectTools:
     async def test_domain_catalog_error_returns_not_supported_notice(
         self, known_settings, monkeypatch
     ):
-        monkeypatch.setattr("ai_tutor.tools.router.embed_text", _embed)
+        monkeypatch.setattr("tools.router.embed_text", _embed)
         monkeypatch.setattr(
-            "ai_tutor.tools.router.get_tool_domain_catalog_store", _boom_domain_catalog_provider()
+            "tools.router.get_tool_domain_catalog_store", _boom_domain_catalog_provider()
         )
         gw = ScriptedGateway([])
         selection = await ToolRouter(gateway=gw).select_tools(query="q")
@@ -233,14 +231,12 @@ class TestSelectTools:
     async def test_layer2_catalog_error_falls_back_to_escalation_only(
         self, known_settings, monkeypatch
     ):
-        monkeypatch.setattr("ai_tutor.tools.router.embed_text", _embed)
+        monkeypatch.setattr("tools.router.embed_text", _embed)
         monkeypatch.setattr(
-            "ai_tutor.tools.router.get_tool_domain_catalog_store",
+            "tools.router.get_tool_domain_catalog_store",
             _domain_catalog_provider(["math"]),
         )
-        monkeypatch.setattr(
-            "ai_tutor.tools.router.get_tool_catalog_store", _boom_tool_catalog_provider()
-        )
+        monkeypatch.setattr("tools.router.get_tool_catalog_store", _boom_tool_catalog_provider())
         gw = ScriptedGateway([RouterOutput(reasoning="r", domain_id="math")])
         selection = await ToolRouter(gateway=gw).select_tools(query="q")
         assert [t.name for t in selection.tools] == [DomainToolName.ESCALATION.value]
@@ -259,7 +255,7 @@ class TestSelectTools:
 def _capture_router_scores(monkeypatch):
     scores = []
     monkeypatch.setattr(
-        "ai_tutor.tools.router.score_current_trace",
+        "tools.router.score_current_trace",
         lambda **kwargs: scores.append(kwargs),
     )
     return scores
@@ -274,9 +270,9 @@ class TestRouterDegradedSignal:
 
     async def test_domain_catalog_error_chirps(self, known_settings, monkeypatch):
         scores = _capture_router_scores(monkeypatch)
-        monkeypatch.setattr("ai_tutor.tools.router.embed_text", _embed)
+        monkeypatch.setattr("tools.router.embed_text", _embed)
         monkeypatch.setattr(
-            "ai_tutor.tools.router.get_tool_domain_catalog_store", _boom_domain_catalog_provider()
+            "tools.router.get_tool_domain_catalog_store", _boom_domain_catalog_provider()
         )
         await ToolRouter(gateway=ScriptedGateway([])).select_tools(query="q")
         degraded = self._degraded(scores)
@@ -295,14 +291,12 @@ class TestRouterDegradedSignal:
 
     async def test_layer2_catalog_error_chirps(self, known_settings, monkeypatch):
         scores = _capture_router_scores(monkeypatch)
-        monkeypatch.setattr("ai_tutor.tools.router.embed_text", _embed)
+        monkeypatch.setattr("tools.router.embed_text", _embed)
         monkeypatch.setattr(
-            "ai_tutor.tools.router.get_tool_domain_catalog_store",
+            "tools.router.get_tool_domain_catalog_store",
             _domain_catalog_provider(["math"]),
         )
-        monkeypatch.setattr(
-            "ai_tutor.tools.router.get_tool_catalog_store", _boom_tool_catalog_provider()
-        )
+        monkeypatch.setattr("tools.router.get_tool_catalog_store", _boom_tool_catalog_provider())
         gw = ScriptedGateway([RouterOutput(reasoning="r", domain_id="math")])
         await ToolRouter(gateway=gw).select_tools(query="q")
         degraded = self._degraded(scores)

@@ -9,8 +9,8 @@ from pydantic import ValidationError
 from ai_gateway.model_tier import ModelChainName, ModelTier
 from ai_gateway.settings import Settings
 from ai_gateway.settings import get_settings as get_gateway_settings
-from ai_tutor.settings import TutorSettings
-from ai_tutor.task_type import TaskType
+from settings import TutorSettings
+from task_type import TaskType
 
 
 def test_model_chain_name_and_model_tier_of_the_same_name_look_up_the_same_entry():

@@ -1,6 +1,6 @@
 """Guardrails layer: policy enforcement around model I/O.
 
-Lives in `ai_gateway`, not `ai_tutor`: a verdict is text-in/text-out policy
+Lives in `ai_gateway`, not the tutor-domain packages: a verdict is text-in/text-out policy
 enforcement (PII redaction, prompt-injection heuristics) with no tutor
 domain knowledge, so it belongs next to the other generic AI-technology
 layers (gateway, tracing) rather than the tutoring-specific one.
@@ -13,7 +13,7 @@ before the user sees anything. Guardrails are the app's policy boundary,
 independent of any prompt: a verdict is code-enforced, not requested from
 the model.
 
-Integration point: `TutorFlow.chat_reply` (`ai_tutor`) runs the configured
+Integration point: `TutorFlow.chat_reply` (`agents`) runs the configured
 guardrails on the latest user message before calling the gateway; a blocked
 verdict returns a refusal without spending tokens. Which guardrails each
 task gets is config (`TutorSettings.task_guardrails`), mirroring

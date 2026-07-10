@@ -164,7 +164,7 @@ class EmbeddingCacheStore(Protocol):
     `storages.providers.get_embedding_cache_store` is the one deliberate
     exception (alongside `get_chat_cache_store`) to `ai_gateway` otherwise
     not depending on `storages` — a caller (e.g.
-    `ai_tutor.tools.escalation.agent`) builds one via that factory and
+    `tools.escalation.agent`) builds one via that factory and
     injects it into a `SemanticCache`. Backed by Postgres+pgvector — see
     `storages.postgres.PostgresEmbeddingCacheStore`/`SemanticCacheEntry`, a
     table of its own, deliberately not shared with `ToolEscalation` (see
@@ -195,9 +195,9 @@ class ToolCatalogStore(Protocol):
     `domain_id`-filtered, embedding-ranked lookup that collapses a domain's
     tools to the top-`limit` most relevant to a query; `upsert`/`prune` keep
     the catalog in sync with the in-code `TOOL_REGISTRY` (called by
-    `ai_tutor.tools.catalog.sync_tool_catalog`). `retrieve` returns tool
+    `tools.catalog.sync_tool_catalog`). `retrieve` returns tool
     *names* only — the caller resolves them back to executable tools via
-    `ai_tutor.tools.TOOL_REGISTRY`, since the callable itself isn't
+    `tools.TOOL_REGISTRY`, since the callable itself isn't
     persisted. `metadata_filter` is reserved for the deferred multi-tenant
     ACL `WHERE` layer (spec §4) and ignored today. Backed by
     Postgres+pgvector — see `storages.postgres.PostgresToolCatalogStore`."""
@@ -248,14 +248,14 @@ class ToolCatalogStore(Protocol):
 class ToolDomainCatalogStore(Protocol):
     """Contract for the Layer-1 domain catalog (`storages.postgres.
     AiToolDomain`) the 2-layer tool router's Layer 1 narrows against before
-    `ai_tutor.modules.router.RouterModule` confirms one candidate:
+    `modules.router.RouterModule` confirms one candidate:
     `retrieve` runs a `domain_id IN (allowed_domain_ids)`-filtered,
     embedding-ranked lookup returning the top-`limit` candidate domain ids for
     a query — unlike `ToolCatalogStore.retrieve`, which filters to one
     domain, this searches across every domain a task is allowed to use at
     once, since Layer 1 doesn't know the domain yet. `upsert`/`prune` keep
     the catalog in sync with the in-code `ToolDomain` taxonomy (called by
-    `ai_tutor.tools.catalog.sync_tool_catalog`). Backed by Postgres+pgvector
+    `tools.catalog.sync_tool_catalog`). Backed by Postgres+pgvector
     — see `storages.postgres.PostgresToolDomainCatalogStore`."""
 
     async def retrieve(
@@ -298,8 +298,8 @@ class FewShotExampleStore(Protocol):
     (`storages.postgres.FewShotExample`): `retrieve` runs an embedding-ranked
     lookup over questions that have a non-null `output_field`, returning the
     top-`limit` nearest examples; `upsert`/`prune` keep the bank in sync with
-    the in-code `ai_tutor.examples.bank.EXAMPLES` (called by
-    `ai_tutor.examples.catalog.sync_examples`, the `just sync-examples` ops
+    the in-code `examples.bank.EXAMPLES` (called by
+    `examples.catalog.sync_examples`, the `just sync-examples` ops
     step — same shape as `just sync-tools`). One row per question: a
     question with only a `hint_output` is invisible to a `SOLUTION` retrieve
     and vice versa. Backed by Postgres+pgvector — see
@@ -348,7 +348,7 @@ class EscalationStore(Protocol):
     separate concern, handled by `EmbeddingCacheStore`/`SemanticCacheEntry`
     (linked only loosely via `source_ref`, never through this Protocol).
     `list_pending`/`mark_promoted`/`delete` back the maintenance CLI
-    (`ai_tutor.tools.escalation.admin`, `just list-escalations` /
+    (`tools.escalation.admin`, `just list-escalations` /
     `promote-escalation` / `delete-escalation`); `list_all`/`get`/`update`
     back the `/admin` review UI (`api.admin`)."""
 

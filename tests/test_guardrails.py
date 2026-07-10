@@ -11,9 +11,9 @@ from ai_gateway.guardrails import (
     PromptInjectionFilter,
     resolve_guardrails,
 )
-from ai_tutor.agents.ai_tutor.context import TutorContext
-from ai_tutor.agents.ai_tutor.flows.tutor_flow import TutorFlow
-from ai_tutor.agents.ai_tutor.state import RoutingCommand, TutorState
+from agents.context import TutorContext
+from agents.flows.tutor_flow import TutorFlow
+from agents.state import RoutingCommand, TutorState
 
 from tests.test_tool_loop import ScriptedGateway
 

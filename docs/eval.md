@@ -1,6 +1,6 @@
 # Evals: how they work, what broke, and why
 
-This document explains the golden-set eval system in `src/ai_tutor/evals/`,
+This document explains the golden-set eval system in `src/evals/`,
 walks through the call sequence end to end, and records a real incident
 (a CI failure) that traces back to two bugs in the underlying gateway/module
 layers — kept here because the "why" behind the fix is easy to lose once the
@@ -8,7 +8,7 @@ diff lands.
 
 ## What this is
 
-`just eval` (`uv run python -m ai_tutor.evals`) runs a small hand-authored
+`just eval` (`uv run python -m evals`) runs a small hand-authored
 golden set of hint/solution/chat questions through the **live** flows against
 **real models** (not stubs — this is the one place in the repo that's allowed
 to hit a real provider), and scores each run against named criteria. It's
@@ -140,7 +140,7 @@ this — `_unwrap_hint_objects` — but it only unwrapped **single-key** dicts
 1` check didn't cover, so it passed through untouched and failed Pydantic
 validation.
 
-**Fix** (`src/ai_tutor/modules/hint.py`): broadened the unwrapper to also
+**Fix** (`src/modules/hint.py`): broadened the unwrapper to also
 pull a string out of known text-bearing keys (`text`, `hint`, `content`,
 `value`) when the dict has more than one key, falling back to the original
 single-key behavior otherwise. Covered by

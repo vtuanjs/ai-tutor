@@ -1,6 +1,6 @@
 """Tests for the quant domain tools: descriptive statistics and finance."""
 
-from ai_tutor.tools.quant.tools import (
+from tools.quant.tools import (
     compound_interest,
     descriptive_stats,
     loan_monthly_payment,

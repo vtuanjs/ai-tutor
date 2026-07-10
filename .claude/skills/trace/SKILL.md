@@ -43,7 +43,7 @@ Once you have that row's `session_id`, run the session-id lookup above to see it
 
 ## Look up by eval run id
 
-An admin-triggered eval run (`POST /admin/evals/runs`, `EvalRun.id` — the `run_id` shown in `/admin`'s Evaluate tab and its per-case history drawer, `EvalCaseResult.run_id`) fans out into one `trace_sessions` row *per case* (`kind = 'EVAL'`, `user_id = NULL`), each stamped with `eval_run_id` back to the run (`ai_tutor.evals.runner.run_golden_set` opens one `open_session(TraceSessionKind.EVAL, eval_run_id=...)` per case — see `_score_case`). List every case's session for a run, then drill into whichever one you care about with the session-id lookup above:
+An admin-triggered eval run (`POST /admin/evals/runs`, `EvalRun.id` — the `run_id` shown in `/admin`'s Evaluate tab and its per-case history drawer, `EvalCaseResult.run_id`) fans out into one `trace_sessions` row *per case* (`kind = 'EVAL'`, `user_id = NULL`), each stamped with `eval_run_id` back to the run (`evals.runner.run_golden_set` opens one `open_session(TraceSessionKind.EVAL, eval_run_id=...)` per case — see `_score_case`). List every case's session for a run, then drill into whichever one you care about with the session-id lookup above:
 
 ```bash
 RUN_ID="<paste eval run id>"
@@ -60,7 +60,7 @@ psql "$DSN" -c "
 "
 ```
 
-`eval_case_results.session_id` is the same id as `trace_sessions.id` above (set by `ai_tutor.evals.runner.persist_run_results`) — either query gets you to the session id to feed into the session-id lookup section. A `NULL` `session_id` on a result means `OTEL_TRACING_ENABLED` was unset when that run executed, not a broken link.
+`eval_case_results.session_id` is the same id as `trace_sessions.id` above (set by `evals.runner.persist_run_results`) — either query gets you to the session id to feed into the session-id lookup section. A `NULL` `session_id` on a result means `OTEL_TRACING_ENABLED` was unset when that run executed, not a broken link.
 
 If the app is running, the equivalent without psql is `GET /admin/evals/suites/{suite_id}/cases/{case_id}/history` (each entry carries `session_id`) — the same data the case history drawer's "Session"/"Trace" columns show.
 

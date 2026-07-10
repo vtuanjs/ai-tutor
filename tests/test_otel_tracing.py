@@ -11,12 +11,12 @@ import pytest
 from langchain_core.messages import AIMessage, HumanMessage
 from opentelemetry.util._once import Once
 
-from ai_tutor.agents.ai_tutor.context import TutorContext
-from ai_tutor.agents.ai_tutor.flows.tutor_flow import TutorFlow
-from ai_tutor.agents.ai_tutor.state import RoutingCommand, TutorState
-from ai_tutor.evals.runner import EvalCase, run_golden_set
-from ai_tutor.modules.hint import HintOutput
-from ai_tutor.task_type import TaskType
+from agents.context import TutorContext
+from agents.flows.tutor_flow import TutorFlow
+from agents.state import RoutingCommand, TutorState
+from evals.runner import EvalCase, run_golden_set
+from modules.hint import HintOutput
+from task_type import TaskType
 from observability import otel
 from storages.postgres.models import SpanKind, TraceSession, TraceSessionKind
 from storages.postgres.store import PostgresSessionStore, PostgresTraceStore
@@ -318,15 +318,15 @@ class TestGlobalTracerProviderWiring:
 
 class TestToolRoutingSpanMetadata:
     """Regression coverage for the vector-search-candidates trace gap: Layer
-    1a/Layer 2 (`ai_tutor.tools.router.ToolRouter`) only ever showed the
+    1a/Layer 2 (`tools.router.ToolRouter`) only ever showed the
     final domain/tool pick, never what the embedding search actually
     returned as candidates before Layer 1b confirmed (or rejected) one."""
 
     async def test_domain_and_tool_candidates_land_on_the_current_span(
         self, monkeypatch, sqlite_trace_store_factory, session_row
     ):
-        from ai_tutor.modules.router import RouterOutput
-        from ai_tutor.tools.router import ToolRouter
+        from modules.router import RouterOutput
+        from tools.router import ToolRouter
         from tests.test_tool_router import ScriptedGateway, _stub_layers
 
         monkeypatch.setenv(otel._ENV_FLAG, "1")
@@ -446,7 +446,7 @@ class TestSessionAssembly:
 class TestEvalCaseSessions:
     """Each eval case run opens its own `trace_sessions` row (`kind=EVAL`,
     `user_id=None`) so a failed case can drill down to its trace —
-    `ai_tutor.evals.runner.run_golden_set`/`_score_case`."""
+    `evals.runner.run_golden_set`/`_score_case`."""
 
     async def test_run_golden_set_opens_a_session_per_case(
         self, monkeypatch, file_trace_store_factory, file_session_store_factory

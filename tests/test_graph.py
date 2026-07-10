@@ -3,11 +3,11 @@
 import pytest
 from langchain_core.messages import HumanMessage
 
-from ai_tutor.agents.ai_tutor.flows import tutor_flow
-from ai_tutor.agents.ai_tutor.graph import graph
-from ai_tutor.agents.ai_tutor.state import RoutingCommand, TutorState
-from ai_tutor.modules.hint import HintOutput
-from ai_tutor.modules.solution import SolutionOutput
+from agents.flows import tutor_flow
+from agents.graph import graph
+from agents.state import RoutingCommand, TutorState
+from modules.hint import HintOutput
+from modules.solution import SolutionOutput
 
 
 class StubFlow:
@@ -29,7 +29,7 @@ class StubFlow:
 @pytest.fixture(autouse=True)
 def stub_flow(monkeypatch):
     monkeypatch.setattr(tutor_flow, "TutorFlow", StubFlow)
-    monkeypatch.setattr("ai_tutor.agents.ai_tutor.graph.TutorFlow", StubFlow)
+    monkeypatch.setattr("agents.graph.TutorFlow", StubFlow)
 
 
 async def test_hint_command_routes_to_hint_node():

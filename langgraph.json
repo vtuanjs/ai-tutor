@@ -1,10 +1,10 @@
 {
   "dependencies": ["."],
   "graphs": {
-    "ai_tutor": "./src/ai_tutor/agents/ai_tutor/graph.py:graph"
+    "ai_tutor": "./src/agents/graph.py:graph"
   },
   "http": {
-    "app": "./src/ai_tutor/api/app.py:app"
+    "app": "./src/api/app.py:app"
   },
   "env": ".env"
 }

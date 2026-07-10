@@ -1,5 +1,5 @@
 """Settings for the generic (non-tutor-specific) part of the `api` gateway
-(`api.platform`), kept separate from `ai_tutor.settings.TutorSettings` so
+(`api.platform`), kept separate from `settings.TutorSettings` so
 these routes stay reusable by any future feature module without pulling in
 tutor policy."""
 

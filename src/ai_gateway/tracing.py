@@ -13,7 +13,7 @@ between the two.
 `LoggingTracer` is the first real backend: one JSON line per lifecycle event
 on a dedicated `ai_gateway.tracing` logger, so `get_gateway()` events are
 queryable in `logs/app.log` today (see api.app's handler setup) with
-no import back into `ai_tutor` — the logger just inherits whatever
+no import back into the tutor-domain packages — the logger just inherits whatever
 handlers/formatters/context filters (request/thread/user id) the host app
 already attached to the root logger. `event.error` is redacted with
 `pkg.utils.redact_pii` (the same pattern set `ai_gateway.guardrails.PIIRedactor`
@@ -39,7 +39,7 @@ Langfuse-only tracer this replaced, also given its own `OtelTracer` span
 (`cache_hit`, tagged `KV_CACHE_HIT` — this hook only ever fires for the
 gateway's exact-match `KVCache` slot; the escalation embedding-similarity
 `SemanticCache` hit is a separate `SEMANTIC_CACHE_HIT` span emitted directly
-by `ai_tutor.tools.escalation.agent`, since that cache is used standalone,
+by `tools.escalation.agent`, since that cache is used standalone,
 never through this hook), since a cache hit is real information worth
 seeing in the `/admin` waterfall even though it isn't a model attempt; that
 span carries the same `input`/`output` attributes a `MODEL_ATTEMPT` span
@@ -124,7 +124,7 @@ class LoggingTracer:
     """Structured-log exporter: one JSON line per lifecycle event, logged
     through the standard `logging` module so it picks up whatever handlers
     the host app configured (console/file, request-id filter, level) without
-    `ai_gateway` depending on `ai_tutor`'s app wiring at all."""
+    `ai_gateway` depending on the tutor-domain packages' app wiring at all."""
 
     def on_call_start(self, model_chain: list[str], *, prompt_chars: int | None = None) -> None:
         _tracing_logger.info(
@@ -167,7 +167,7 @@ class LoggingTracer:
 # (a plain string, e.g. "MODEL_ATTEMPT"/"KV_CACHE_HIT") — the one piece of the
 # Postgres-exporter contract `ai_gateway` needs to know about. It's a bare
 # string constant, not an import of the enum itself (that lives in
-# `ai_tutor`/`storages`, off limits here); `observability.otel`
+# `storages`, off limits here); `observability.otel`
 # imports this constant and parses the value back into `SpanKind`.
 SPAN_KIND_ATTR = "span.kind"
 _MODEL_ATTEMPT_KIND = "MODEL_ATTEMPT"
@@ -186,7 +186,7 @@ _call_context: contextvars.ContextVar[tuple[otel_trace.Span, object] | None] = (
 # Score name the Postgres exporter (`observability.otel`) derives
 # from a `MODEL_ATTEMPT` span's `cost_usd` attribute — kept here (rather
 # than inline in the exporter) since it's the shared name both sides of that
-# split (`ai_gateway`'s span attribute, `ai_tutor`'s score row) must agree on.
+# split (`ai_gateway`'s span attribute, `observability`'s score row) must agree on.
 _COST_SCORE = "cost_usd"
 
 # Same cap `observability.otel.update_current_observation` applies to a
@@ -207,7 +207,7 @@ class OtelTracer:
     `opentelemetry.trace.get_tracer(...)`, which returns a proxy that
     forwards to whatever `TracerProvider` is registered globally
     (`observability.otel.configure()` sets it at startup). Either way this
-    class needs no reference to `observability` (or `ai_tutor`) at all, and
+    class needs no reference to `observability` (or the tutor-domain packages) at all, and
     is a safe no-op when tracing isn't configured — the ambient default
     tracer drops every span. A span carries `cost_usd` as a plain attribute
     rather than emitting a score directly (`ai_gateway` cannot call

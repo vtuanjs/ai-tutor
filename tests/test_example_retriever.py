@@ -1,10 +1,10 @@
 """Tests for ExampleRetriever/format_examples, stubbed at the embedding and
 store layer — no real Postgres, no network."""
 
-from ai_tutor.examples.bank import ExampleSpec
-from ai_tutor.examples.retriever import ExampleRetriever, format_examples
-from ai_tutor.modules.hint import HintOutput
-from ai_tutor.modules.solution import SolutionOutput
+from examples.bank import ExampleSpec
+from examples.retriever import ExampleRetriever, format_examples
+from modules.hint import HintOutput
+from modules.solution import SolutionOutput
 from storages.interface import ExampleOutputField
 
 
@@ -26,8 +26,8 @@ class _StubStore:
 
 async def test_retrieve_rehydrates_hint_output(monkeypatch):
     store = _StubStore([{"question": "q1", "output": {"hints": ["h1", "h2"]}}])
-    monkeypatch.setattr("ai_tutor.examples.retriever.embed_text", lambda text: _async([1.0, 0.0]))
-    monkeypatch.setattr("ai_tutor.examples.retriever.get_few_shot_example_store", lambda: store)
+    monkeypatch.setattr("examples.retriever.embed_text", lambda text: _async([1.0, 0.0]))
+    monkeypatch.setattr("examples.retriever.get_few_shot_example_store", lambda: store)
 
     retriever = ExampleRetriever()
     examples = await retriever.retrieve(output_field=ExampleOutputField.HINT, question="q")
@@ -40,8 +40,8 @@ async def test_retrieve_rehydrates_hint_output(monkeypatch):
 async def test_retrieve_rehydrates_solution_output(monkeypatch):
     payload = {"overview": "o", "steps": ["s1"], "final_answer": "42"}
     store = _StubStore([{"question": "q1", "output": payload}])
-    monkeypatch.setattr("ai_tutor.examples.retriever.embed_text", lambda text: _async([1.0, 0.0]))
-    monkeypatch.setattr("ai_tutor.examples.retriever.get_few_shot_example_store", lambda: store)
+    monkeypatch.setattr("examples.retriever.embed_text", lambda text: _async([1.0, 0.0]))
+    monkeypatch.setattr("examples.retriever.get_few_shot_example_store", lambda: store)
 
     retriever = ExampleRetriever()
     examples = await retriever.retrieve(output_field=ExampleOutputField.SOLUTION, question="q")
@@ -62,10 +62,8 @@ async def test_retrieve_degrades_to_empty_on_store_failure(monkeypatch):
         async def __aexit__(self, *exc):
             return False
 
-    monkeypatch.setattr("ai_tutor.examples.retriever.embed_text", lambda text: _async([1.0, 0.0]))
-    monkeypatch.setattr(
-        "ai_tutor.examples.retriever.get_few_shot_example_store", lambda: _BoomStore()
-    )
+    monkeypatch.setattr("examples.retriever.embed_text", lambda text: _async([1.0, 0.0]))
+    monkeypatch.setattr("examples.retriever.get_few_shot_example_store", lambda: _BoomStore())
 
     retriever = ExampleRetriever()
     assert await retriever.retrieve(output_field=ExampleOutputField.HINT, question="q") == []
@@ -73,8 +71,8 @@ async def test_retrieve_degrades_to_empty_on_store_failure(monkeypatch):
 
 async def test_retrieve_skips_malformed_rows(monkeypatch):
     store = _StubStore([{"question": "bad", "output": {"not": "a hint"}}])
-    monkeypatch.setattr("ai_tutor.examples.retriever.embed_text", lambda text: _async([1.0, 0.0]))
-    monkeypatch.setattr("ai_tutor.examples.retriever.get_few_shot_example_store", lambda: store)
+    monkeypatch.setattr("examples.retriever.embed_text", lambda text: _async([1.0, 0.0]))
+    monkeypatch.setattr("examples.retriever.get_few_shot_example_store", lambda: store)
 
     retriever = ExampleRetriever()
     assert await retriever.retrieve(output_field=ExampleOutputField.HINT, question="q") == []

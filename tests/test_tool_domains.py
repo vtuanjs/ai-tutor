@@ -1,10 +1,10 @@
 """Tests wiring the tool registry and the default (now-empty) task_tools
 config — there is no per-task domain allowlist anymore, see
-ai_tutor.tools.router's module docstring."""
+tools.router's module docstring."""
 
-from ai_tutor.settings import TutorSettings
-from ai_tutor.task_type import TaskType
-from ai_tutor.tools import DOMAIN_TOOLS, RAW_TOOLS_BY_DOMAIN, TOOL_REGISTRY, resolve_tools
+from settings import TutorSettings
+from task_type import TaskType
+from tools import DOMAIN_TOOLS, RAW_TOOLS_BY_DOMAIN, TOOL_REGISTRY, resolve_tools
 
 _EXPECTED_TAXONOMY_NAMES = {
     "math_tools_agent",
@@ -20,7 +20,7 @@ _EXPECTED_TAXONOMY_NAMES = {
 class TestDomainTools:
     def test_only_escalation_is_a_real_domain_tool(self):
         # Every other domain's "domain tool name" was a taxonomy label only,
-        # and is gone entirely now (see ai_tutor.tool_names.DomainToolName).
+        # and is gone entirely now (see tool_names.DomainToolName).
         assert {t.name for t in DOMAIN_TOOLS} == {"escalation_tools_agent"}
 
     def test_domain_tools_take_a_single_query_argument(self):
@@ -76,7 +76,7 @@ class TestTaskToolsDefaultsToEmpty:
     def test_chat_has_no_raw_tool_name_override_by_default(self):
         # No per-task domain allowlist anymore: task_tools defaults to
         # empty, meaning "always full-catalog 2-layer routing" — see
-        # ai_tutor.tools.router's module docstring.
+        # tools.router's module docstring.
         settings = TutorSettings(_env_file=None)
         assert settings.tools_for(TaskType.CHAT) == []
         assert settings.tools_for(TaskType.HINT) == []

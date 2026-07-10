@@ -6,7 +6,7 @@ only) exporter is `PostgresSpanProcessor`, which writes finished spans into
 `trace_spans` via the `storages.TraceStore` Protocol (plus a `cost_usd`
 `trace_scores` row derived from any `MODEL_ATTEMPT` span's `cost_usd`
 attribute — `ai_gateway.tracing.OtelTracer` emits that attribute but cannot
-call `score_current_trace` itself without importing `ai_tutor`).
+call `score_current_trace` itself without importing this package).
 `score_current_trace` writes every other score directly into `trace_scores`
 — same split as `TraceStore.add_spans`/`add_scores`.
 
@@ -160,7 +160,7 @@ class PostgresSpanProcessor(_SpanProcessor):
     derived `cost_usd` `TraceScore` for `MODEL_ATTEMPT` spans (the exporter
     equivalent of what `LangfuseCostTracer` used to score directly —
     `ai_gateway.tracing.OtelTracer` cannot call `score_current_trace` itself
-    without importing `ai_tutor`). A span attributes to whichever session id
+    without importing this package). A span attributes to whichever session id
     is live: either stamped on it directly (`observe()`-created spans) or,
     for spans `ai_gateway`'s `OtelTracer` creates with no knowledge of this
     module, read from `_current_session_id` at `on_end` time — safe because
@@ -284,7 +284,7 @@ async def open_session(
 ) -> AsyncIterator[str | None]:
     """Open a root `trace_sessions` row for one logical interaction (a
     chat/hint/solution graph invocation — `api.service`; or one eval case run
-    — `ai_tutor.evals.runner._score_case`, `kind=EVAL`, `user_id=None`,
+    — `evals.runner._score_case`, `kind=EVAL`, `user_id=None`,
     `eval_run_id` set when the case ran as part of an admin-triggered
     `EvalRun`) and bind it as the current session for the `async with` block,
     so every span/

@@ -2,7 +2,7 @@
 
 import pytest
 
-from ai_tutor.tools.text.tools import (
+from tools.text.tools import (
     change_case,
     count_occurrences,
     count_words,

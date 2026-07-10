@@ -13,7 +13,7 @@ from langgraph.checkpoint.memory import InMemorySaver
 from ai_gateway import GatewayError
 from api import app as app_module
 from api import service as service_module
-from ai_tutor.status import emit_status
+from status import emit_status
 
 
 async def _stream_chat_body(client, auth_headers, monkeypatch, fake_astream) -> str:

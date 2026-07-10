@@ -12,9 +12,9 @@ from contextlib import asynccontextmanager
 import pytest
 from sqlmodel import select
 
-from ai_tutor.tool_names import ToolDomain
-from ai_tutor.tools import RAW_TOOLS_BY_DOMAIN, TOOL_DOMAIN_DESCRIPTIONS, TOOL_DOMAIN_OF
-from ai_tutor.tools.catalog import (
+from tool_names import ToolDomain
+from tools import RAW_TOOLS_BY_DOMAIN, TOOL_DOMAIN_DESCRIPTIONS, TOOL_DOMAIN_OF
+from tools.catalog import (
     _dedup,
     sync_tool_catalog,
     tool_discovery_text,
@@ -176,10 +176,8 @@ def _patch_catalog_providers(monkeypatch, sqlite_session_factory):
         async with sqlite_session_factory() as session:
             yield PostgresToolDomainCatalogStore(session)
 
-    monkeypatch.setattr("ai_tutor.tools.catalog.get_tool_catalog_store", fake_tool_provider)
-    monkeypatch.setattr(
-        "ai_tutor.tools.catalog.get_tool_domain_catalog_store", fake_domain_provider
-    )
+    monkeypatch.setattr("tools.catalog.get_tool_catalog_store", fake_tool_provider)
+    monkeypatch.setattr("tools.catalog.get_tool_domain_catalog_store", fake_domain_provider)
 
 
 class TestSyncToolCatalog:
@@ -277,13 +275,13 @@ class TestSyncVersioning:
         total_tools = sum(len(tools) for tools in RAW_TOOLS_BY_DOMAIN.values())
         changed_tool = RAW_TOOLS_BY_DOMAIN[ToolDomain.MATH][0].name
 
-        from ai_tutor.tools.catalog import tool_content_hash as real_hash
+        from tools.catalog import tool_content_hash as real_hash
 
         def changed(tool):
             base = real_hash(tool)
             return base + "-changed" if tool.name == changed_tool else base
 
-        monkeypatch.setattr("ai_tutor.tools.catalog.tool_content_hash", changed)
+        monkeypatch.setattr("tools.catalog.tool_content_hash", changed)
         result = await sync_tool_catalog(embed=fake_embed)
         # Only one tool's hash changed → every other tool and every domain skipped.
         assert result.tools_skipped == total_tools - 1
@@ -303,13 +301,13 @@ class TestSyncVersioning:
 
         total_tools = sum(len(tools) for tools in RAW_TOOLS_BY_DOMAIN.values())
 
-        from ai_tutor.tools.catalog import domain_content_hash as real_hash
+        from tools.catalog import domain_content_hash as real_hash
 
         def changed(domain):
             base = real_hash(domain)
             return base + "-changed" if domain is ToolDomain.MATH else base
 
-        monkeypatch.setattr("ai_tutor.tools.catalog.domain_content_hash", changed)
+        monkeypatch.setattr("tools.catalog.domain_content_hash", changed)
         result = await sync_tool_catalog(embed=fake_embed)
         # Only MATH's domain hash changed → no tool re-syncs, only that domain.
         assert result.tools_skipped == total_tools

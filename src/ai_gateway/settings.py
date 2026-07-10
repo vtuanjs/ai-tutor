@@ -479,7 +479,7 @@ def known_model_ids() -> list[str]:
     cross-product: not every model is valid on every provider (e.g.
     `Model.GEMINI_2_5_FLASH` only ever pairs with `Provider.GOOGLE_GENAI` or
     its own `ANYAPI_GEMINI_2_5_FLASH` alias), so a cross-product would offer
-    invalid selections. `ai_tutor` calls this rather than importing `Model`/
+    invalid selections. `evals`/`api` call this rather than importing `Model`/
     `Provider` itself (`.claude/rules/architecture.md` — feature layers pass
     a `"provider:model"` string through, never a hardcoded model name)."""
     ids = {model_id for chain in get_settings().model_chains.values() for model_id in chain}

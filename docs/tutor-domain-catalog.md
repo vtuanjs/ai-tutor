@@ -14,7 +14,7 @@
 ## How to read this
 
 A **domain** in this system is a `ToolDomain` taxonomy entry with its own package under
-`src/ai_tutor/tools/<domain>/` (`tools.py` with `RAW_TOOLS` + `__init__.py`). Layer 1 of the
+`src/tools/<domain>/` (`tools.py` with `RAW_TOOLS` + `__init__.py`). Layer 1 of the
 router classifies a question into a domain; Layer 2 ranks that domain's tools. See
 [CLAUDE.md → Tool routing](../CLAUDE.md).
 

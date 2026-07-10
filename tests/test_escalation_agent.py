@@ -6,10 +6,10 @@ from contextlib import asynccontextmanager
 
 import ai_gateway.cache as cache_module
 from ai_gateway import GatewayError
-from ai_tutor.modules.escalation import EscalationOutput
-from ai_tutor.status import StatusStage
-from ai_tutor.tools.escalation import agent as agent_module
-from ai_tutor.tools.escalation.agent import EscalationAgent
+from modules.escalation import EscalationOutput
+from status import StatusStage
+from tools.escalation import agent as agent_module
+from tools.escalation.agent import EscalationAgent
 
 
 class ScriptedModuleGateway:

@@ -3,11 +3,11 @@
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 
 from ai_gateway import GatewayError, StreamChunk
-from ai_tutor.agents.ai_tutor.context import TutorContext
-from ai_tutor.agents.ai_tutor.flows.tutor_flow import TutorFlow
-from ai_tutor.agents.ai_tutor.state import RoutingCommand, TutorState
-from ai_tutor.settings import TutorSettings
-from ai_tutor.tool_names import DomainToolName
+from agents.context import TutorContext
+from agents.flows.tutor_flow import TutorFlow
+from agents.state import RoutingCommand, TutorState
+from settings import TutorSettings
+from tool_names import DomainToolName
 
 MAX_TOOL_ROUNDS = TutorSettings(_env_file=None).max_tool_rounds
 
@@ -93,8 +93,8 @@ async def test_streamed_round_can_request_another_tool_call():
 def _force_selection(flow, *, domain_matched, tool_names=("calculate",)):
     """Override the flow's router to return a fixed selection, so forcing
     behavior can be tested without the (network-backed) 2-layer routing."""
-    from ai_tutor.tools import TOOL_REGISTRY, resolve_tools
-    from ai_tutor.tools.router import ToolSelection
+    from tools import TOOL_REGISTRY, resolve_tools
+    from tools.router import ToolSelection
 
     escalation = TOOL_REGISTRY[DomainToolName.ESCALATION]
     selection = ToolSelection(
@@ -144,9 +144,9 @@ async def test_forces_escalation_in_code_when_model_skips_tools_despite_domain_m
     # and answers directly, a confident domain match means the flow calls
     # escalation ITSELF and relays its verbatim result — the model's own
     # (unreliable) answer is discarded, with no extra composing model call.
-    from ai_tutor.tools import resolve_tools
-    from ai_tutor.tools.domain_agent import make_domain_tool
-    from ai_tutor.tools.router import ToolSelection
+    from tools import resolve_tools
+    from tools.domain_agent import make_domain_tool
+    from tools.router import ToolSelection
 
     class _FakeEscalationAgent:
         async def run(self, query):
@@ -186,9 +186,9 @@ async def test_forced_escalation_threads_prior_context_for_follow_up_questions()
     # without the earlier equation. When the flow forces escalation, the
     # query it sends must carry the prior turns so the escalation model can
     # resolve the reference — not just the bare latest message.
-    from ai_tutor.tools import resolve_tools
-    from ai_tutor.tools.domain_agent import make_domain_tool
-    from ai_tutor.tools.router import ToolSelection
+    from tools import resolve_tools
+    from tools.domain_agent import make_domain_tool
+    from tools.router import ToolSelection
 
     class _EchoEscalationAgent:
         async def run(self, query):
@@ -227,7 +227,7 @@ async def test_forced_escalation_threads_prior_context_for_follow_up_questions()
 def _capture_scores(monkeypatch):
     scores = []
     monkeypatch.setattr(
-        "ai_tutor.agents.ai_tutor.flows.tutor_flow.score_current_trace",
+        "agents.flows.tutor_flow.score_current_trace",
         lambda **kwargs: scores.append(kwargs),
     )
     return scores
@@ -246,9 +246,9 @@ async def test_emits_tool_compliance_score_1_when_model_calls_a_tool(monkeypatch
 
 
 async def test_emits_tool_compliance_score_0_when_escalation_is_forced(monkeypatch):
-    from ai_tutor.tools import resolve_tools
-    from ai_tutor.tools.domain_agent import make_domain_tool
-    from ai_tutor.tools.router import ToolSelection
+    from tools import resolve_tools
+    from tools.domain_agent import make_domain_tool
+    from tools.router import ToolSelection
 
     class _FakeEscalationAgent:
         async def run(self, query):
@@ -307,7 +307,7 @@ async def test_chat_max_tokens_from_context_reaches_gateway_call():
 
 
 async def test_generate_solution_enables_thinking_by_default():
-    from ai_tutor.modules.solution import SolutionOutput
+    from modules.solution import SolutionOutput
 
     # escalation is always bound now, so the tool-gathering round still
     # runs one call (no tool_calls requested) ahead of the structured-output
@@ -324,7 +324,7 @@ async def test_generate_solution_enables_thinking_by_default():
 
 
 async def test_generate_solution_thinking_can_be_disabled_via_context():
-    from ai_tutor.modules.solution import SolutionOutput
+    from modules.solution import SolutionOutput
 
     gateway = ScriptedGateway(
         [
@@ -372,9 +372,7 @@ async def test_final_answer_with_no_tool_calls_this_turn_streams_real_tokens(mon
     # final block's `produced` list is empty — the one case where streaming
     # real tokens via emit_token is safe (see chat_reply's final block).
     emitted = []
-    monkeypatch.setattr(
-        "ai_tutor.agents.ai_tutor.flows.tutor_flow.emit_token", lambda token: emitted.append(token)
-    )
+    monkeypatch.setattr("agents.flows.tutor_flow.emit_token", lambda token: emitted.append(token))
     gateway = ScriptedGateway(
         [GatewayError("no tool-capable model"), AIMessage(content="The final streamed answer.")]
     )
@@ -391,9 +389,7 @@ async def test_final_answer_after_a_tool_call_this_turn_streams_when_no_escalati
     # round-budget-exhausted tail are free to stream the composed answer for
     # real TTFT instead of buffering it.
     emitted = []
-    monkeypatch.setattr(
-        "ai_tutor.agents.ai_tutor.flows.tutor_flow.emit_token", lambda token: emitted.append(token)
-    )
+    monkeypatch.setattr("agents.flows.tutor_flow.emit_token", lambda token: emitted.append(token))
     gateway = ScriptedGateway(
         [tool_call_message(call_id=f"call_{i}") for i in range(MAX_TOOL_ROUNDS)]
         + [AIMessage(content="final")]
@@ -411,9 +407,9 @@ async def test_final_answer_after_escalation_this_turn_does_not_stream(monkeypat
     # still swap the composed reply for the tool's raw text — every round
     # from that point on (including the round-budget-exhausted tail) must
     # buffer instead of streaming tokens the client could see replaced.
-    from ai_tutor.tools import resolve_tools
-    from ai_tutor.tools.domain_agent import make_domain_tool
-    from ai_tutor.tools.router import ToolSelection
+    from tools import resolve_tools
+    from tools.domain_agent import make_domain_tool
+    from tools.router import ToolSelection
 
     class _FakeEscalationAgent:
         async def run(self, query):
@@ -423,9 +419,7 @@ async def test_final_answer_after_escalation_this_turn_does_not_stream(monkeypat
         DomainToolName.ESCALATION.value, "escalation", _FakeEscalationAgent()
     )
     emitted = []
-    monkeypatch.setattr(
-        "ai_tutor.agents.ai_tutor.flows.tutor_flow.emit_token", lambda token: emitted.append(token)
-    )
+    monkeypatch.setattr("agents.flows.tutor_flow.emit_token", lambda token: emitted.append(token))
     gateway = ScriptedGateway(
         [
             tool_call_message(
@@ -556,7 +550,7 @@ def test_repair_is_a_no_op_when_a_domain_tool_also_ran_this_turn():
 
 
 async def test_generate_solution_uses_tool_result_when_tools_granted():
-    from ai_tutor.modules.solution import SolutionOutput
+    from modules.solution import SolutionOutput
 
     gateway = ScriptedGateway(
         [
@@ -577,7 +571,7 @@ async def test_generate_solution_uses_tool_result_when_tools_granted():
 
 
 async def test_generate_solution_still_runs_escalation_only_round_when_no_domain_tools_granted():
-    from ai_tutor.modules.solution import SolutionOutput
+    from modules.solution import SolutionOutput
 
     # No domain tools granted, but escalation is always bound — the
     # tool-gathering round still runs (and finds nothing to call), then the
@@ -610,8 +604,8 @@ class _FakeExampleRetriever:
 
 
 async def test_generate_hints_passes_few_shot_examples_to_module():
-    from ai_tutor.examples.bank import ExampleSpec
-    from ai_tutor.modules.hint import HintOutput
+    from examples.bank import ExampleSpec
+    from modules.hint import HintOutput
     from storages.interface import ExampleOutputField
 
     gateway = ScriptedGateway(
@@ -637,8 +631,8 @@ async def test_generate_hints_passes_few_shot_examples_to_module():
 
 
 async def test_generate_solution_passes_few_shot_examples_to_module():
-    from ai_tutor.examples.bank import ExampleSpec
-    from ai_tutor.modules.solution import SolutionOutput
+    from examples.bank import ExampleSpec
+    from modules.solution import SolutionOutput
     from storages.interface import ExampleOutputField
 
     gateway = ScriptedGateway(
@@ -672,7 +666,7 @@ async def test_generate_solution_passes_few_shot_examples_to_module():
 
 
 async def test_generate_hints_omits_examples_section_when_none_retrieved():
-    from ai_tutor.modules.hint import HintOutput
+    from modules.hint import HintOutput
 
     gateway = ScriptedGateway(
         [
@@ -691,8 +685,8 @@ async def test_generate_hints_omits_examples_section_when_none_retrieved():
 
 
 async def test_chat_reply_injects_solution_examples_on_domain_match():
-    from ai_tutor.examples.bank import ExampleSpec
-    from ai_tutor.modules.solution import SolutionOutput
+    from examples.bank import ExampleSpec
+    from modules.solution import SolutionOutput
     from storages.interface import ExampleOutputField
 
     gateway = ScriptedGateway([tool_call_message(), AIMessage(content="The answer is 20.")])
@@ -734,7 +728,7 @@ async def test_chat_reply_skips_example_retrieval_when_no_domain_matched():
 
 
 async def test_generate_hints_uses_tool_result_when_tools_granted():
-    from ai_tutor.modules.hint import HintOutput
+    from modules.hint import HintOutput
 
     gateway = ScriptedGateway(
         [
@@ -776,7 +770,7 @@ async def test_generate_solution_guardrail_block_short_circuits_before_any_call(
 
 
 async def test_generate_hints_redacts_pii_before_model_call():
-    from ai_tutor.modules.hint import HintOutput
+    from modules.hint import HintOutput
 
     gateway = ScriptedGateway(
         [
@@ -797,7 +791,7 @@ async def test_generate_hints_redacts_pii_before_model_call():
 
 
 async def test_generate_solution_redacts_pii_before_model_call():
-    from ai_tutor.modules.solution import SolutionOutput
+    from modules.solution import SolutionOutput
 
     gateway = ScriptedGateway(
         [

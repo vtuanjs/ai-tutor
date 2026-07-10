@@ -3,7 +3,7 @@
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
-from ai_tutor.tools.datetime.tools import (
+from tools.datetime.tools import (
     add_days_to_date,
     age_in_years,
     business_days_between,

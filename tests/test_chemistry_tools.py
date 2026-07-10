@@ -1,6 +1,6 @@
 """Tests for the basic chemistry formula tools."""
 
-from ai_tutor.tools.chemistry.tools import (
+from tools.chemistry.tools import (
     dilution,
     ideal_gas_law,
     molarity,

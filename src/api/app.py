@@ -1,4 +1,4 @@
-"""Custom FastAPI surface in front of the ai_tutor graph.
+"""Custom FastAPI surface in front of the tutor graph.
 
 Run directly with uvicorn (`just dev`, or the production Dockerfile's uvicorn
 invocation) — the web UI is a separate service (`just web-dev` or the "app"
@@ -29,11 +29,11 @@ from sse_starlette.sse import EventSourceResponse
 
 from ai_gateway.embeddings import prewarm_embeddings
 from ai_gateway.settings import get_settings as get_gateway_settings
-from ai_tutor.agents.ai_tutor.graph import graph, graph_builder
-from ai_tutor.evals.tasks import reconcile_stale_eval_runs
-from ai_tutor.modules.hint import HintOutput
-from ai_tutor.modules.solution import SolutionOutput
-from ai_tutor.settings import get_settings as get_tutor_settings
+from agents.graph import graph, graph_builder
+from evals.tasks import reconcile_stale_eval_runs
+from modules.hint import HintOutput
+from modules.solution import SolutionOutput
+from settings import get_settings as get_tutor_settings
 from api import service
 from api.admin import router as admin_router
 from api.platform import router as platform_router

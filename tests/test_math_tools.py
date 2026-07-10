@@ -3,7 +3,7 @@ number theory."""
 
 import pytest
 
-from ai_tutor.tools.math.tools import (
+from tools.math.tools import (
     calculate,
     factorial,
     fibonacci,

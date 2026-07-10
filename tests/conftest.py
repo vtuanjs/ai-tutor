@@ -89,7 +89,7 @@ def _hermetic_env(monkeypatch):
 
 @pytest.fixture(autouse=True)
 def _no_real_tool_routing_by_default(monkeypatch):
-    """`ai_tutor.tools.router.ToolRouter` now always runs full 2-layer
+    """`tools.router.ToolRouter` now always runs full 2-layer
     routing (no per-task domain allowlist to short-circuit it) whenever a
     flow calls it with no raw-tool-name override — which, unstubbed, would
     hit the real `embed_text` (loads the actual sentence-transformers model)
@@ -106,7 +106,7 @@ def _no_real_tool_routing_by_default(monkeypatch):
     async def _no_embedding(_text: str):
         return None
 
-    monkeypatch.setattr("ai_tutor.tools.router.embed_text", _no_embedding)
+    monkeypatch.setattr("tools.router.embed_text", _no_embedding)
 
 
 @pytest.fixture

@@ -29,7 +29,7 @@ up:
     # Invoke the venv's celery binary directly (not `uv run celery ...`) so
     # `$!` captures the actual worker process, not a wrapper whose child
     # would otherwise be orphaned when `just down` kills only the wrapper.
-    .venv/bin/celery -A ai_tutor.evals.tasks worker --loglevel=info --pool=solo \
+    .venv/bin/celery -A evals.tasks worker --loglevel=info --pool=solo \
         > logs/eval-worker.log 2>&1 &
     echo $! > "$pid_file"
     disown
@@ -145,25 +145,25 @@ eval model="" judge_model="" case="":
         LLM_MAX_RETRIES="${LLM_MAX_RETRIES:-0}" \
         CIRCUIT_FAILURE_THRESHOLD="${CIRCUIT_FAILURE_THRESHOLD:-1}" \
         EVAL_MODEL="{{model}}" EVAL_JUDGE_MODEL="{{judge_model}}" EVAL_CASE="{{case}}" \
-        uv run python -m ai_tutor.evals
+        uv run python -m evals
 
 # Run the Celery worker that executes admin-triggered eval-run cases
-# (ai_tutor.evals.tasks) in the foreground — `just up` already starts one in
+# (evals.tasks) in the foreground — `just up` already starts one in
 # the background automatically; use this to restart it standalone (e.g. after
 # it crashed) without tearing down the rest of `just up`. Needs Redis +
 # Postgres (`just up`) + REDIS_URL set. --pool=solo avoids prefork/asyncpg-
 # across-fork edge cases for this low-volume, occasional-run use case.
 eval-worker:
-    uv run celery -A ai_tutor.evals.tasks worker --loglevel=info --pool=solo
+    uv run celery -A evals.tasks worker --loglevel=info --pool=solo
 
 # Stress-test one domain's tool domain against the live model chain — run
 # this whenever you add a tool that could plausibly be confused with an
-# existing one in the same domain (see ai_tutor.evals.tool_domain_check).
+# existing one in the same domain (see evals.tool_domain_check).
 # Pass expect="substring" to assert the answer, tries="N" to repeat (default 5).
 # e.g. just check-tool-domain chemistry "pH of hydrogen ion concentration 1e-3" expect="3"
 check-tool-domain domain question expect="" tries="5":
     HF_HUB_OFFLINE="${HF_HUB_OFFLINE:-1}" \
-        uv run python -m ai_tutor.evals.tool_domain_check "{{domain}}" "{{question}}" \
+        uv run python -m evals.tool_domain_check "{{domain}}" "{{question}}" \
         {{ if expect != "" { "--expect=" + expect } else { "" } }} --tries "{{tries}}"
 
 # Rebuild both routing catalogs from the in-code registry/taxonomy: the
@@ -179,11 +179,11 @@ check-tool-domain domain question expect="" tries="5":
 # one-time download with `HF_HUB_OFFLINE=0 just sync-tools`.
 sync-tools force="false":
     HF_HUB_OFFLINE="${HF_HUB_OFFLINE:-1}" \
-        uv run python -m ai_tutor.tools.catalog \
+        uv run python -m tools.catalog \
         {{ if force =~ "true" { "--force" } else { "" } }}
 
 # Rebuild the few-shot example bank (few_shot_examples) from the in-code
-# curated examples (ai_tutor.examples.bank.EXAMPLES) — embeds each example's
+# curated examples (examples.bank.EXAMPLES) — embeds each example's
 # question and upserts, pruning removed examples. Skips re-embedding any
 # example whose content hash (question + hint/solution output) is unchanged
 # since the last sync; force="true" rebuilds all. Needs Postgres
@@ -191,32 +191,32 @@ sync-tools force="false":
 # sync-tools.
 sync-examples force="false":
     HF_HUB_OFFLINE="${HF_HUB_OFFLINE:-1}" \
-        uv run python -m ai_tutor.examples.catalog \
+        uv run python -m examples.catalog \
         {{ if force =~ "true" { "--force" } else { "" } }}
 
 # Rebuild the DB eval catalog (eval_suites/eval_cases) from the in-code golden
-# set (ai_tutor.evals.runner.GOLDEN_SET) — lets an admin see/run it from
+# set (evals.runner.GOLDEN_SET) — lets an admin see/run it from
 # /admin without importing Python. No embedding step (eval cases aren't
 # retrieved by similarity), so unlike sync-tools/sync-examples this only
 # needs Postgres, not the embedding model. Skip is whole-suite (content hash
 # of the full set); force="true" always rewrites.
 sync-evals force="false":
-    uv run python -m ai_tutor.evals.catalog \
+    uv run python -m evals.catalog \
         {{ if force =~ "true" { "--force" } else { "" } }}
 
-# List escalations with no tool covering them yet (ai_tutor.tools.escalation.admin).
+# List escalations with no tool covering them yet (tools.escalation.admin).
 list-escalations tool_domain="" limit="50":
-    uv run python -m ai_tutor.tools.escalation.admin list \
+    uv run python -m tools.escalation.admin list \
         {{ if tool_domain != "" { "--tool-domain=" + tool_domain } else { "" } }} --limit "{{limit}}"
 
 # Mark an escalation as covered by a real tool now — excludes it from the
 # semantic-reuse cache immediately; the row stays as history unless deleted.
 promote-escalation id:
-    uv run python -m ai_tutor.tools.escalation.admin promote "{{id}}"
+    uv run python -m tools.escalation.admin promote "{{id}}"
 
 # Permanently delete an escalation row.
 delete-escalation id:
-    uv run python -m ai_tutor.tools.escalation.admin delete "{{id}}"
+    uv run python -m tools.escalation.admin delete "{{id}}"
 
 # Live smoke check: one real gateway call (hits OpenRouter with your .env key —
 # costs a fraction of a cent). NOT part of `just test`, which is fully mocked.

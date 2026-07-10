@@ -1,5 +1,5 @@
 """Admin-only REST surface for reviewing the `tool_escalations` audit trail
-(`ai_tutor.tools.escalation`), running golden-set evals (`ai_tutor.evals`),
+(`tools.escalation`), running golden-set evals (`evals`),
 and browsing OTel sessions/traces (`observability.otel`, ADR 0008)
 from the dashboard. Every route is gated by `auth.get_current_admin`, so only
 an `ADMIN` account reaches it; the web `/admin` area (`web/src/app/admin`) is
@@ -39,9 +39,9 @@ from api.schemas import (
     TriggerEvalRunRequest,
     UpdateEscalationRequest,
 )
-from ai_tutor.evals.catalog import case_from_row
-from ai_tutor.evals.runner import select_cases
-from ai_tutor.evals.tasks import run_eval_case_task
+from evals.catalog import case_from_row
+from evals.runner import select_cases
+from evals.tasks import run_eval_case_task
 from auth import get_current_admin
 from pkg.utils import naive_utcnow, uuid7
 from storages import (
@@ -194,7 +194,7 @@ async def trigger_eval_run(
     )
     # One Celery task per case (not one task for the whole run) — durably
     # queued on Redis, executed by `just eval-worker`; see
-    # `ai_tutor.evals.tasks` for why this is what makes a crash mid-run cost
+    # `evals.tasks` for why this is what makes a crash mid-run cost
     # at most the case in flight rather than the entire batch.
     for case in cases:
         run_eval_case_task.delay(

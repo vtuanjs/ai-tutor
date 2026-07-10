@@ -6,10 +6,10 @@ follow (so retrieval exercises the Python brute-force path, not pgvector)."""
 
 import pytest
 
-from ai_tutor.examples.bank import EXAMPLES, ExampleSpec
-from ai_tutor.examples.catalog import example_content_hash, sync_examples
-from ai_tutor.modules.hint import HintOutput
-from ai_tutor.modules.solution import SolutionOutput
+from examples.bank import EXAMPLES, ExampleSpec
+from examples.catalog import example_content_hash, sync_examples
+from modules.hint import HintOutput
+from modules.solution import SolutionOutput
 from storages.interface import ExampleOutputField
 from storages.postgres import PostgresFewShotExampleStore
 
@@ -134,7 +134,7 @@ class TestSyncExamples:
 
     async def test_sync_upserts_every_example(self, store, monkeypatch):
         monkeypatch.setattr(
-            "ai_tutor.examples.catalog.get_few_shot_example_store", lambda: _FakeAsyncCtx(store)
+            "examples.catalog.get_few_shot_example_store", lambda: _FakeAsyncCtx(store)
         )
         result = await sync_examples(embed=self._embed)
         assert result.upserted == len(EXAMPLES)
@@ -144,7 +144,7 @@ class TestSyncExamples:
 
     async def test_sync_skips_unchanged_examples(self, store, monkeypatch):
         monkeypatch.setattr(
-            "ai_tutor.examples.catalog.get_few_shot_example_store", lambda: _FakeAsyncCtx(store)
+            "examples.catalog.get_few_shot_example_store", lambda: _FakeAsyncCtx(store)
         )
         await sync_examples(embed=self._embed)
         result = await sync_examples(embed=self._embed)
@@ -153,7 +153,7 @@ class TestSyncExamples:
 
     async def test_sync_prunes_removed_examples(self, store, monkeypatch):
         monkeypatch.setattr(
-            "ai_tutor.examples.catalog.get_few_shot_example_store", lambda: _FakeAsyncCtx(store)
+            "examples.catalog.get_few_shot_example_store", lambda: _FakeAsyncCtx(store)
         )
         await store.upsert(
             key="stale",

@@ -154,7 +154,7 @@ class ToolEscalation(SQLModel, table=True):
     """Audit trail of escalation-tool-domain invocations — a computational
     question none of the domain tool domains could answer with their own
     tools, and the stronger-model, thinking-mode answer generated instead
-    (`ai_tutor.tools.escalation`). Pure record-keeping, no similarity search
+    (`tools.escalation`). Pure record-keeping, no similarity search
     of its own: reuse of a semantically similar prior answer is a separate
     concern, handled by `SemanticCacheEntry`/`PostgresSemanticCacheStore`
     below (a row here and a row there both stem from the same escalation
@@ -162,7 +162,7 @@ class ToolEscalation(SQLModel, table=True):
     model's docstring for why they aren't the same table). `reply_schema`/
     `reply_payload` store the generated reply generically (the output
     model's class name + its `model_dump(mode="json")`) so this table
-    doesn't need to import `ai_tutor`'s domain types. `tool_domain` scopes
+    doesn't need to import the tutor-domain packages' types. `tool_domain` scopes
     listing (today always `"escalation"`, but any caller-chosen namespace
     works). Reviewed later to decide whether a recurring gap deserves a real
     tool — `promoted_at` marks that decision, so `WHERE promoted_at IS NULL`
@@ -225,7 +225,7 @@ class SemanticCacheEntry(SQLModel, table=True):
     table itself — `PostgresSemanticCacheStore.delete_by_ref` lets a caller
     invalidate every cache row tied to that ref, which is how promoting an
     escalation (`ToolEscalation.promoted_at`) stops a stale cached answer
-    from being served: `ai_tutor.tools.escalation.admin`'s promote command
+    from being served: `tools.escalation.admin`'s promote command
     invalidates by the escalation's own id."""
 
     __tablename__ = "semantic_cache_entries"
@@ -251,9 +251,9 @@ class AiTool(SQLModel, table=True):
     Ranking is done over `AiToolExemplar`, not a parent-row embedding, so this
     table carries no embedding column. Execution never touches this table: a
     retrieved `name` is resolved back to the actual in-code `@tool` callable
-    via `ai_tutor.tools.TOOL_REGISTRY`, since a Python callable can't be
+    via `tools.TOOL_REGISTRY`, since a Python callable can't be
     persisted — the catalog is a discovery index over the code, kept in sync
-    by `ai_tutor.tools.catalog.sync_tool_catalog` (`just sync-tools`).
+    by `tools.catalog.sync_tool_catalog` (`just sync-tools`).
 
     `tool_metadata` (JSONB on Postgres) is reserved for the deferred
     multi-tenant ACL layer — tenant/grade/role properties the retriever will
@@ -281,7 +281,7 @@ class AiTool(SQLModel, table=True):
         default_factory=dict, sa_column=Column("tool_metadata", MetadataType, nullable=False)
     )
     # Content hash of everything last synced+embedded for this tool (see
-    # `ai_tutor.tools.catalog.tool_content_hash`). `sync_tool_catalog` skips
+    # `tools.catalog.tool_content_hash`). `sync_tool_catalog` skips
     # re-embedding this tool when it equals the current in-code hash, so an
     # unchanged deploy does no embedding work — independently of its sibling
     # tools and its domain. Default "" so a brand-new row never matches a real
@@ -294,14 +294,14 @@ class AiTool(SQLModel, table=True):
 class AiToolDomain(SQLModel, table=True):
     """Layer-1 domain catalog for the 2-layer routing architecture: one row
     per `ToolDomain` (the routing taxonomy — "math", "physics", ...), each
-    with a `description` (the same text `ai_tutor.tools.
+    with a `description` (the same text `tools.
     TOOL_DOMAIN_DESCRIPTIONS` uses), so classifying a query into a domain can
     start as an `id IN (...)`-filtered, embedding-ranked SQL query over
     `AiToolDomainExemplar` — narrowing to a handful of candidates — before
-    `ai_tutor.modules.router.RouterModule` (an LLM call) confirms one of them.
+    `modules.router.RouterModule` (an LLM call) confirms one of them.
     Unlike `AiTool`, there's no `schema_json`/`tool_metadata`: a domain isn't a
     callable tool, just a taxonomy entry whose exemplars are embed-searched
-    over. Kept in sync by `ai_tutor.tools.catalog.sync_tool_catalog` (`just
+    over. Kept in sync by `tools.catalog.sync_tool_catalog` (`just
     sync-tools`), same as `AiTool`."""
 
     __tablename__ = "ai_tool_domains"
@@ -314,7 +314,7 @@ class AiToolDomain(SQLModel, table=True):
     # Content hash of this domain's domain-level content last synced+embedded —
     # its description + domain exemplars only, NOT its tools (each `AiTool`
     # carries its own `content_hash` and is skipped independently). See
-    # `ai_tutor.tools.catalog.domain_content_hash`. `sync_tool_catalog` skips
+    # `tools.catalog.domain_content_hash`. `sync_tool_catalog` skips
     # re-embedding this domain's exemplars when it equals the current in-code
     # hash, so an unchanged deploy does no embedding work. Default "" so a
     # brand-new row never matches a real hash and gets its first sync.
@@ -335,7 +335,7 @@ class AiToolDomainExemplar(SQLModel, table=True):
     a domain's identity is embedded once, as a small curated set representing
     the domain's breadth, independent of how many tools it holds — the set
     doesn't grow with tool count. Populated by
-    `ai_tutor.tools.catalog.sync_tool_catalog` (`just sync-tools`); `embedding`
+    `tools.catalog.sync_tool_catalog` (`just sync-tools`); `embedding`
     nullable and skipped-if-null on retrieve, same best-effort rule as
     `PostgresSemanticCacheStore`."""
 
@@ -370,7 +370,7 @@ class AiToolExemplar(SQLModel, table=True):
     description-level embedding of its own. `domain_id` is denormalized from
     the tool's `AiTool.domain_id` so Layer 2 can filter to one domain without
     joining `ai_tools`. Populated by
-    `ai_tutor.tools.catalog.sync_tool_catalog`; `embedding` nullable and
+    `tools.catalog.sync_tool_catalog`; `embedding` nullable and
     skipped-if-null on retrieve, same best-effort rule as
     `PostgresSemanticCacheStore`."""
 
@@ -402,7 +402,7 @@ class ExampleOutputField(StrEnum):
     against — a question row may have either, both, or (in a future Chat
     caller) neither yet. A fixed vocabulary referenced by both
     `storages.interface.FewShotExampleStore` and
-    `ai_tutor.examples.retriever.ExampleRetriever`, so it's an enum rather
+    `examples.retriever.ExampleRetriever`, so it's an enum rather
     than a raw `"hint_output"`/`"solution_output"` string repeated at both
     call sites."""
 
@@ -423,16 +423,16 @@ class FewShotExample(SQLModel, table=True):
     One row per question, not per task: `hint_output`/`solution_output` are
     independent nullable JSON payloads (`HintOutput`/`SolutionOutput.
     model_dump()`) — a question may have either or both, so a caller
-    retrieves whichever column it needs (`ai_tutor.examples.retriever`
+    retrieves whichever column it needs (`examples.retriever`
     filters to rows where that column is non-null) rather than the table
     having a `task` discriminator and one row per task duplicating the same
     question. This also means a future caller (e.g. Chat, once its own
     reply is structured) can retrieve from this same table and ground on
     `solution_output` with no schema change here.
 
-    `key` is the in-code identifier from `ai_tutor.examples.bank`, unique
+    `key` is the in-code identifier from `examples.bank`, unique
     table-wide, so a sync can upsert/prune by identity rather than by
-    content. Kept in sync by `ai_tutor.examples.catalog.sync_examples`
+    content. Kept in sync by `examples.catalog.sync_examples`
     (`just sync-examples`), the same ops-step shape as `just sync-tools`.
     `embedding` nullable and skipped-if-null on retrieve, same best-effort
     rule as `PostgresSemanticCacheStore`/`AiToolExemplar`."""
@@ -597,7 +597,7 @@ class TraceScore(SQLModel, table=True):
 
 
 class EvalSuite(SQLModel, table=True):
-    """A named eval suite, synced from source (`ai_tutor.evals` `GOLDEN_SET`)
+    """A named eval suite, synced from source (`evals` `GOLDEN_SET`)
     by `just sync-evals`. Source stays the source of truth for *what* is
     correct; this row just lets the dashboard know the suite exists without
     importing Python, so an admin can run it. `content_hash` drives
@@ -615,7 +615,7 @@ class EvalSuite(SQLModel, table=True):
 
 
 class EvalCaseRow(SQLModel, table=True):
-    """One synced `ai_tutor.evals.runner.EvalCase`. Columns mirror that model;
+    """One synced `evals.runner.EvalCase`. Columns mirror that model;
     `criteria` is a plain JSON list of criterion names. `case_id` is the
     source case's own id (unique within a suite), `content_hash` scopes
     incremental re-sync to the individual case."""
@@ -661,7 +661,7 @@ class EvalRun(SQLModel, table=True):
 
 class EvalCaseResult(SQLModel, table=True):
     """Per-case outcome of an `EvalRun`. `provider`/`model` are the *served*
-    model captured by `ai_tutor.evals.runner._ModelCaptureTracer`, which can
+    model captured by `evals.runner._ModelCaptureTracer`, which can
     differ from the run's requested `model` when no single model was pinned.
     `session_id` links to the `TraceSession` this case produced, for
     drill-down from a result to its full trace. Unique on `(run_id, case_id)`

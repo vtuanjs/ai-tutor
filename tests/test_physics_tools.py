@@ -1,6 +1,6 @@
 """Tests for the basic physics formula tools."""
 
-from ai_tutor.tools.physics.tools import (
+from tools.physics.tools import (
     coulombs_law,
     kinematics_final_velocity,
     kinetic_energy,

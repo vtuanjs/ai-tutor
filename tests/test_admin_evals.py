@@ -1,7 +1,7 @@
 """API tests for the `/admin` eval surface (`api.admin`): suite
 list, case list, the selectable-model list, triggering a run, and reading
 run/result detail. Execution now happens per-case in Celery
-(`ai_tutor.evals.tasks.run_eval_case_task`) rather than a single
+(`evals.tasks.run_eval_case_task`) rather than a single
 `BackgroundTasks` call — tests run Celery in eager mode
 (`task_always_eager`), which invokes each task inline and, thanks to
 `tasks._run_async`'s thread-pool fallback for "a loop is already running on
@@ -16,8 +16,8 @@ from contextlib import asynccontextmanager
 
 import pytest
 
-from ai_tutor.evals import tasks as tasks_module
-from ai_tutor.evals.runner import EvalResult
+from evals import tasks as tasks_module
+from evals.runner import EvalResult
 from storages.postgres.models import EvalCaseRow, EvalRun, EvalSuite
 from storages.postgres.store import PostgresEvalCatalogStore, PostgresEvalRunStore
 

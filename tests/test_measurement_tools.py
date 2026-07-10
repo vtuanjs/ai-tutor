@@ -1,6 +1,6 @@
 """Tests for the measurement domain tools: unit conversion and geometry."""
 
-from ai_tutor.tools.measurement.tools import (
+from tools.measurement.tools import (
     circle_properties,
     convert_length,
     convert_speed,

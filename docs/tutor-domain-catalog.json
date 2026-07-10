@@ -9,7 +9,7 @@
       "poor": "interpretive or pedagogy; do NOT build as a tool domain"
     },
     "build_status": {
-      "shipped": "domain package exists in src/ai_tutor/tools/",
+      "shipped": "domain package exists in src/tools/",
       "todo": "approved to build, not started",
       "in_progress": "being built now",
       "blocked": "cannot build without new infra (see blocked_reason)",
@@ -29,7 +29,7 @@
     ["text", "grammar_writing", "literature", "vocabulary"]
   ],
   "checklist_per_domain": [
-    "1. create src/ai_tutor/tools/<domain>/ (tools.py with RAW_TOOLS + __init__.py)",
+    "1. create src/tools/<domain>/ (tools.py with RAW_TOOLS + __init__.py)",
     "2. add ToolDomain enum member",
     "3. add to _CATALOG_DOMAINS",
     "4. add TOOL_EXEMPLARS entries",

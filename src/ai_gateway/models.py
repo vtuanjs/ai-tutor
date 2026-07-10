@@ -48,7 +48,7 @@ class Model(str, Enum):
     # valid OLLAMA_API_KEY), which breaks the free-tier-fallback guarantee
     # this slot exists for (see ADR 0001). Verified live against this repo's
     # actual gateway (uv run against ai_gateway.gateway.AIGateway.chat, no
-    # test framework needed since nothing here touches ai_tutor/): on the
+    # test framework needed since nothing here touches the tutor-domain packages): on the
     # free tier, qwen3-coder:480b-cloud voluntarily called the right domain
     # tool 6/6 tries for both a math and a datetime prompt with no forced
     # tool_choice, and returned valid structured output 3/3 tries via

@@ -1,8 +1,8 @@
 """Generic endpoints of the `api` gateway that carry no tutor-specific logic:
 liveness/circuit-breaker status and uploaded-file storage. Kept tutor-agnostic
-(no imports from `ai_tutor`) so a future feature module could reuse this
-router without duplicating it — `api.app` mounts it alongside the
-tutor-specific routes that do call into `ai_tutor` as a handler."""
+(no imports from the tutor-domain packages) so a future feature module could
+reuse this router without duplicating it — `api.app` mounts it alongside the
+tutor-specific routes that do call into them as a handler."""
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from fastapi.responses import Response

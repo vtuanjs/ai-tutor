@@ -15,7 +15,7 @@ One `KVCache` implementation lives here:
   the one implementation, `storages.postgres.PostgresEmbeddingCacheStore`,
   lives in `storages` (built via `storages.providers.
   get_embedding_cache_store`), so `ai_gateway` stays free of any `storages`
-  import here — see `ai_tutor.tools.escalation.agent` for the one caller
+  import here — see `tools.escalation.agent` for the one caller
   today.
 
 There's a separate exact-match cache for plain-text/structured calls that
@@ -114,7 +114,7 @@ class SemanticCache:
     types sharing one backend never collide; a caller can pass a narrower
     `namespace` of its own to shard the lookup further (e.g. so embedding
     similarity alone can't bridge two prompts a caller knows are
-    non-interchangeable — see `ai_tutor.tools.escalation.agent` sharding by
+    non-interchangeable — see `tools.escalation.agent` sharding by
     the numbers in the question, since cosine similarity alone rates two
     otherwise-identical math problems with different operands as a near-1.0
     match).

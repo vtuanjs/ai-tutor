@@ -5,7 +5,7 @@
 The gateway emits rich per-call telemetry (`ai_gateway.tracing.CallEvent`:
 latency, tokens, cost, cache hits, fallback/circuit outcomes), and flows emit
 deterministic scores (`tool_compliance`, `router_degraded`, `cost_usd`) plus
-eval results (`ai_tutor.evals`). All of it was exported to **Langfuse**: a
+eval results (`evals`). All of it was exported to **Langfuse**: a
 `LangfuseCostTracer` (`GatewayTracer`), a thin `langfuse_utils` seam
 (`langfuse_callbacks` / `score_current_trace` / `update_current_*`), and a
 monitoring-as-code CLI (`observability/langfuse_monitoring.py`,
@@ -41,7 +41,7 @@ build **sessions / tracing / evaluate** into `/admin`.
 - Replace `LangfuseCostTracer` with an `OtelTracer` (same `GatewayTracer`
   Protocol) in `ai_gateway/tracing.py`. It imports only the OTel API — allowed,
   because OTel (like `langfuse` before it) is a *base* dependency, not
-  tutor-specific, so `ai_gateway`'s no-`ai_tutor`-imports rule
+  tutor-specific, so `ai_gateway`'s no-tutor-domain-imports rule
   ([ADR 0004](0004-standalone-packages-import-direction.md)) still holds.
 - Replace `langfuse_utils` with an OTel-backed module of the **same function
   shapes**, so call sites in `tutor_flow` / `router` / `service` /
@@ -86,10 +86,10 @@ writes to Postgres via a `storages` Protocol.
 - **`just eval` and CI are unchanged** — same runner, a DB sink instead of the
   Langfuse-score sink; the CLI path stays.
 - **Import direction holds.** The selectable model list for the eval dropdown
-  originates in `ai_gateway` (via `GET /admin/evals/models`); `ai_tutor` passes
+  originates in `ai_gateway` (via `GET /admin/evals/models`); `evals` passes
   the chosen `"provider:model"` string through to `_single_model_context`
   exactly as it already passes `EVAL_MODEL` — never a hardcoded `Model` name in
-  `ai_tutor` ([architecture rules](../../.claude/rules/architecture.md)).
+  a tutor-domain package ([architecture rules](../../.claude/rules/architecture.md)).
 - **Not rebuilding Langfuse.** No annotation queues, prompt management, or
   arbitrary metric explorer at launch — only sessions, tracing, and the eval
   loop the product needs.
@@ -97,7 +97,8 @@ writes to Postgres via a `storages` Protocol.
 ## Related
 
 - [ADR 0004](0004-standalone-packages-import-direction.md) — why `ai_gateway`
-  can depend on OTel/`langfuse` (base deps) but never on `ai_tutor`, and why the
-  tracer/score seams are duplicated rather than imported across the boundary.
+  can depend on OTel/`langfuse` (base deps) but never on a tutor-domain
+  package, and why the tracer/score seams are duplicated rather than imported
+  across the boundary.
 - [ADR 0003](0003-escalation-audit-vs-cache-split.md) — the `/admin` review
   surface + `EscalationStore` DI shape this reuses for the new stores/routes.

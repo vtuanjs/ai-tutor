@@ -6,7 +6,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from ai_tutor.tools.escalation import admin
+from tools.escalation import admin
 
 
 class FakeEscalationStore:

@@ -13,7 +13,7 @@ keep hitting: everything interesting has to round-trip through its API and its
 UI, which we don't control.
 
 - **Deep integration is hard.** An eval authored in source (`GOLDEN_SET` in
-  `ai_tutor/evals/`) has no way to *become* something an admin can run from a
+  `evals/`) has no way to *become* something an admin can run from a
   dashboard. Today the loop is: edit Python → `just eval` on a CI runner →
   results land as scores on anonymous Langfuse traces. There is no "admin opens
   the dashboard, sees the eval suite we defined in code, clicks Run, watches it
@@ -69,17 +69,18 @@ not a rewrite of instrumentation call sites.
 |---|---|---|
 | `ai_gateway/tracing.py` | `LangfuseCostTracer` (a `GatewayTracer`), composed in `get_gateway()` | Replace with `OtelTracer` — same Protocol, emits OTel spans/metrics |
 | `ai_tutor/langfuse_utils.py` | `langfuse_callbacks`, `score_current_trace`, `update_current_observation`, `update_current_span` | Replace with an OTel-backed module (same function names/shape) |
-| `ai_tutor/agents/ai_tutor/flows/tutor_flow.py` | `@observe` spans, score emission | Swap decorator/import; call sites unchanged |
-| `ai_tutor/evals/runner.py` | `@observe`, `langfuse_callbacks`, `score_current_trace`, `update_current_span` | Swap imports; add DB persistence of results |
-| `ai_tutor/api/service.py` | `langfuse_callbacks()` on graph invoke, `propagate_attributes` | Swap to OTel context propagation |
-| `ai_tutor/tools/router.py` | `score_current_trace` (`router_degraded`) | Swap import |
+| `agents/flows/tutor_flow.py` | `@observe` spans, score emission | Swap decorator/import; call sites unchanged |
+| `evals/runner.py` | `@observe`, `langfuse_callbacks`, `score_current_trace`, `update_current_span` | Swap imports; add DB persistence of results |
+| `api/service.py` | `langfuse_callbacks()` on graph invoke, `propagate_attributes` | Swap to OTel context propagation |
+| `tools/router.py` | `score_current_trace` (`router_degraded`) | Swap import |
 | `ai_tutor/observability/langfuse_monitoring.py` + `__main__.py` | entire monitoring-as-code CLI | **Delete** — dashboards are now in-app, defined by our own admin UI |
 | `pyproject.toml`, `.env*`, `Justfile`, CI | `langfuse` dep, `LANGFUSE_*` env, `just langfuse-bootstrap` | Remove dep + env; drop the bootstrap recipe |
 | `docs/ai.md`, `README.md`, `CLAUDE.md` | Langfuse references throughout | Update |
 
 Two properties of the existing design make this clean and must be preserved:
 
-- **`ai_gateway` must not import `ai_tutor`** (`.claude/rules/architecture.md`).
+- **`ai_gateway` must not import the tutor-domain packages** (`agents`,
+  `evals`, `examples`, `modules`, `tools`, etc. — `.claude/rules/architecture.md`).
   `LangfuseCostTracer` duplicated `score_current_trace` rather than importing it
   for exactly this reason. The OTel SDK, like `langfuse` today, is a *base*
   dependency (not tutor-specific), so importing the OTel API inside `ai_gateway`
@@ -95,15 +96,15 @@ Two properties of the existing design make this clean and must be preserved:
 ```
                        instrumentation (OTel API — vendor-neutral)
   ai_gateway/tracing.py  ── OtelTracer (GatewayTracer)  ─┐
-  ai_tutor/observability/otel.py  ── spans + scores      ├─► OTel SDK TracerProvider
-  ai_tutor/api/service.py  ── context propagation        ┘        │
+  observability/otel.py  ── spans + scores               ├─► OTel SDK TracerProvider
+  api/service.py  ── context propagation                 ┘        │
                                                                    │ custom SpanProcessor/Exporter
                                                                    ▼
                                     storages.TraceStore / storages.SessionStore  (Protocol)
                                                                    │
                                                     storages/postgres  (new tables)
                                                                    ▼
-                            ai_tutor/api/admin.py  ── /admin/traces, /admin/sessions, /admin/evals
+                            api/admin.py  ── /admin/traces, /admin/sessions, /admin/evals
                                                                    ▼
                                     web/src/app/admin  ── Sessions | Traces | Evaluate tabs
 ```
@@ -165,14 +166,14 @@ wires them — the one seam, exactly like `EscalationStore`. Nothing outside
 - **`ai_gateway`** — add `OtelTracer(GatewayTracer)` next to `LoggingTracer` in
   `tracing.py`. `on_attempt` → a `model_attempt` span with the `CallEvent`
   fields; `on_cache_hit` → a `cache_hit` span; `cost_usd` → a NUMERIC score. It
-  imports only the OTel API (allowed: base dep, not `ai_tutor`). `get_gateway()`
-  composes `CompositeTracer([LoggingTracer(), OtelTracer()])`, dropping
-  `LangfuseCostTracer`. `OtelTracer` is a no-op when OTel isn't configured — same
-  keyless contract.
-- **`ai_tutor/observability/otel.py`** (new) — the SDK setup: a `TracerProvider`
+  imports only the OTel API (allowed: base dep, not the tutor-domain packages).
+  `get_gateway()` composes `CompositeTracer([LoggingTracer(), OtelTracer()])`,
+  dropping `LangfuseCostTracer`. `OtelTracer` is a no-op when OTel isn't
+  configured — same keyless contract.
+- **`observability/otel.py`** (new) — the SDK setup: a `TracerProvider`
   whose span processor is our custom Postgres exporter (built from a `storages`
-  Protocol via `providers.py`, so `ai_tutor` — allowed to import `storages` —
-  does the wiring, not `ai_gateway`). Re-exports `observe`,
+  Protocol via `providers.py`, so `observability` — allowed to import
+  `storages` — does the wiring, not `ai_gateway`). Re-exports `observe`,
   `score_current_trace`, `update_current_span`, `update_current_observation`,
   `langfuse_callbacks`→`trace_callbacks` with the **same signatures** so call
   sites in `tutor_flow.py`, `router.py`, `evals/runner.py`, `service.py` change
@@ -188,7 +189,7 @@ wires them — the one seam, exactly like `EscalationStore`. Nothing outside
 This is the headline capability Langfuse couldn't give us.
 
 1. **Author in source** (unchanged): `GOLDEN_SET`, `CODE_CRITERIA`,
-   `JUDGE_RUBRICS`, `CRITERION_THRESHOLDS` in `ai_tutor/evals/`. Source stays the
+   `JUDGE_RUBRICS`, `CRITERION_THRESHOLDS` in `evals/`. Source stays the
    single source of truth for *what* a correct answer is — that's code review's
    job, not a UI's.
 2. **Sync to DB** — a new `just sync-evals` (mirroring `sync-tools`/`sync-examples`:
@@ -220,14 +221,14 @@ case or fails it outright rather than silently falling back to a stronger one.
 endpoint reuses the same context-building path with `model` / `judge_model` from
 the request body.
 
-Where the **selectable list** comes from matters for the import rules: `ai_tutor`
-must not know model *names* (`.claude/rules/architecture.md`). So the dropdown is
-populated by a `GET /admin/evals/models` endpoint whose values originate in
-`ai_gateway` — the enums/pricing table that already declare every known
-`"provider:model"` id (`Model`/`Provider`, `MODEL_PRICING_USD_PER_MILLION`). The
-admin picks a string; `ai_tutor` passes it through to
+Where the **selectable list** comes from matters for the import rules: the
+tutor-domain packages must not know model *names* (`.claude/rules/architecture.md`).
+So the dropdown is populated by a `GET /admin/evals/models` endpoint whose values
+originate in `ai_gateway` — the enums/pricing table that already declare every
+known `"provider:model"` id (`Model`/`Provider`, `MODEL_PRICING_USD_PER_MILLION`).
+The admin picks a string; `evals` passes it through to
 `_single_model_context(...)` exactly as it already passes `EVAL_MODEL` — a
-pass-through string, never a hardcoded `Model` reference in `ai_tutor`. Free-text
+pass-through string, never a hardcoded `Model` reference outside `ai_gateway`. Free-text
 entry stays allowed (same as `EVAL_MODEL` today) for a model not yet in the enum;
 the dropdown is a convenience over the known set. `eval_runs` records the chosen
 `model` / `judge_model` so a result is always attributable to the exact model
@@ -241,7 +242,7 @@ existing `EVAL_CONCURRENCY` semaphore.
 
 ## Admin API + web
 
-- **API** (`ai_tutor/api/admin.py`, same thin-Depends shape as the escalation
+- **API** (`api/admin.py`, same thin-Depends shape as the escalation
   routes):
   - `GET /admin/sessions` (filter by kind/user/date, paged), `GET
     /admin/sessions/{id}` (spans + scores).
@@ -265,7 +266,7 @@ because the `langfuse_utils` function *shapes* are preserved by the OTel module.
 1. **Storages + schema.** Add the six tables to `models.py`, the four Protocols
    to `interface.py`, Postgres impls, `providers.py` wiring, `just
    db-makemigration`. Tests: store round-trips on in-memory SQLite.
-2. **OTel core + Postgres exporter.** `ai_tutor/observability/otel.py`, custom
+2. **OTel core + Postgres exporter.** `observability/otel.py`, custom
    span processor → `TraceStore`/`SessionStore`. Keyless/no-op gate + offline
    test. Nothing consumes it yet.
 3. **Swap the gateway tracer.** `OtelTracer` in `ai_gateway/tracing.py`;
@@ -419,7 +420,7 @@ class EvalSuite(SQLModel, table=True):
 
 
 class EvalCaseRow(SQLModel, table=True):
-    """One synced `EvalCase`. Columns mirror `ai_tutor.evals.runner.EvalCase`;
+    """One synced `EvalCase`. Columns mirror `evals.runner.EvalCase`;
     `criteria` is a plain `JSON` list of criterion names."""
 
     __tablename__ = "eval_cases"
@@ -480,7 +481,7 @@ class EvalCaseResult(SQLModel, table=True):
 ```python
 class SessionStore(Protocol):
     """Write/read `trace_sessions`. Opened by the root span in
-    `ai_tutor.api.service`; the OTel span processor updates roll-ups on end."""
+    `api.service`; the OTel span processor updates roll-ups on end."""
 
     async def create(self, session: TraceSession) -> TraceSession: ...
     async def finish(

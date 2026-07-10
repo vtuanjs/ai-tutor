@@ -3,8 +3,8 @@ TutorSettings.model_chain_for's char-to-token conversion."""
 
 from ai_gateway.model_tier import ModelTier
 from ai_gateway.weight_resolver import escalate_for_input_size
-from ai_tutor.settings import TutorSettings
-from ai_tutor.task_type import TaskType
+from settings import TutorSettings
+from task_type import TaskType
 
 
 def test_escalate_for_input_size_stays_on_base_tier_below_threshold():
