@@ -1,11 +1,12 @@
-"""Tests for the Layer-2 tool catalog: PostgresToolCatalogStore's
-domain-scoped retrieval, which ranks each tool by the MAX similarity across
-its `ai_tool_exemplars` rows (not a single description vector), plus
+"""Tests for `tools.exemplars`'s read of `data/tool_exemplars/<domain>.yaml`,
+and the Layer-2 tool catalog: PostgresToolCatalogStore's domain-scoped
+retrieval, which ranks each tool by the MAX similarity across its
+`ai_tool_exemplars` rows (not a single description vector), plus
 upsert/replace_exemplars/prune, and the `sync_tool_catalog` job that
-populates it from the in-code registry. In-memory SQLite, stubbed embeddings
-— no real Postgres, no network, same rule the rest of the storage-layer
-tests follow (so retrieval exercises the Python brute-force path, not
-pgvector)."""
+populates it from the in-code tool registry + the YAML-file exemplars.
+In-memory SQLite, stubbed embeddings — no real Postgres, no network, same
+rule the rest of the storage-layer tests follow (so retrieval exercises the
+Python brute-force path, not pgvector)."""
 
 from contextlib import asynccontextmanager
 
@@ -13,13 +14,20 @@ import pytest
 from sqlmodel import select
 
 from tool_names import ToolDomain
-from tools import RAW_TOOLS_BY_DOMAIN, TOOL_DOMAIN_DESCRIPTIONS, TOOL_DOMAIN_OF
+from tools import (
+    DOMAIN_EXEMPLARS,
+    RAW_TOOLS_BY_DOMAIN,
+    TOOL_DOMAIN_DESCRIPTIONS,
+    TOOL_DOMAIN_OF,
+    TOOL_EXEMPLARS,
+)
 from tools.catalog import (
     _dedup,
     sync_tool_catalog,
     tool_discovery_text,
     tool_schema_json,
 )
+from tools.exemplars import EXEMPLARS_DIR, all_domain_exemplars
 from storages.postgres import (
     AiTool,
     AiToolExemplar,
@@ -27,6 +35,28 @@ from storages.postgres import (
     PostgresToolCatalogStore,
     PostgresToolDomainCatalogStore,
 )
+
+
+class TestExemplarsLoader:
+    def test_all_domain_exemplars_match_their_files(self):
+        specs = all_domain_exemplars()
+        files = {p.stem for p in EXEMPLARS_DIR.glob("*.yaml")}
+        assert files == {spec.domain for spec in specs}
+
+    def test_every_domain_has_a_description(self):
+        for domain in ToolDomain:
+            assert TOOL_DOMAIN_DESCRIPTIONS[domain].strip()
+
+    def test_domain_exemplars_match_loaded_files(self):
+        for spec in all_domain_exemplars():
+            assert DOMAIN_EXEMPLARS[ToolDomain(spec.domain)] == spec.domain_exemplars
+
+    def test_tool_exemplars_are_scoped_to_their_domain(self):
+        for spec in all_domain_exemplars():
+            domain_tool_names = {t.name for t in RAW_TOOLS_BY_DOMAIN[ToolDomain(spec.domain)]}
+            for tool_name in spec.tool_exemplars:
+                assert tool_name in domain_tool_names
+                assert TOOL_EXEMPLARS[tool_name] == spec.tool_exemplars[tool_name]
 
 
 @pytest.fixture

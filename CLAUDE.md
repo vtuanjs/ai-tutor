@@ -124,7 +124,7 @@ Observability (src/observability/)  ← OTel tracing/scoring exported into Postg
 
 1. `@tool` in the domain's `tools.py` (new domain ⇒ new package) — docstring is the selection prompt; validate args, return error *strings* (never raise)
 2. Add to that domain's `RAW_TOOLS` — auto-registered in `TOOL_REGISTRY`, no per-task grant
-3. Optionally add example queries to `TOOL_EXEMPLARS` (`tools/__init__.py`) — what Layer 2 ranks against; matters most for confusable tools
+3. Optionally add example queries to that domain's `tool_exemplars` map in `data/tool_exemplars/<domain>.yaml` — what Layer 2 ranks against; matters most for confusable tools
 4. `just sync-tools` to embed. A new domain also needs its `ToolDomain` + `_CATALOG_DOMAINS` entry + synced domain exemplars
 5. If confusable, stress-test: `just check-tool-domain <domain> "<question>" expect="<substring>"`
 

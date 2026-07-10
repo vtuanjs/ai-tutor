@@ -4,26 +4,29 @@ tool registry and `ToolDomain` taxonomy.
 
 Why this exists: the 2-layer router narrows a query first by embedding
 search over the domain exemplars (Layer 1a), then over the confirmed domain's
-tool exemplars (Layer 2) — but the executable tools live in code
-(`tools.TOOL_REGISTRY`), and the taxonomy text/example queries
-(`TOOL_DOMAIN_DESCRIPTIONS`, `DOMAIN_EXEMPLARS`, `TOOL_EXEMPLARS`) live in code
-too — neither a callable nor a plain constant is persisted directly. So the
-catalogs (and their exemplar tables) are discovery indexes *over* the code
-that have to be rebuilt whenever a tool's name/description/grouping, a
-domain's description, or an exemplar set changes. `sync_tool_catalog` walks
-every raw tool and every `ToolDomain`, upserts the parent metadata row, and
-rewrites its exemplar rows — each exemplar being an example query embedded on
-its own (retrieval ranks a tool/domain by MAX similarity across them). Run it
-via `just sync-tools` (or `python -m tools.catalog`) after
+tool exemplars (Layer 2) — the executable tools live in code
+(`tools.TOOL_REGISTRY`), while the taxonomy text/example queries
+(`TOOL_DOMAIN_DESCRIPTIONS`, `DOMAIN_EXEMPLARS`, `TOOL_EXEMPLARS`, read via
+`tools.exemplars` from `data/tool_exemplars/<domain>.yaml`) are data — neither
+a callable nor a data file is persisted directly. So the catalogs (and their
+exemplar tables) are discovery indexes *over* the tools/data that have to be
+rebuilt whenever a tool's name/description/grouping, a domain's description,
+or an exemplar set changes. `sync_tool_catalog` walks every raw tool and
+every `ToolDomain`, upserts the parent metadata row, and rewrites its
+exemplar rows — each exemplar being an example query embedded on its own
+(retrieval ranks a tool/domain by MAX similarity across them). Run it via
+`just sync-tools` (or `python -m tools.catalog`) after
 adding/editing a tool, a domain description, or an exemplar set — it needs the
 embedding model (`ai_gateway.embeddings.embed_text`) and Postgres reachable,
 so it's an ops step, never part of the request path or the offline test
 suite.
 
-Exemplars are authored in code (`TOOL_EXEMPLARS`/`DOMAIN_EXEMPLARS`), reviewed
-in PRs like any other change — a developer (with an AI coding assistant)
-writes the example queries directly rather than a runtime step generating
-them, so sync stays dependency-free of any chat model.
+Exemplars are authored as data (`data/tool_exemplars/<domain>.yaml`, one file
+per domain — description + `DOMAIN_EXEMPLARS` + `TOOL_EXEMPLARS` for every
+tool in that domain), reviewed in PRs like any other change — a developer
+(with an AI coding assistant) writes the example queries directly rather than
+a runtime step generating them, so sync stays dependency-free of any chat
+model.
 
 Embedding is best-effort per row: an exemplar is still stored with a `None`
 embedding when the model is unavailable, so a later sync (once embeddings

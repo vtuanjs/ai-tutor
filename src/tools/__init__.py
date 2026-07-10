@@ -27,11 +27,17 @@ entirely when non-empty (see `tools.router`'s module docstring).
 The model only *requests* a call; execution happens in TutorFlow's bounded
 tool loop, and this registry is the whitelist — a hallucinated tool name
 resolves to nothing.
+
+`TOOL_DOMAIN_DESCRIPTIONS`/`DOMAIN_EXEMPLARS`/`TOOL_EXEMPLARS` below are data,
+not code: read from `data/tool_exemplars/<domain>.yaml` via `tools.exemplars`
+(the `tools` counterpart of `prompts.loader`/`examples.loader`), one file per
+domain covering its description plus every tool's example queries.
 """
 
 from langchain_core.tools import BaseTool
 
 from tool_names import ToolDomain
+from tools.exemplars import ToolDomainExemplarSpec, all_domain_exemplars
 from tools import chemistry as chemistry_domain
 from tools import datetime as datetime_domain
 from tools import escalation as escalation_domain
@@ -72,20 +78,17 @@ TOOL_DOMAIN_OF: dict[str, ToolDomain] = {
     tool.name: domain for domain, tools in RAW_TOOLS_BY_DOMAIN.items() for tool in tools
 }
 
+_EXEMPLAR_SPECS: dict[ToolDomain, ToolDomainExemplarSpec] = {
+    ToolDomain(spec.domain): spec for spec in all_domain_exemplars()
+}
+
 # One-line, router-facing summary of each domain's domain — the Layer-1
 # taxonomy. Deliberately terser than the domain tools' own selection-prompt
 # descriptions (which the master LLM sees): the router only needs to pick a
-# domain, not decide exactly which tool to call.
+# domain, not decide exactly which tool to call. Sourced from
+# `data/tool_exemplars/<domain>.yaml`'s `description` field.
 TOOL_DOMAIN_DESCRIPTIONS: dict[ToolDomain, str] = {
-    ToolDomain.MATH: "arithmetic, evaluating expressions, solving equations, and number theory "
-    "(primes, factors, gcd/lcm, factorial, Fibonacci)",
-    ToolDomain.TEXT: "string manipulation and base64/URL encoding/decoding",
-    ToolDomain.MEASUREMENT: "unit conversion (length, weight, speed, temperature, ...) and geometry",
-    ToolDomain.QUANT: "descriptive statistics and finance calculations",
-    ToolDomain.DATETIME: "calendar/date arithmetic and the current time",
-    ToolDomain.PHYSICS: "physics: kinematics, energy, momentum, work/power, waves, circuits, "
-    "electrostatics",
-    ToolDomain.CHEMISTRY: "chemistry: molarity, moles, ideal gas law, pH, dilutions, percent yield",
+    domain: spec.description for domain, spec in _EXEMPLAR_SPECS.items()
 }
 
 # Concrete example queries per domain — the Layer-1a retrieval index. A short/
@@ -97,55 +100,9 @@ TOOL_DOMAIN_DESCRIPTIONS: dict[ToolDomain, str] = {
 # `ai_tool_domain_exemplars`; retrieval ranks a domain by the MAX similarity
 # across them. Keep them phrased the way a student actually asks, and cover
 # the domain's breadth — this set is small and does not grow with tool count.
+# Sourced from `data/tool_exemplars/<domain>.yaml`'s `domain_exemplars` field.
 DOMAIN_EXEMPLARS: dict[ToolDomain, list[str]] = {
-    ToolDomain.MATH: [
-        "2313 x 3333 = ?",
-        "what is 2313 times 3333",
-        "compute 987654 / 321",
-        "solve x^2 - 4 = 0",
-        "is 97 a prime number",
-        "what is the gcd of 48 and 60",
-        "5 factorial",
-        "12 + 7 * 3",
-    ],
-    ToolDomain.TEXT: [
-        "reverse the string 'hello world'",
-        "encode this text in base64",
-        "how many characters are in this sentence",
-        "url-encode https://example.com/a b",
-        "convert this to uppercase",
-    ],
-    ToolDomain.MEASUREMENT: [
-        "convert 10 km to miles",
-        "how many pounds is 5 kg",
-        "what is 100 fahrenheit in celsius",
-        "area of a circle with radius 3",
-        "volume of a sphere of radius 2",
-    ],
-    ToolDomain.QUANT: [
-        "what is the average of 3, 5, 8, 12",
-        "standard deviation of these numbers",
-        "compound interest on $1000 at 5% for 3 years",
-        "compute the median of this dataset",
-    ],
-    ToolDomain.DATETIME: [
-        "how many days until christmas",
-        "what day of the week was 1 Jan 2000",
-        "what is the current time",
-        "add 90 days to 2024-03-15",
-    ],
-    ToolDomain.PHYSICS: [
-        "a car accelerates from 0 to 60 mph in 5 seconds, what is its acceleration",
-        "kinetic energy of a 2 kg object moving at 10 m/s",
-        "how much work is done lifting 5 kg by 2 meters",
-        "wavelength of a 440 Hz wave",
-    ],
-    ToolDomain.CHEMISTRY: [
-        "molarity of 2 moles in 4 liters",
-        "what is the pH of a 0.01 M HCl solution",
-        "how many moles in 18 grams of water",
-        "ideal gas law: pressure of 1 mole at 300 K in 5 L",
-    ],
+    domain: spec.domain_exemplars for domain, spec in _EXEMPLAR_SPECS.items()
 }
 
 # Per-tool example queries — the Layer-2 retrieval index, analogous to
@@ -154,16 +111,12 @@ DOMAIN_EXEMPLARS: dict[ToolDomain, list[str]] = {
 # description), embedded as an implicit exemplar by `sync_tool_catalog`, so
 # an unenriched or newly added tool degrades to description-only matching
 # rather than becoming invisible. Enrich a tool here (or, at scale, generate
-# these) when two tools in one domain are easily confused.
+# these) when two tools in one domain are easily confused. Sourced from every
+# domain file's `tool_exemplars` field.
 TOOL_EXEMPLARS: dict[str, list[str]] = {
-    "calculate": ["2313 x 3333 = ?", "what is 12 + 7 * 3", "compute 987654 / 321"],
-    "solve_equation": ["solve x^2 - 4 = 0", "find x where 2x + 3 = 11"],
-    "is_prime": ["is 97 a prime number", "is 89 prime"],
-    "prime_factors": ["prime factorization of 360", "factor 84 into primes"],
-    "gcd_lcm": ["gcd of 48 and 60", "least common multiple of 4 and 6"],
-    "factorial": ["5 factorial", "what is 10!"],
-    "fibonacci": ["the 10th fibonacci number", "fibonacci sequence up to 100"],
-    "is_perfect_square": ["is 144 a perfect square", "is 50 a perfect square"],
+    name: exemplars
+    for spec in _EXEMPLAR_SPECS.values()
+    for name, exemplars in spec.tool_exemplars.items()
 }
 
 _RAW_TOOLS: list[BaseTool] = [tool for tools in RAW_TOOLS_BY_DOMAIN.values() for tool in tools]
