@@ -4,7 +4,7 @@ provider client — no provider SDK calls, no gateway state."""
 import logging
 from typing import Any, Sequence
 
-from langchain_core.messages import AIMessage, BaseMessage, SystemMessage, ToolMessage
+from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage, ToolMessage
 from pydantic import BaseModel
 
 from ai_gateway.providers import Provider
@@ -27,6 +27,30 @@ def messages_have_image(messages: Sequence[BaseMessage] | str) -> bool:
             if isinstance(block, dict) and block.get("type") in ("image_url", "image"):
                 return True
     return False
+
+
+def latest_human_text(messages: Sequence[BaseMessage] | str) -> str:
+    """The newest `HumanMessage`'s plain text (dropping non-text parts of a
+    multimodal content list) — used to judge a call's cacheability
+    (`pkg.utils.is_meaningful_query`) on the actual question asked, not
+    `prompt_chars`' full-prompt length, which always includes a system
+    prompt long enough to pass any length check regardless of how short or
+    generic the human turn was."""
+    if isinstance(messages, str):
+        return messages
+    for message in reversed(messages):
+        if not isinstance(message, HumanMessage):
+            continue
+        content = message.content
+        if isinstance(content, str):
+            return content
+        if isinstance(content, list):
+            return " ".join(
+                block.get("text", "")
+                for block in content
+                if isinstance(block, dict) and block.get("type") == "text"
+            )
+    return ""
 
 
 def prompt_chars(messages: Sequence[BaseMessage] | str) -> int:

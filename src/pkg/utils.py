@@ -87,6 +87,30 @@ def format_number(value: float) -> str:
     return str(int(value)) if value.is_integer() else f"{value:.10g}"
 
 
+_HAS_DIGIT_RE = re.compile(r"\d")
+
+# Below this length, a number-less query is judged too low-content to key a
+# reply cache on — see `is_meaningful_query`.
+MIN_MEANINGFUL_QUERY_CHARS = 20
+
+
+def is_meaningful_query(text: str, *, min_chars: int = MIN_MEANINGFUL_QUERY_CHARS) -> bool:
+    """A short, number-less query ("explain", "why not?", "hi") carries too
+    little content to safely key a reply cache on: an embedding-similarity
+    cache risks matching it to an unrelated prior question, and even an
+    exact-match cache just churns the cache with one-off, low-value entries
+    no later call will repeat verbatim. Any digit always qualifies
+    regardless of length — numbers are exactly what an exact-operand match
+    needs to tell two otherwise-similar questions apart (e.g. two math
+    problems differing only in their operands), so a numeric query is
+    already safe to cache short. Used by both `ai_gateway.gateway.
+    AIGateway.chat`'s KV-cache gate and `tools.escalation.agent`'s
+    semantic-cache gate."""
+    if _HAS_DIGIT_RE.search(text):
+        return True
+    return len(text.strip()) >= min_chars
+
+
 ESCALATION_CURRENT_QUESTION_MARKER = (
     "Current question (resolve any references using the context above): "
 )

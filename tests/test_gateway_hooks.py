@@ -78,7 +78,7 @@ async def test_cache_hit_skips_model_call():
     gateway = make_gateway({"openai:gpt-4o-mini": client})
     gateway._cache = RecordingCache(hit=AIMessage(content="cached"))
 
-    result = await gateway.chat("hi", model_chain=["openai:gpt-4o-mini"])
+    result = await gateway.chat("2+2", model_chain=["openai:gpt-4o-mini"])
     assert result.content == "cached"
     assert client.calls == 0
 
@@ -89,7 +89,7 @@ async def test_cache_hit_reports_on_cache_hit_only():
     gateway._cache = RecordingCache(hit=AIMessage(content="cached"))
     gateway._tracer = tracer
 
-    await gateway.chat("hi", model_chain=["openai:gpt-4o-mini"])
+    await gateway.chat("2+2", model_chain=["openai:gpt-4o-mini"])
 
     # No start/attempt/end events — a cache hit never reaches the fallback
     # loop, so on_cache_hit is the only signal a hit occurred.
@@ -108,7 +108,7 @@ async def test_cache_hit_tags_the_resolved_chain_name():
     gateway._cache = RecordingCache(hit=AIMessage(content="cached"))
     gateway._tracer = tracer
 
-    await gateway.chat("hi", model_chain=None)
+    await gateway.chat("2+2", model_chain=None)
 
     assert tracer.cache_hit_model_chain_name == ModelChainName.DEFAULT
 
@@ -118,7 +118,7 @@ async def test_cache_populated_on_success():
     gateway = make_gateway({"openai:gpt-4o-mini": FakeClient(reply="fresh")})
     gateway._cache = cache
 
-    result = await gateway.chat("hi", model_chain=["openai:gpt-4o-mini"])
+    result = await gateway.chat("2+2", model_chain=["openai:gpt-4o-mini"])
     assert result.content == "fresh"
     assert cache.get_calls == 1
     assert [r.content for r in cache.set_calls] == ["fresh"]
@@ -133,7 +133,7 @@ async def test_schema_calls_are_cacheable():
     gateway = make_gateway({"openai:gpt-4o-mini": FakeClient(reply="fresh")})
     gateway._cache = cache
 
-    await gateway.chat("hi", model_chain=["openai:gpt-4o-mini"], schema=_DummySchema)
+    await gateway.chat("2+2", model_chain=["openai:gpt-4o-mini"], schema=_DummySchema)
 
     assert cache.get_calls == 1
     assert len(cache.set_calls) == 1
@@ -145,6 +145,64 @@ async def test_tool_calls_are_not_cached():
     gateway._cache = cache
 
     await gateway.chat("hi", model_chain=["openai:gpt-4o-mini"], tools=["fake_tool"])
+
+    assert cache.get_calls == 0
+    assert cache.set_calls == []
+
+
+async def test_short_number_less_query_is_not_cached():
+    # "hi"/"thanks"/"explain" carry too little content to safely key a
+    # reply cache on — see pkg.utils.is_meaningful_query. Judged on the
+    # latest human message, not the (always-long) full prompt.
+    cache = RecordingCache()
+    gateway = make_gateway({"openai:gpt-4o-mini": FakeClient(reply="fresh")})
+    gateway._cache = cache
+
+    await gateway.chat("hi", model_chain=["openai:gpt-4o-mini"])
+
+    assert cache.get_calls == 0
+    assert cache.set_calls == []
+
+
+async def test_short_numeric_query_is_still_cached():
+    cache = RecordingCache()
+    gateway = make_gateway({"openai:gpt-4o-mini": FakeClient(reply="fresh")})
+    gateway._cache = cache
+
+    await gateway.chat("2+2", model_chain=["openai:gpt-4o-mini"])
+
+    assert cache.get_calls == 1
+    assert len(cache.set_calls) == 1
+
+
+async def test_long_number_less_query_is_still_cached():
+    cache = RecordingCache()
+    gateway = make_gateway({"openai:gpt-4o-mini": FakeClient(reply="fresh")})
+    gateway._cache = cache
+
+    await gateway.chat("what is photosynthesis in plants", model_chain=["openai:gpt-4o-mini"])
+
+    assert cache.get_calls == 1
+    assert len(cache.set_calls) == 1
+
+
+async def test_cacheability_is_judged_on_the_latest_human_message_not_the_full_prompt():
+    # A system prompt ahead of the human turn is always long enough to pass
+    # a naive full-prompt length check — the gate must key on the human
+    # turn's own text (`latest_human_text`), not `prompt_chars`.
+    from langchain_core.messages import HumanMessage, SystemMessage
+
+    cache = RecordingCache()
+    gateway = make_gateway({"openai:gpt-4o-mini": FakeClient(reply="fresh")})
+    gateway._cache = cache
+
+    await gateway.chat(
+        [
+            SystemMessage(content="You are a tutor. " * 10),
+            HumanMessage(content="hi"),
+        ],
+        model_chain=["openai:gpt-4o-mini"],
+    )
 
     assert cache.get_calls == 0
     assert cache.set_calls == []
@@ -350,7 +408,7 @@ async def test_logging_tracer_emits_cache_hit_event(caplog):
     gateway._tracer = tracer
 
     with caplog.at_level(logging.INFO, logger="ai_gateway.tracing"):
-        await gateway.chat("hi", model_chain=["openai:gpt-4o-mini"])
+        await gateway.chat("2+2", model_chain=["openai:gpt-4o-mini"])
 
     events = [
         json.loads(record.message)
@@ -473,14 +531,14 @@ async def test_otel_tracer_emits_cache_hit_span():
     gateway._cache = RecordingCache(hit=AIMessage(content="cached"))
     gateway._tracer = tracer
 
-    await gateway.chat("hi", model_chain=["openai:gpt-4o-mini"])
+    await gateway.chat("2+2", model_chain=["openai:gpt-4o-mini"])
 
     spans = exporter.get_finished_spans()
     assert len(spans) == 1
     assert spans[0].name == "cache_hit"
     # A cache hit skips the model call entirely — without `input`/`output`
     # on the span, "what got served from cache" is invisible in the trace.
-    assert spans[0].attributes["input"] == "hi"
+    assert spans[0].attributes["input"] == "2+2"
     assert spans[0].attributes["output"] == "cached"
 
 
@@ -493,7 +551,7 @@ async def test_otel_tracer_cache_hit_span_carries_resolved_chain_name():
     gateway._cache = RecordingCache(hit=AIMessage(content="cached"))
     gateway._tracer = tracer
 
-    await gateway.chat("hi", model_chain=None)
+    await gateway.chat("2+2", model_chain=None)
 
     span = exporter.get_finished_spans()[0]
     assert span.attributes["model_chain_name"] == "default"

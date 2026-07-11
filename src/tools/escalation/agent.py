@@ -37,12 +37,14 @@ never hit a prior entry. The full (possibly enriched) `query` still goes to
 references; only the cache key is turn-scoped.
 
 Short, number-less queries ("explain", "why not?") are never cached at all
-(`_is_cacheable`): too little content for embedding similarity to
-meaningfully match on, so caching them either risks a hit resolving to an
-unrelated prior question or never matching anything, and either way just
-churns the cache table with low-value rows. A query with any digit is
-always cacheable regardless of length, since `_numeric_signature` already
-guarantees an exact-operand match.
+(`pkg.utils.is_meaningful_query` — shared with `ai_gateway.gateway.
+AIGateway.chat`'s KV-cache gate, see that module's docstring): too little
+content for embedding similarity to meaningfully match on, so caching them
+either risks a hit resolving to an unrelated prior question or never
+matching anything, and either way just churns the cache table with
+low-value rows. A query with any digit is always cacheable regardless of
+length, since `_numeric_signature` already guarantees an exact-operand
+match.
 
 This module records
 *every* run (hit or miss) in the audit trail via `storages.providers.
@@ -79,7 +81,7 @@ from tool_names import DomainToolName
 from tools.domain_agent import make_domain_tool
 from middlewares.request_id import request_id_var, thread_id_var, user_id_var
 from observability.otel import observe, update_current_observation, update_current_span
-from pkg.utils import current_turn_question
+from pkg.utils import current_turn_question, is_meaningful_query
 from storages.postgres.models import SpanKind
 from storages.providers import get_embedding_cache_store, get_escalation_store
 
@@ -93,10 +95,6 @@ _UNSET = "-"  # middlewares.request_id.*_var's sentinel default when unset.
 
 _NUMBER_RE = re.compile(r"-?\d+(?:\.\d+)?")
 
-# Below this length, a number-less question is too little content for
-# embedding similarity to safely match on — see the module docstring.
-_MIN_CACHEABLE_QUESTION_CHARS = 20
-
 
 def _numeric_signature(query: str) -> str:
     """Cache-namespace suffix so `SemanticCache` can never bridge two
@@ -104,15 +102,6 @@ def _numeric_signature(query: str) -> str:
     are — see the module docstring."""
     numbers = _NUMBER_RE.findall(query)
     return ",".join(numbers) if numbers else "_none_"
-
-
-def _is_cacheable(question: str) -> bool:
-    """Any digit present always qualifies (numeric-signature sharding
-    already guarantees an exact-operand match); otherwise the question must
-    clear a minimum length — see the module docstring."""
-    if _NUMBER_RE.search(question):
-        return True
-    return len(question.strip()) >= _MIN_CACHEABLE_QUESTION_CHARS
 
 
 def _optional_str(value: str) -> str | None:
@@ -157,7 +146,7 @@ class EscalationAgent:
         settings = get_tutor_settings()
         model_chain = settings.model_chain_for(TaskType.ESCALATION, input_chars=len(query))
         turn_question = current_turn_question(query)
-        cacheable = _is_cacheable(turn_question)
+        cacheable = is_meaningful_query(turn_question)
         cache = SemanticCache(
             backend=get_embedding_cache_store(), threshold=settings.escalation_similarity_threshold
         )

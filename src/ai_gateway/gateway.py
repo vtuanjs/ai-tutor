@@ -45,6 +45,7 @@ from ai_gateway.errors import AllProvidersFailedError
 from ai_gateway.message_utils import (
     apply_prompt_caching,
     format_messages_for_trace,
+    latest_human_text,
     messages_have_image,
     prompt_chars,
     result_text,
@@ -64,7 +65,7 @@ from ai_gateway.tracing import (
     NullTracer,
     OtelTracer,
 )
-from pkg.utils import exponential_backoff_delay, is_transient, parse_model_id
+from pkg.utils import exponential_backoff_delay, is_meaningful_query, is_transient, parse_model_id
 from storages.providers import get_chat_cache_store, get_circuit_breaker_store
 
 logger = logging.getLogger(__name__)
@@ -187,8 +188,17 @@ class AIGateway:
         # Tool calls and extended reasoning carry state the cache key doesn't
         # cover; plain-text and structured (schema) calls are both safe to
         # cache — schema is part of the key so a hit round-trips as the same
-        # typed result the caller expects.
-        cacheable = self._cache is not None and not tools and not thinking
+        # typed result the caller expects. `is_meaningful_query` is judged on
+        # `latest_human_text`, not the full prompt (`prompt_chars`) — the
+        # system prompt ahead of it is always long enough to pass any length
+        # check regardless of how short/generic the human turn itself was,
+        # e.g. "hi" or "thanks" — see `pkg.utils.is_meaningful_query`.
+        cacheable = (
+            self._cache is not None
+            and not tools
+            and not thinking
+            and is_meaningful_query(latest_human_text(messages))
+        )
         if cacheable:
             try:
                 cached = await self._cache.get(
