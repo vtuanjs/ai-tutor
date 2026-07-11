@@ -1,11 +1,12 @@
 import { useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { DownOutlined, ReloadOutlined, UpOutlined } from "@ant-design/icons";
+import { DownOutlined, UpOutlined } from "@ant-design/icons";
 import { Alert, Button, Descriptions, Drawer, Flex, Spin, Table, Tag, Tooltip, Typography } from "antd";
 import type { ColumnsType } from "antd/es/table";
 import type { ScoreSummary, SpanSummary } from "../../../lib/types";
 import { useSessionDetail } from "../_logic/useSessionDetail";
 import { splitSpanAttributes } from "../_logic/spanAttributes";
+import RefreshControl from "../../../components/common/RefreshControl";
 
 const MIN_DRAWER_WIDTH = 520;
 const DEFAULT_DRAWER_WIDTH = 800;
@@ -342,20 +343,16 @@ export default function TraceDrawer({
       open={open}
       onClose={onClose}
       width={drawerWidth}
-      extra={
-        <Button icon={<ReloadOutlined />} loading={loading} onClick={() => reload()}>
-          Refresh
-        </Button>
-      }
+      extra={<RefreshControl onRefresh={reload} loading={loading} />}
     >
       {open && <DrawerResizeHandle width={drawerWidth} onResize={setDrawerWidth} />}
-      {loading && (
+      {loading && !detail && (
         <Flex align="center" justify="center" style={{ minHeight: 300 }}>
           <Spin size="large" />
         </Flex>
       )}
       {error && <Alert type="error" message={error} showIcon />}
-      {detail && !loading && (
+      {detail && (
         <Flex vertical gap={16}>
           <Descriptions bordered column={2} size="small">
             <Descriptions.Item label="Kind">{detail.kind}</Descriptions.Item>

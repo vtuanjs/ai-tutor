@@ -1,8 +1,8 @@
-import { ReloadOutlined } from "@ant-design/icons";
 import { Alert, Button, Descriptions, Drawer, Flex, Spin, Table, Tag, Typography } from "antd";
 import type { ColumnsType } from "antd/es/table";
 import type { EvalCaseResultSummary, EvalRunStatus } from "../../../lib/types";
 import { useEvalRunDetail } from "../_logic/useEvalRunDetail";
+import RefreshControl from "../../../components/common/RefreshControl";
 
 const RUN_STATUS_COLORS: Record<EvalRunStatus, string> = {
   RUNNING: "gold",
@@ -80,19 +80,15 @@ export default function EvalRunDrawer({
       open={open}
       onClose={onClose}
       width={720}
-      extra={
-        <Button icon={<ReloadOutlined />} loading={loading} onClick={() => reload()}>
-          Refresh
-        </Button>
-      }
+      extra={<RefreshControl onRefresh={reload} loading={loading} />}
     >
-      {loading && (
+      {loading && !detail && (
         <Flex align="center" justify="center" style={{ minHeight: 300 }}>
           <Spin size="large" />
         </Flex>
       )}
       {error && <Alert type="error" message={error} showIcon />}
-      {detail && !loading && (
+      {detail && (
         <Flex vertical gap={16}>
           <Descriptions bordered column={2} size="small">
             <Descriptions.Item label="ID" span={2}>

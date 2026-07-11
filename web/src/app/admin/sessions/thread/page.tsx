@@ -1,11 +1,11 @@
 import { useState } from "react";
-import { ReloadOutlined } from "@ant-design/icons";
 import { Alert, Button, Descriptions, Flex, Spin, Table, Tag, Typography } from "antd";
 import type { ColumnsType } from "antd/es/table";
 import { useNavigate, useParams } from "react-router-dom";
 import type { SessionSummary } from "../../../../lib/types";
 import { useThreadDetail } from "../../_logic/useThreadSessions";
 import TraceDrawer from "../../_ui/TraceDrawer";
+import RefreshControl from "../../../../components/common/RefreshControl";
 
 const KIND_COLORS: Record<string, string> = {
   CHAT: "blue",
@@ -75,9 +75,7 @@ export default function ThreadDetailPage() {
           Thread
         </Typography.Title>
         <Flex gap={8}>
-          <Button icon={<ReloadOutlined />} onClick={reload} loading={loading}>
-            Refresh
-          </Button>
+          <RefreshControl onRefresh={reload} loading={loading} />
           <Button onClick={() => navigate("/admin/thread")}>Back to list</Button>
         </Flex>
       </Flex>

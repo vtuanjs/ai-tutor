@@ -1,7 +1,8 @@
-import { ReloadOutlined, ToolOutlined } from "@ant-design/icons";
+import { ToolOutlined } from "@ant-design/icons";
 import { Alert, Button, Drawer, Flex, Spin, Tag, Tooltip, Typography } from "antd";
 import type { ColumnsType } from "antd/es/table";
 import BaseTable from "../../../components/common/BaseTable";
+import RefreshControl from "../../../components/common/RefreshControl";
 import type { EvalCaseHistoryEntry, EvalRunStatus } from "../../../lib/types";
 import { useEvalCaseHistory } from "../_logic/useEvalCaseHistory";
 import { useEvalTrigger } from "../_logic/useEvalTrigger";
@@ -48,8 +49,8 @@ export default function EvalCaseDrawer({
   // a run is triggered, and `history_for_case` surfaces it as a pending
   // entry (result=null) even before any case has scored — so a just-
   // triggered run shows up as a real new row immediately. Completion isn't
-  // pushed to the client though, so use the Refresh button to pick it up
-  // rather than auto-polling.
+  // pushed to the client though — use the Refresh button's auto-refresh
+  // dropdown to pick it up, or reload manually.
 
   async function handleRun() {
     if (!suiteId || !caseId) return;
@@ -214,16 +215,14 @@ export default function EvalCaseDrawer({
       }
       extra={
         <Flex gap={8}>
-          <Button icon={<ReloadOutlined />} loading={loading} onClick={() => reload()}>
-            Refresh
-          </Button>
+          <RefreshControl onRefresh={reload} loading={loading} />
           <Button type="primary" loading={triggering} onClick={handleRun}>
             Run
           </Button>
         </Flex>
       }
     >
-      {loading && (
+      {loading && !detail && (
         <Flex align="center" justify="center" style={{ minHeight: 200 }}>
           <Spin size="large" />
         </Flex>
@@ -231,7 +230,7 @@ export default function EvalCaseDrawer({
       {error && <Alert type="error" message={error} showIcon />}
       {triggerError && <Alert type="error" message={triggerError} showIcon />}
       {reconcileError && <Alert type="error" message={reconcileError} showIcon />}
-      {detail && !loading && (
+      {detail && (
         <BaseTable<EvalCaseHistoryEntry>
           rowKey="run_id"
           size="small"
