@@ -76,9 +76,18 @@ def stub_run_golden_set(monkeypatch):
     calls = []
 
     async def _fake(
-        cases, *, context=None, judge_model_chain=None, concurrency=5, eval_run_id=None
+        cases,
+        *,
+        context=None,
+        judge_model_chain=None,
+        concurrency=5,
+        eval_run_id=None,
+        on_session_open=None,
     ):
         calls.append({"cases": list(cases), "context": context, "concurrency": concurrency})
+        if on_session_open is not None:
+            for case in cases:
+                await on_session_open(case, f"session-{case.id}")
         return [
             EvalResult(
                 case_id=case.id,
@@ -289,7 +298,13 @@ class TestCaseStatuses:
         self, client, admin_headers, db_session_factory, monkeypatch
     ):
         async def _fake_fail(
-            cases, *, context=None, judge_model_chain=None, concurrency=5, eval_run_id=None
+            cases,
+            *,
+            context=None,
+            judge_model_chain=None,
+            concurrency=5,
+            eval_run_id=None,
+            on_session_open=None,
         ):
             return [
                 EvalResult(

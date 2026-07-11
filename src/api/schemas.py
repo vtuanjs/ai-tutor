@@ -359,7 +359,9 @@ class EvalRunSummary(BaseModel):
 
 class EvalCaseResultSummary(BaseModel):
     """One case's outcome within a run — the drill-down under
-    `EvalRunDetail`."""
+    `EvalRunDetail`. `passed` is `None` for a case that has started (its
+    `session_id` is already set, letting a trace be opened) but hasn't
+    finished yet — see `EvalCaseResult`'s docstring."""
 
     model_config = ConfigDict(protected_namespaces=())
 
@@ -367,7 +369,7 @@ class EvalCaseResultSummary(BaseModel):
     run_id: str
     case_id: str
     session_id: str | None
-    passed: bool
+    passed: bool | None
     scores: dict[str, float]
     provider: str | None
     model: str | None

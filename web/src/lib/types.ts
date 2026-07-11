@@ -297,7 +297,7 @@ export interface EvalCaseResultSummary {
   run_id: string;
   case_id: string;
   session_id: string | null;
-  passed: boolean;
+  passed: boolean | null;
   scores: Record<string, number>;
   provider: string | null;
   model: string | null;

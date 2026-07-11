@@ -749,7 +749,13 @@ class EvalCaseResult(SQLModel, table=True):
     drill-down from a result to its full trace. Unique on `(run_id, case_id)`
     so a Celery case task redelivered after a worker crash (`task_acks_late`)
     upserts in place instead of duplicating the row — see
-    `PostgresEvalRunStore.add_result`."""
+    `PostgresEvalRunStore.add_result`. `passed` is `None` for a placeholder
+    row written the moment the case's trace session opens, before the case
+    has actually finished (`evals.tasks._score_and_persist`'s
+    `on_session_open` callback) — this is what lets `session_id` (and thus a
+    trace link) show up in `/admin` while the case is still running, rather
+    than only once it completes; the same row is updated in place with the
+    real outcome when scoring finishes."""
 
     __tablename__ = "eval_case_results"
     __table_args__ = (UniqueConstraint("run_id", "case_id", name="uq_eval_case_results_run_case"),)
@@ -758,7 +764,7 @@ class EvalCaseResult(SQLModel, table=True):
     run_id: str = Field(foreign_key="eval_runs.id", index=True)
     case_id: str = Field(index=True)
     session_id: str | None = Field(default=None)
-    passed: bool
+    passed: bool | None = Field(default=None)
     scores: dict = Field(default_factory=dict, sa_column=Column(JSON, nullable=False))
     provider: str | None = Field(default=None)
     model: str | None = Field(default=None)

@@ -83,6 +83,18 @@ def _run_async(coro):
         return pool.submit(asyncio.run, coro).result()
 
 
+async def _mark_case_running(run_id: str, case: EvalCase, session_id: str) -> None:
+    # Written the instant the case's trace session opens, before it has
+    # actually run — `passed=None` (pending) is what lets `/admin` show a
+    # trace link for a still-running case instead of only once it finishes.
+    # `add_result` upserts on (run_id, case_id), so `_score_and_persist`'s
+    # later write with the real outcome replaces this row in place.
+    async with get_eval_run_store() as store:
+        await store.add_result(
+            EvalCaseResult(run_id=run_id, case_id=case.id, session_id=session_id, passed=None)
+        )
+
+
 async def _score_and_persist(
     run_id: str, total_count: int, case: EvalCase, *, model: str | None, judge_model: str | None
 ) -> None:
@@ -95,6 +107,7 @@ async def _score_and_persist(
             judge_model_chain=judge_chain,
             concurrency=1,
             eval_run_id=run_id,
+            on_session_open=lambda c, session_id: _mark_case_running(run_id, c, session_id),
         )
         result = results[0]
         case_result = EvalCaseResult(
@@ -117,7 +130,12 @@ async def _score_and_persist(
     async with get_eval_run_store() as store:
         await store.add_result(case_result)
         rows = await store.results_for_run(run_id)
-        if len(rows) < total_count:
+        # Pending placeholders (passed=None) written by `_mark_case_running`
+        # can already account for every case in the run well before any of
+        # them has actually finished — only count completed rows here, or
+        # the run would self-finalize as DONE while cases are still in flight.
+        completed = [r for r in rows if r.passed is not None]
+        if len(completed) < total_count:
             return
         run = await store.get_run(run_id)
         if run is None or run.status != "RUNNING":
@@ -125,9 +143,9 @@ async def _score_and_persist(
         await store.finish_run(
             run_id,
             status="DONE",
-            passed_count=sum(1 for r in rows if r.passed),
-            total_count=len(rows),
-            criterion_means=summarize(rows),
+            passed_count=sum(1 for r in completed if r.passed),
+            total_count=len(completed),
+            criterion_means=summarize(completed),
             ended_at=naive_utcnow(),
         )
 

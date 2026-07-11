@@ -15,7 +15,7 @@ never a silent pass.
 import asyncio
 import re
 import time
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from contextvars import ContextVar
 from enum import StrEnum
 
@@ -574,6 +574,7 @@ async def run_golden_set(
     context: TutorContext | None = None,
     judge_model_chain: list[str] | None = None,
     on_result: Callable[[EvalResult], None] | None = None,
+    on_session_open: Callable[[EvalCase, str], Awaitable[None]] | None = None,
     concurrency: int = DEFAULT_EVAL_CONCURRENCY,
     eval_run_id: str | None = None,
 ) -> list[EvalResult]:
@@ -593,7 +594,11 @@ async def run_golden_set(
     this specific case) so a failed case's result can drill down to its full
     trace; `eval_run_id` (set by `api.admin`'s admin-triggered path, `None`
     from `just eval`/CI) links that session back to the `EvalRun` it belongs
-    to, when there is one."""
+    to, when there is one. `on_session_open` fires as soon as that session
+    exists — before the case has actually run — so a caller that wants the
+    session/trace id visible immediately (rather than only once the case
+    finishes) can persist it right away; `evals.tasks._score_and_persist`
+    uses this to write a pending `EvalCaseResult` the moment a case starts."""
     resolved_gateway = _traced_gateway(gateway)
     judge = (
         _make_judge(resolved_gateway, judge_model_chain)
@@ -609,6 +614,8 @@ async def run_golden_set(
                 TraceSessionKind.EVAL, user_id=None, eval_run_id=eval_run_id
             ) as session_id,
         ):
+            if session_id is not None and on_session_open is not None:
+                await on_session_open(case, session_id)
             result = await _score_case(case, resolved_gateway, context, judge)
             result.session_id = session_id
         if on_result is not None:

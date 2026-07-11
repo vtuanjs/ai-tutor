@@ -1488,6 +1488,15 @@ class PostgresEvalRunStore:
         )
         by_case_id: dict[str, EvalCaseStatus] = {}
         for case_result, run in result.all():
+            # Skip pending placeholders (`passed=None`, written the instant a
+            # case's session opens — see `evals.tasks._mark_case_running`):
+            # `latest_result`/its run's `started_at` below must reflect the
+            # case's last *completed* result, or the in-progress comparison
+            # against `running_case_started_at`/`universal_running_since`
+            # (both keyed on that same still-running run) collapses to
+            # comparing a timestamp against itself.
+            if case_result.passed is None:
+                continue
             by_case_id.setdefault(
                 case_result.case_id, EvalCaseStatus(latest_result=case_result, latest_run=run)
             )

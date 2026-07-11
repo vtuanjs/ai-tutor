@@ -65,8 +65,17 @@ def patch_task_store(monkeypatch, sqlite_session_factory):
 @pytest.fixture
 def stub_run_golden_set(monkeypatch):
     async def _fake(
-        cases, *, context=None, judge_model_chain=None, concurrency=5, eval_run_id=None
+        cases,
+        *,
+        context=None,
+        judge_model_chain=None,
+        concurrency=5,
+        eval_run_id=None,
+        on_session_open=None,
     ):
+        if on_session_open is not None:
+            for case in cases:
+                await on_session_open(case, f"session-{case.id}")
         return [
             EvalResult(
                 case_id=case.id,
@@ -80,6 +89,66 @@ def stub_run_golden_set(monkeypatch):
         ]
 
     monkeypatch.setattr(tasks_module, "run_golden_set", _fake)
+
+
+class TestPendingSessionVisibility:
+    async def test_session_id_is_persisted_before_the_case_finishes(
+        self, sqlite_session_factory, patch_task_store, monkeypatch
+    ):
+        """`on_session_open` must land its placeholder row (passed=None,
+        session_id set) as a separate, earlier write than the final result —
+        this is what lets `/admin` show a trace link for a case that's still
+        running instead of only once it completes."""
+        suite = await _seed_suite(sqlite_session_factory, case_ids=("case-1",))
+        async with sqlite_session_factory() as session:
+            run = await PostgresEvalRunStore(session).create_run(
+                EvalRun(suite_id=suite.id, status="RUNNING", case_ids=["case-1"])
+            )
+
+        seen_mid_run = {}
+
+        async def _fake(
+            cases,
+            *,
+            context=None,
+            judge_model_chain=None,
+            concurrency=5,
+            eval_run_id=None,
+            on_session_open=None,
+        ):
+            case = cases[0]
+            await on_session_open(case, "session-case-1")
+            async with sqlite_session_factory() as session:
+                rows = await PostgresEvalRunStore(session).results_for_run(run.id)
+                seen_mid_run["rows"] = rows
+            return [
+                EvalResult(
+                    case_id=case.id,
+                    passed=True,
+                    scores={"answer_not_in_hints": 1.0},
+                    provider="stub",
+                    model="stub:model",
+                    duration_ms=1.0,
+                    session_id="session-case-1",
+                )
+            ]
+
+        monkeypatch.setattr(tasks_module, "run_golden_set", _fake)
+
+        await tasks_module._score_and_persist(
+            run.id, 1, _case("case-1"), model=None, judge_model=None
+        )
+
+        mid_run_rows = seen_mid_run["rows"]
+        assert len(mid_run_rows) == 1
+        assert mid_run_rows[0].session_id == "session-case-1"
+        assert mid_run_rows[0].passed is None
+
+        async with sqlite_session_factory() as session:
+            final_rows = await PostgresEvalRunStore(session).results_for_run(run.id)
+        assert len(final_rows) == 1
+        assert final_rows[0].session_id == "session-case-1"
+        assert final_rows[0].passed is True
 
 
 class TestIdempotentPersistence:
