@@ -80,7 +80,7 @@ export default function EvalRunDrawer({
       open={open}
       onClose={onClose}
       width={720}
-      extra={<RefreshControl onRefresh={reload} loading={loading} />}
+      extra={<RefreshControl onRefresh={reload} loading={loading} disabled={!open} />}
     >
       {loading && !detail && (
         <Flex align="center" justify="center" style={{ minHeight: 300 }}>

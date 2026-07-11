@@ -328,7 +328,7 @@ export default function SessionDrawer({
       open={open}
       onClose={onClose}
       width={drawerWidth}
-      extra={<RefreshControl onRefresh={reload} loading={loading} />}
+      extra={<RefreshControl onRefresh={reload} loading={loading} disabled={!open} />}
     >
       {open && <DrawerResizeHandle width={drawerWidth} onResize={setDrawerWidth} />}
       {loading && !detail && (

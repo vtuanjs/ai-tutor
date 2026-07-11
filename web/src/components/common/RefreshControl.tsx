@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { ReloadOutlined, DownOutlined, CheckOutlined } from "@ant-design/icons";
+import { ReloadOutlined, DownOutlined, CheckOutlined, PauseOutlined } from "@ant-design/icons";
 import { Button, Dropdown, Space } from "antd";
 import type { MenuProps } from "antd";
 
@@ -51,15 +51,19 @@ export default function RefreshControl({
     })),
   ];
 
+  const autoRefreshing = intervalSeconds !== null;
+
   return (
     <Space.Compact>
       <Button
-        icon={<ReloadOutlined spin={intervalSeconds !== null} />}
-        onClick={onRefresh}
-        loading={loading}
+        icon={autoRefreshing ? <PauseOutlined /> : <ReloadOutlined />}
+        onClick={autoRefreshing ? () => setIntervalSeconds(null) : onRefresh}
+        loading={!autoRefreshing && loading}
         disabled={disabled}
+        danger={autoRefreshing}
+        type={autoRefreshing ? "primary" : "default"}
       >
-        Refresh{intervalSeconds !== null ? ` (${intervalSeconds}s)` : ""}
+        {autoRefreshing ? `Stop (${intervalSeconds}s)` : "Refresh"}
       </Button>
       <Dropdown
         trigger={["click"]}

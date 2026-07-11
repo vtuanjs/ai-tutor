@@ -215,7 +215,7 @@ export default function EvalCaseDrawer({
       }
       extra={
         <Flex gap={8}>
-          <RefreshControl onRefresh={reload} loading={loading} />
+          <RefreshControl onRefresh={reload} loading={loading} disabled={caseId === null} />
           <Button type="primary" loading={triggering} onClick={handleRun}>
             Run
           </Button>
