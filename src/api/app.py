@@ -15,6 +15,8 @@ routes) — routes are thin Depends-wiring that delegate to
 `api.service` for the actual request handling.
 """
 
+import asyncio
+import contextlib
 import logging
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -31,6 +33,7 @@ from ai_gateway.embeddings import prewarm_embeddings
 from ai_gateway.settings import get_settings as get_gateway_settings
 from agents.graph import graph, graph_builder
 from evals.tasks import reconcile_stale_eval_runs
+from observability.scheduler import run_scheduler_loop
 from modules.hint import HintOutput
 from modules.solution import SolutionOutput
 from settings import get_settings as get_tutor_settings
@@ -110,9 +113,17 @@ async def lifespan(app: FastAPI):
         await reconcile_stale_eval_runs()
     except Exception:  # noqa: BLE001 — best-effort, must not block startup
         logger.exception("eval run reconciliation failed at startup")
+    # Self-scheduling trace archival (ADR 0010) — no separate container/
+    # scheduler, just a background task on this process. Checks-and-runs
+    # immediately (covers the app having been down over a scheduled run),
+    # then polls; see `observability.scheduler`.
+    trace_archive_task = asyncio.create_task(run_scheduler_loop())
     try:
         yield
     finally:
+        trace_archive_task.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await trace_archive_task
         await pool.close()
 
 

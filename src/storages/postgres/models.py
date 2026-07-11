@@ -4,7 +4,7 @@ boundary is a typed model" style rule.
 """
 
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime
 from enum import StrEnum
 
 from pgvector.sqlalchemy import Vector
@@ -654,6 +654,25 @@ class TraceScore(SQLModel, table=True):
     value_str: str | None = Field(default=None)
     comment: str | None = Field(default=None)
     created_at: datetime = Field(default_factory=naive_utcnow, primary_key=True, index=True)
+
+
+class Checkpoint(SQLModel, table=True):
+    """One row per `(name, run_date)` — a durable, queryable "did this
+    self-scheduled job already run today" marker, so a background task
+    (e.g. `observability.scheduler`'s trace-archive job, `name="archive_trace"`,
+    ADR 0010) doesn't need its own bespoke persistence and multiple
+    processes/replicas racing to run the same day's job can't both succeed:
+    inserting the row *is* the atomic claim — a unique-constraint violation
+    on a concurrent insert for the same `(name, run_date)` means someone
+    else already claimed it (`storages.postgres.store.PostgresCheckpointStore
+    .claim_daily_run`). The composite PK also means every past run stays as
+    a row, a free audit trail of when a job actually ran."""
+
+    __tablename__ = "checkpoints"
+
+    name: str = Field(primary_key=True)
+    run_date: date = Field(primary_key=True)
+    ran_at: datetime = Field(default_factory=naive_utcnow)
 
 
 class SyncedPrompt(SQLModel, table=True):

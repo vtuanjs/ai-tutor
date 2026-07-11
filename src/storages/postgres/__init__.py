@@ -11,6 +11,7 @@ from storages.postgres.models import (
     AiToolDomain,
     AiToolDomainExemplar,
     ChatThreadOwner,
+    Checkpoint,
     EscalationStatus,
     EvalCaseResult,
     EvalCaseRow,
@@ -36,6 +37,7 @@ from storages.postgres.session import get_engine, get_session, new_session_facto
 from storages.postgres.settings import StorageSettings, get_storage_settings
 from storages.postgres.store import (
     PostgresChatThreadStore,
+    PostgresCheckpointStore,
     PostgresEmbeddingCacheStore,
     PostgresEscalationStore,
     PostgresEvalCatalogStore,
@@ -58,6 +60,7 @@ __all__ = [
     "AiToolDomain",
     "AiToolDomainExemplar",
     "ChatThreadOwner",
+    "Checkpoint",
     "EscalationStatus",
     "EvalCaseResult",
     "EvalCaseRow",
@@ -66,6 +69,7 @@ __all__ = [
     "ExampleOutputField",
     "FewShotExample",
     "PostgresChatThreadStore",
+    "PostgresCheckpointStore",
     "PostgresEmbeddingCacheStore",
     "PostgresEscalationStore",
     "PostgresEvalCatalogStore",

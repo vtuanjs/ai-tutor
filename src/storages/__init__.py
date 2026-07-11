@@ -1,6 +1,7 @@
 from storages.interface import (
     ChatCacheStore,
     ChatThreadStore,
+    CheckpointStore,
     EmbeddingCacheStore,
     EscalationStore,
     EvalCatalogStore,
@@ -19,6 +20,7 @@ from storages.interface import (
 )
 from storages.postgres import (
     ChatThreadOwner,
+    Checkpoint,
     EscalationStatus,
     EvalCaseResult,
     EvalCaseRow,
@@ -43,6 +45,7 @@ from storages.postgres import (
 from storages.providers import (
     get_chat_cache_store,
     get_chat_thread_store,
+    get_checkpoint_store,
     get_embedding_cache_store,
     get_embedding_cache_store_dep,
     get_escalation_store,
@@ -70,6 +73,8 @@ __all__ = [
     "ChatCacheStore",
     "ChatThreadOwner",
     "ChatThreadStore",
+    "Checkpoint",
+    "CheckpointStore",
     "EmbeddingCacheStore",
     "EscalationStatus",
     "EscalationStore",
@@ -105,6 +110,7 @@ __all__ = [
     "UserType",
     "get_chat_cache_store",
     "get_chat_thread_store",
+    "get_checkpoint_store",
     "get_embedding_cache_store",
     "get_embedding_cache_store_dep",
     "get_engine",

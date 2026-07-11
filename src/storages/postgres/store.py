@@ -9,10 +9,11 @@ session to inject.
 """
 
 import logging
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any, Sequence
 
 import sqlalchemy as sa
+from sqlalchemy.exc import IntegrityError
 from sqlmodel import select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
@@ -24,6 +25,7 @@ from storages.postgres.models import (
     AiToolDomain,
     AiToolDomainExemplar,
     ChatThreadOwner,
+    Checkpoint,
     EscalationStatus,
     EvalCaseResult,
     EvalCaseRow,
@@ -1187,6 +1189,26 @@ class PostgresSessionStore:
         result = await self._session.exec(stmt)
         await self._session.commit()
         return result.rowcount
+
+
+class PostgresCheckpointStore:
+    """`checkpoints` persistence — see `storages.interface.CheckpointStore`.
+    `claim_daily_run` relies on `Checkpoint`'s composite `(name, run_date)`
+    primary key: the `INSERT` itself is the atomic claim, so a concurrent
+    caller racing for the same day gets an `IntegrityError` (unique
+    violation) instead of silently succeeding twice."""
+
+    def __init__(self, session: AsyncSession) -> None:
+        self._session = session
+
+    async def claim_daily_run(self, name: str, run_date: date) -> bool:
+        self._session.add(Checkpoint(name=name, run_date=run_date))
+        try:
+            await self._session.commit()
+        except IntegrityError:
+            await self._session.rollback()
+            return False
+        return True
 
 
 class PostgresTraceStore:

@@ -19,8 +19,6 @@ that could re-queue live-model calls with no one watching. A dashboard for
 triaging/retrying stuck runs is planned as the real fix for that gap.
 """
 
-import asyncio
-import concurrent.futures
 import logging
 from datetime import timedelta
 
@@ -28,7 +26,7 @@ from celery import Celery
 
 from evals.catalog import case_from_row
 from evals.runner import EvalCase, run_golden_set, single_model_context, summarize
-from pkg.utils import naive_utcnow
+from pkg.utils import naive_utcnow, run_async
 from storages.postgres.models import EvalCaseResult, EvalRun
 from storages.interface import EvalCatalogStore, EvalRunStore
 from storages.providers import get_eval_catalog_store, get_eval_run_store
@@ -54,33 +52,6 @@ celery_app.conf.update(
     task_reject_on_worker_lost=True,
     task_ignore_result=True,
 )
-
-# One event loop per worker process, reused across every task it runs —
-# `asyncio.run()` would tear the loop down after each call, and the cached
-# asyncpg engine (`storages.postgres.session.get_engine`, `@lru_cache`)
-# would end up bound to a closed loop on the next task.
-_loop: asyncio.AbstractEventLoop | None = None
-
-
-def _run_async(coro):
-    global _loop
-    try:
-        asyncio.get_running_loop()
-    except RuntimeError:
-        # The common, real-worker case: this thread has no event loop of its
-        # own, so nesting our persistent per-process loop here is safe.
-        if _loop is None:
-            _loop = asyncio.new_event_loop()
-        return _loop.run_until_complete(coro)
-    # A loop is already running on this thread — e.g. Celery's eager mode
-    # (`task_always_eager`, used by tests) invokes the task inline wherever
-    # `.delay()` is called, which can be from within an async request
-    # handler's own coroutine. Nesting `run_until_complete` on a second loop
-    # in that same thread would corrupt asyncio's thread-local running-loop
-    # state out from under the caller's loop, so run it on its own loop in a
-    # separate thread instead.
-    with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
-        return pool.submit(asyncio.run, coro).result()
 
 
 async def _mark_case_running(run_id: str, case: EvalCase, session_id: str) -> None:
@@ -159,7 +130,7 @@ def run_eval_case_task(
     judge_model: str | None = None,
 ) -> None:
     case = EvalCase.model_validate_json(case_payload)
-    _run_async(_score_and_persist(run_id, total_count, case, model=model, judge_model=judge_model))
+    run_async(_score_and_persist(run_id, total_count, case, model=model, judge_model=judge_model))
 
 
 # Page size for the `list_runs` scan `reconcile_stale_eval_runs` does on

@@ -62,12 +62,18 @@ db-migrate:
 db-makemigration message:
     uv run alembic revision --autogenerate -m "{{message}}"
 
-# Export trace_spans/trace_scores partitions older than
-# TRACE_ARCHIVE_RETENTION_DAYS (default 30, ADR 0010) to CSV+gzip in RustFS,
-# verify the upload, then drop the partition — pg_partman's own retention
-# only detaches (never drops) so this is the only place trace data is
-# actually deleted. Run on an external daily cron/k8s CronJob, not a
-# Celery-scheduled task. Needs Postgres + RustFS (`just up`).
+# Two-phase trace_spans/trace_scores archival (ADR 0010): export partitions
+# older than TRACE_ARCHIVE_RETENTION_DAYS (default 30) to Parquet in RustFS
+# and verify the upload (partition stays live); then drop a day's partition
+# once its export has sat verified for TRACE_DROP_ARCHIVE_DAYS more days
+# (default 3) — pg_partman itself only creates partitions, never touches
+# retention, so this is the only place trace data is actually deleted, and
+# only after that grace window. The running backend process already does
+# this automatically (observability/scheduler.py, started from api.app's
+# lifespan — once/day, checked at startup and polled every 30min, no
+# separate container). This recipe is a manual one-off: forcing a run, or
+# when running infra-only via `just up` with no backend process up at all.
+# Needs Postgres + RustFS (`just up`).
 archive-traces:
     uv run python -m observability.archive
 

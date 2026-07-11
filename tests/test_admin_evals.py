@@ -4,7 +4,7 @@ run/result detail. Execution now happens per-case in Celery
 (`evals.tasks.run_eval_case_task`) rather than a single
 `BackgroundTasks` call — tests run Celery in eager mode
 (`task_always_eager`), which invokes each task inline and, thanks to
-`tasks._run_async`'s thread-pool fallback for "a loop is already running on
+`pkg.utils.run_async`'s thread-pool fallback for "a loop is already running on
 this thread", still blocks synchronously until done — so a triggered run is
 still fully processed by the time the POST response is asserted on, no
 different from the old `BackgroundTasks` behavior. The runner

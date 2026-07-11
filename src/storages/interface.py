@@ -5,7 +5,7 @@ imported concretely, so a caller (or a test) can swap the backend without
 touching call sites. `storages.postgres` is the only implementation today.
 """
 
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any, Protocol, Sequence
 
 from langchain_core.messages import AIMessage, BaseMessage
@@ -18,6 +18,7 @@ from storages.postgres.models import (
     AiToolDomainExemplar,
     AiToolExemplar,
     ChatThreadOwner,
+    Checkpoint,
     EscalationStatus,
     EvalCaseResult,
     EvalCaseRow,
@@ -605,6 +606,24 @@ class SessionStore(Protocol):
         safely exported to RustFS and dropped, so `/admin`'s session detail
         stops querying rows that no longer exist. Returns the row count
         stamped."""
+        ...
+
+
+class CheckpointStore(Protocol):
+    """Contract for `checkpoints` — a durable "has this named self-scheduled
+    job already run today" marker (`storages.postgres.models.Checkpoint`).
+    Used by `observability.scheduler` for the trace-archive job (ADR 0010)
+    so its own catch-up-at-startup/poll loop doesn't need bespoke
+    persistence, and so multiple processes can't both run the same day's
+    job — `claim_daily_run` is the one, atomic operation this contract
+    exposes on purpose, rather than a separate "check" + "mark" pair a
+    caller could race between."""
+
+    async def claim_daily_run(self, name: str, run_date: date) -> bool:
+        """Attempts to claim `name`'s run for `run_date`. Returns `True` if
+        this call performed the claim (the caller should run the job now);
+        `False` if `run_date` was already claimed for `name` — by this
+        process on an earlier tick, or a concurrent one."""
         ...
 
 
