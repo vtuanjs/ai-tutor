@@ -25,7 +25,7 @@ export default function SemanticCacheTab() {
   const [openId, setOpenId] = useState<string | null>(null);
 
   const columns: ColumnsType<SemanticCacheEntrySummary> = [
-    { title: "Namespace", dataIndex: "namespace", width: 200 },
+    { title: "Namespace", dataIndex: "namespace", width: 200, ellipsis: true },
     {
       title: "Source ref",
       dataIndex: "source_ref",
