@@ -705,6 +705,28 @@ class SyncedPrompt(SQLModel, table=True):
     synced_at: datetime = Field(default_factory=naive_utcnow)
 
 
+class SyncedCriterion(SQLModel, table=True):
+    """A named eval criterion, synced from source (`evals.runner.Criterion`
+    + `JUDGE_RUBRICS`/`CODE_CRITERION_DESCRIPTIONS`/`CRITERION_THRESHOLDS`)
+    by `just sync-criteria`. Code stays the runtime source of truth (a
+    criterion still only actually scores through `CODE_CRITERIA`/
+    `JUDGE_RUBRICS`) — this row lets `/admin` list every criterion and its
+    description/threshold without importing Python, same shape as
+    `SyncedPrompt` except `id` holds the criterion's own name value directly
+    rather than a generated uuid — `evals.runner.Criterion` already gives it
+    a fixed, stable identity, so a separate uuid would just be a second name
+    for the same thing."""
+
+    __tablename__ = "criteria"
+
+    id: str = Field(primary_key=True)
+    case_type: str
+    description: str = Field(default="")
+    threshold: float | None = Field(default=None)
+    content_hash: str = Field(default="")
+    synced_at: datetime = Field(default_factory=naive_utcnow)
+
+
 class EvalSuite(SQLModel, table=True):
     """A named eval suite, synced from source (`evals` `GOLDEN_SET`)
     by `just sync-evals`. Source stays the source of truth for *what* is

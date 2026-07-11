@@ -20,8 +20,18 @@ import pytest
 from evals import tasks as tasks_module
 from evals.runner import EvalResult
 from pkg.utils import naive_utcnow
-from storages.postgres.models import EvalCaseResult, EvalCaseRow, EvalRun, EvalSuite
-from storages.postgres.store import PostgresEvalCatalogStore, PostgresEvalRunStore
+from storages.postgres.models import (
+    EvalCaseResult,
+    EvalCaseRow,
+    EvalRun,
+    EvalSuite,
+    SyncedCriterion,
+)
+from storages.postgres.store import (
+    PostgresCriteriaCatalogStore,
+    PostgresEvalCatalogStore,
+    PostgresEvalRunStore,
+)
 
 
 async def _seed_suite(session_factory, *, name="golden-set", case_ids=("case-1", "case-2")):
@@ -41,6 +51,27 @@ async def _seed_suite(session_factory, *, name="golden-set", case_ids=("case-1",
         ]
         await store.upsert_suite(suite, case_rows)
         return next(s for s in await store.list_suites() if s.name == name)
+
+
+async def _seed_criteria(session_factory):
+    async with session_factory() as session:
+        store = PostgresCriteriaCatalogStore(session)
+        await store.upsert_criterion(
+            SyncedCriterion(
+                id="tool_was_called",
+                case_type="CODE_EVAL",
+                description="The trajectory must include at least one tool call.",
+                threshold=0.9,
+            )
+        )
+        await store.upsert_criterion(
+            SyncedCriterion(
+                id="solution_correct",
+                case_type="LLM_EVAL",
+                description="The final answer and reasoning must be correct.",
+                threshold=0.8,
+            )
+        )
 
 
 @pytest.fixture(autouse=True)
@@ -138,6 +169,24 @@ class TestSuitesAndModels:
         models = response.json()["models"]
         assert models  # settings always resolve at least the keyless Ollama fallback chain
         assert all(":" in model_id for model_id in models)
+
+    async def test_list_criteria_requires_admin(self, client, auth_headers):
+        response = await client.get("/admin/evals/criteria", headers=auth_headers)
+        assert response.status_code == 403
+
+    async def test_list_criteria_returns_synced_catalog(
+        self, client, admin_headers, db_session_factory
+    ):
+        await _seed_criteria(db_session_factory)
+        response = await client.get("/admin/evals/criteria", headers=admin_headers)
+        assert response.status_code == 200
+        body = response.json()
+        assert {row["name"] for row in body} == {"tool_was_called", "solution_correct"}
+        assert all(row["description"] for row in body)
+        by_name = {row["name"]: row for row in body}
+        assert by_name["tool_was_called"]["case_type"] == "CODE_EVAL"
+        assert by_name["solution_correct"]["case_type"] == "LLM_EVAL"
+        assert by_name["tool_was_called"]["threshold"] == pytest.approx(0.9)
 
 
 class TestTriggerRun:

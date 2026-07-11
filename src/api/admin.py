@@ -26,6 +26,7 @@ from ai_gateway.settings import known_model_ids
 from api.schemas import (
     CircuitBreakerListResponse,
     CircuitBreakerSummary,
+    CriterionInfo,
     DatasetImportResponse,
     EscalationDetail,
     EscalationPage,
@@ -75,6 +76,7 @@ from auth import get_current_admin
 from observability.archive_query import query_archived_scores, query_archived_spans
 from pkg.utils import naive_utcnow, uuid7
 from storages import (
+    CriteriaCatalogStore,
     EmbeddingCacheStore,
     EscalationStatus,
     EscalationStore,
@@ -95,6 +97,7 @@ from storages import (
     TraceStore,
     User,
     get_chat_cache_store,
+    get_criteria_catalog_store_dep,
     get_embedding_cache_store_dep,
     get_escalation_store_dep,
     get_eval_catalog_store_dep,
@@ -217,6 +220,25 @@ async def list_eval_suite_cases(
         raise _SUITE_NOT_FOUND
     rows = await store.cases_for_suite(suite_id)
     return [EvalCaseSummary.model_validate(row, from_attributes=True) for row in rows]
+
+
+@router.get("/evals/criteria", response_model=list[CriterionInfo])
+async def list_criteria(
+    store: CriteriaCatalogStore = Depends(get_criteria_catalog_store_dep),
+) -> list[CriterionInfo]:
+    """Synced criteria catalog (`just sync-criteria`) — lets the case detail
+    drawer explain what a criterion name (e.g. `tool_was_called`) actually
+    checks, instead of showing a bare, unexplained tag."""
+    rows = await store.list_criteria()
+    return [
+        CriterionInfo(
+            name=row.id,
+            case_type=row.case_type,
+            description=row.description or None,
+            threshold=row.threshold,
+        )
+        for row in rows
+    ]
 
 
 @router.post(

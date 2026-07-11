@@ -29,6 +29,7 @@ from storages.postgres.models import (
     RefreshToken,
     SemanticCacheEntry,
     SpanKind,
+    SyncedCriterion,
     SyncedPrompt,
     ToolEscalation,
     TraceScore,
@@ -401,6 +402,33 @@ class PromptCatalogStore(Protocol):
     async def prune(self, keep_names: Sequence[str]) -> int:
         """Delete catalog rows whose `name` is not in `keep_names` (prompt
         files removed from `data/prompts/`). Returns the number of rows
+        deleted."""
+        ...
+
+
+class CriteriaCatalogStore(Protocol):
+    """Contract for the DB criteria catalog synced from source (`just
+    sync-criteria`, `evals.runner.Criterion` + its `JUDGE_RUBRICS`/
+    `CODE_CRITERION_DESCRIPTIONS`/`CRITERION_THRESHOLDS` dicts): upsert a
+    criterion by `content_hash`, list the catalog for `/admin`'s case detail
+    view, and prune rows for criteria removed from the enum. Same
+    incremental-sync shape as `PromptCatalogStore` — code stays the runtime
+    source of truth (`evals.runner.criterion_description`), this is a
+    browsable mirror only."""
+
+    async def get_content_hashes(self) -> dict[str, str]:
+        """`{id: content_hash}` for every catalogued criterion — the
+        last-synced content hash, which `sync_criteria` compares against
+        each criterion's current hash to skip unchanged ones."""
+        ...
+
+    async def upsert_criterion(self, criterion: SyncedCriterion) -> None: ...
+
+    async def list_criteria(self) -> Sequence[SyncedCriterion]: ...
+
+    async def prune(self, keep_ids: Sequence[str]) -> int:
+        """Delete catalog rows whose `id` is not in `keep_ids` (criteria
+        removed from `evals.runner.Criterion`). Returns the number of rows
         deleted."""
         ...
 

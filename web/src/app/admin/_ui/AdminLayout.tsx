@@ -3,6 +3,7 @@ import {
   ApartmentOutlined,
   ApiOutlined,
   BulbOutlined,
+  CheckSquareOutlined,
   ClockCircleOutlined,
   ClusterOutlined,
   DatabaseOutlined,
@@ -58,6 +59,7 @@ const NAV_ITEMS: MenuProps["items"] = [
     label: "Evaluation",
     children: [
       { key: "/admin/datasets", icon: <DatabaseOutlined />, label: "Dataset" },
+      { key: "/admin/criteria", icon: <CheckSquareOutlined />, label: "Criteria" },
       { key: "/admin/evaluate", icon: <ExperimentOutlined />, label: "Evaluations" },
       { key: "/admin/evals/runs", icon: <UnorderedListOutlined />, label: "Run" },
     ],

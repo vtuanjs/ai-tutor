@@ -17,6 +17,7 @@ from storages.interface import (
     ChatThreadStore,
     JobCheckpointStore,
     CircuitBreakerStore,
+    CriteriaCatalogStore,
     EmbeddingCacheStore,
     EscalationStore,
     EvalCatalogStore,
@@ -35,6 +36,7 @@ from storages.interface import (
 from storages.postgres import (
     PostgresChatThreadStore,
     PostgresJobCheckpointStore,
+    PostgresCriteriaCatalogStore,
     PostgresEmbeddingCacheStore,
     PostgresEscalationStore,
     PostgresEvalCatalogStore,
@@ -135,6 +137,17 @@ async def get_prompt_catalog_store_dep(
     The sync path (`just sync-prompts`) uses the `get_prompt_catalog_store`
     context manager below instead, having no ambient request session."""
     return PostgresPromptCatalogStore(session)
+
+
+async def get_criteria_catalog_store_dep(
+    session: AsyncSession = Depends(get_session),
+) -> CriteriaCatalogStore:
+    """Request-scoped `CriteriaCatalogStore` for the `/admin` case detail
+    view's criteria list — ordinary `Depends(get_session)` shape, like
+    `get_prompt_catalog_store_dep`. The sync path (`just sync-criteria`)
+    uses the `get_criteria_catalog_store` context manager below instead,
+    having no ambient request session."""
+    return PostgresCriteriaCatalogStore(session)
 
 
 async def get_eval_run_store_dep(
@@ -260,6 +273,14 @@ async def get_prompt_catalog_store() -> AsyncIterator[PromptCatalogStore]:
     session, same shape as `get_eval_catalog_store`."""
     async with new_session_factory()() as session:
         yield PostgresPromptCatalogStore(session)
+
+
+@asynccontextmanager
+async def get_criteria_catalog_store() -> AsyncIterator[CriteriaCatalogStore]:
+    """`CriteriaCatalogStore` for `just sync-criteria` — a CLI with no
+    request session, same shape as `get_prompt_catalog_store`."""
+    async with new_session_factory()() as session:
+        yield PostgresCriteriaCatalogStore(session)
 
 
 @asynccontextmanager

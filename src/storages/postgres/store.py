@@ -38,6 +38,7 @@ from storages.postgres.models import (
     SemanticCacheEntry,
     SpanKind,
     SuiteCaseStatuses,
+    SyncedCriterion,
     SyncedPrompt,
     ToolEscalation,
     TraceScore,
@@ -1380,6 +1381,52 @@ class PostgresPromptCatalogStore:
         deleted = 0
         for row in result.all():
             if row.name not in keep:
+                await self._session.delete(row)
+                deleted += 1
+        if deleted:
+            await self._session.commit()
+        return deleted
+
+
+class PostgresCriteriaCatalogStore:
+    """`criteria` catalog — see `storages.interface.CriteriaCatalogStore`.
+    Mirrors `evals.runner.Criterion` for `/admin`'s case detail view; never
+    read back into a live call (scoring reads `CODE_CRITERIA`/
+    `JUDGE_RUBRICS` directly)."""
+
+    def __init__(self, session: AsyncSession) -> None:
+        self._session = session
+
+    async def get_content_hashes(self) -> dict[str, str]:
+        result = await self._session.exec(select(SyncedCriterion))
+        return {row.id: row.content_hash for row in result.all()}
+
+    async def upsert_criterion(self, criterion: SyncedCriterion) -> None:
+        result = await self._session.exec(
+            select(SyncedCriterion).where(SyncedCriterion.id == criterion.id)
+        )
+        row = result.first()
+        if row is None:
+            self._session.add(criterion)
+        else:
+            row.case_type = criterion.case_type
+            row.description = criterion.description
+            row.threshold = criterion.threshold
+            row.content_hash = criterion.content_hash
+            row.synced_at = criterion.synced_at
+            self._session.add(row)
+        await self._session.commit()
+
+    async def list_criteria(self) -> Sequence[SyncedCriterion]:
+        result = await self._session.exec(select(SyncedCriterion).order_by(SyncedCriterion.id))
+        return list(result.all())
+
+    async def prune(self, keep_ids: Sequence[str]) -> int:
+        keep = set(keep_ids)
+        result = await self._session.exec(select(SyncedCriterion))
+        deleted = 0
+        for row in result.all():
+            if row.id not in keep:
                 await self._session.delete(row)
                 deleted += 1
         if deleted:

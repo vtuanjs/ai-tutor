@@ -10,6 +10,7 @@ import SessionsTab from "./app/admin/_ui/SessionsTab";
 import EvaluateTab from "./app/admin/_ui/EvaluateTab";
 import EvalRunsTab from "./app/admin/_ui/EvalRunsTab";
 import DatasetsTab from "./app/admin/_ui/DatasetsTab";
+import CriteriaTab from "./app/admin/_ui/CriteriaTab";
 import EscalationsTab from "./app/admin/_ui/EscalationsTab";
 import PromptsTab from "./app/admin/_ui/PromptsTab";
 import FewShotExamplesTab from "./app/admin/_ui/FewShotExamplesTab";
@@ -20,6 +21,7 @@ import KvCacheTab from "./app/admin/_ui/KvCacheTab";
 import SemanticCacheTab from "./app/admin/_ui/SemanticCacheTab";
 import EscalationDetailPage from "./app/admin/escalations/detail/page";
 import ThreadDetailPage from "./app/admin/sessions/thread/page";
+import DatasetDetailPage from "./app/admin/datasets/detail/page";
 import { initAuth } from "./lib/auth";
 
 export default function App() {
@@ -48,6 +50,8 @@ export default function App() {
           <Route path="evaluate" element={<EvaluateTab />} />
           <Route path="evals/runs" element={<EvalRunsTab />} />
           <Route path="datasets" element={<DatasetsTab />} />
+          <Route path="datasets/:suiteId" element={<DatasetDetailPage />} />
+          <Route path="criteria" element={<CriteriaTab />} />
           <Route path="escalations" element={<EscalationsTab />} />
           <Route path="escalations/:id" element={<EscalationDetailPage />} />
           <Route path="prompts" element={<PromptsTab />} />

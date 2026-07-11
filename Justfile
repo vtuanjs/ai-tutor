@@ -109,6 +109,7 @@ dev:
     just sync-extra
     just sync-tools
     just sync-examples
+    just sync-criteria
     just sync-evals
     just sync-prompts
     uv run uvicorn api.app:app --reload --port 3000
@@ -224,6 +225,19 @@ sync-evals force="false":
 # always rewrites.
 sync-prompts force="false":
     uv run python -m prompts.catalog \
+        {{ if force =~ "true" { "--force" } else { "" } }}
+
+# Rebuild the DB criteria catalog (criteria) from the in-code criteria
+# vocabulary (evals.runner.Criterion + JUDGE_RUBRICS/
+# CODE_CRITERION_DESCRIPTIONS/CRITERION_THRESHOLDS) — lets /admin list every
+# criterion with its description/threshold without importing Python. Code
+# stays the runtime source of truth (a criterion still only actually scores
+# through CODE_CRITERIA/JUDGE_RUBRICS); this table is a mirror, never read
+# back into a live call. No embedding step, so like sync-prompts this only
+# needs Postgres. Skip is per-criterion (content hash of case_type+
+# description+threshold); force="true" always rewrites.
+sync-criteria force="false":
+    uv run python -m evals.criteria_catalog \
         {{ if force =~ "true" { "--force" } else { "" } }}
 
 # List escalations with no tool covering them yet (tools.escalation.admin).

@@ -16,6 +16,7 @@ import {
 } from "antd";
 import type { ColumnsType } from "antd/es/table";
 import type { UploadFile } from "antd/es/upload/interface";
+import { useNavigate } from "react-router-dom";
 import { downloadFile, postFormData, sendNoContent } from "../../../lib/api";
 import type { DatasetFormat, DatasetImportResponse, EvalSuiteSummary } from "../../../lib/types";
 import { useEvalSuites } from "../_logic/useEvalSuites";
@@ -36,6 +37,7 @@ interface ImportFormValues {
 // `golden-set` stays read-only/code-sourced — import can't collide with its
 // name and it can't be deleted, mirrored by the backend's own guard.
 export default function DatasetsTab() {
+  const navigate = useNavigate();
   const { suites, loading, error, reload } = useEvalSuites();
   const [importOpen, setImportOpen] = useState(false);
   const [importing, setImporting] = useState(false);
@@ -102,7 +104,7 @@ export default function DatasetsTab() {
       key: "actions",
       width: 140,
       render: (_, suite) => (
-        <Flex gap={8}>
+        <Flex gap={8} onClick={(e) => e.stopPropagation()}>
           <Dropdown
             menu={{
               items: EXPORT_FORMATS.map((format) => ({ key: format, label: format.toUpperCase() })),
@@ -147,6 +149,10 @@ export default function DatasetsTab() {
         dataSource={suites}
         loading={loading}
         pagination={false}
+        onRow={(suite) => ({
+          onClick: () => navigate(`/admin/datasets/${suite.id}`),
+          style: { cursor: "pointer" },
+        })}
       />
       <Modal
         title="Import dataset"

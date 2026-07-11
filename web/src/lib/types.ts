@@ -189,6 +189,16 @@ export interface EvalModelsResponse {
   models: string[];
 }
 
+// Mirrors ai_tutor.api.schemas.CriterionInfo — GET /admin/evals/criteria.
+// Static metadata for every evals.runner.Criterion: what it checks, whether
+// it's code-checked or judge-scored, and its check_thresholds minimum.
+export interface CriterionInfo {
+  name: string;
+  case_type: EvalCaseType;
+  description: string | null;
+  threshold: number | null;
+}
+
 // Mirrors ai_tutor.api.schemas.DatasetImportResponse — POST /admin/datasets/import.
 export interface DatasetImportResponse {
   suite: EvalSuiteSummary;

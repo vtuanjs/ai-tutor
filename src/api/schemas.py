@@ -213,6 +213,19 @@ class EvalCaseSummary(BaseModel):
     case_type: str
 
 
+class CriterionInfo(BaseModel):
+    """Static metadata about one `evals.runner.Criterion` — what it checks,
+    whether it's code-checked or judge-scored, and the minimum mean score
+    `check_thresholds` holds it to. `GET /admin/evals/criteria` returns one
+    of these per criterion in the fixed vocabulary, letting the case detail
+    drawer explain a criterion name rather than showing a bare tag."""
+
+    name: str
+    case_type: str
+    description: str | None
+    threshold: float | None
+
+
 class DatasetImportResponse(BaseModel):
     """Result of `POST /admin/datasets/import` — the newly created suite plus
     how many cases it now holds."""
