@@ -3,6 +3,10 @@ the admin gate, listing sessions with filters/pagination, and the session
 detail view's span/score waterfall. Rows are seeded directly through the
 shared in-memory session, same as `test_admin.py`/`test_trace_store.py`."""
 
+import tempfile
+from datetime import date
+from pathlib import Path
+
 import pytest
 
 from pkg.utils import naive_utcnow
@@ -123,7 +127,9 @@ async def test_get_archived_session_skips_live_span_query(
     """Once `archived_at` is set (ADR 0010's archiver stamps it after a
     verified export+drop), the detail endpoint must not query
     `trace_spans`/`trace_scores` for rows that no longer exist — any span/
-    score seeded here would only appear if that guard were missing."""
+    score seeded here would only appear if that guard were missing. No
+    Parquet blob is seeded in the fake object store either, so this also
+    covers the "archive file missing" fallback (empty, not a 500)."""
     archived_at = naive_utcnow()
     session_id = await _seed_session(
         db_session_factory,
@@ -141,6 +147,136 @@ async def test_get_archived_session_skips_live_span_query(
     assert body["scores"] == []
     assert body["archive_key"] == "trace_archive/2026-06-01"
     assert body["archived_at"] is not None
+
+
+async def test_get_archived_session_reads_spans_and_scores_from_parquet(
+    client, admin_headers, db_session_factory, fake_object_store
+):
+    """The read-back path (`observability.archive_query`, DuckDB over the
+    Parquet the archiver wrote, ADR 0010): a session past retention with a
+    real archive blob in object storage should surface its spans/scores
+    exactly as the live-query path would, reshaped from the archive's
+    string-typed columns back into typed API fields."""
+    import duckdb
+
+    from observability.archive import archive_object_key
+
+    day = date(2026, 6, 1)
+    session_id = await _seed_session(
+        db_session_factory,
+        kind=TraceSessionKind.CHAT,
+        thread_id="thread-1",
+        archived_at=naive_utcnow(),
+        archive_key=f"trace_archive/{day.isoformat()}",
+    )
+    other_session_id = await _seed_session(db_session_factory, kind=TraceSessionKind.CHAT)
+
+    with tempfile.TemporaryDirectory() as tmpdir:
+        spans_path = Path(tmpdir) / "spans.parquet"
+        con = duckdb.connect()
+        con.execute(
+            "CREATE TABLE spans (id VARCHAR, session_id VARCHAR, parent_id VARCHAR, "
+            "name VARCHAR, kind VARCHAR, model_id VARCHAR, provider VARCHAR, "
+            "outcome VARCHAR, input_tokens VARCHAR, output_tokens VARCHAR, "
+            "cost_usd VARCHAR, ttft_ms VARCHAR, duration_ms VARCHAR, error VARCHAR, "
+            "attributes VARCHAR, started_at VARCHAR)"
+        )
+        con.execute(
+            "INSERT INTO spans VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            [
+                "span-1",
+                session_id,
+                None,
+                "generate_hints",
+                "FLOW_METHOD",
+                "openrouter:openai/gpt-4o",
+                "openrouter",
+                "success",
+                "100",
+                "20",
+                "0.002",
+                None,
+                "150.5",
+                None,
+                '{"tool": "solve"}',
+                "2026-06-01T10:00:00",
+            ],
+        )
+        con.execute(
+            "INSERT INTO spans VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            [
+                "span-2",
+                other_session_id,
+                None,
+                "should_not_appear",
+                "FLOW_METHOD",
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+                "2026-06-01T10:00:00",
+            ],
+        )
+        con.execute(f"COPY spans TO '{spans_path}' (FORMAT PARQUET)")
+        await fake_object_store.put(
+            archive_object_key("trace_spans", day),
+            spans_path.read_bytes(),
+            content_type="application/vnd.apache.parquet",
+        )
+
+        scores_path = Path(tmpdir) / "scores.parquet"
+        con.execute(
+            "CREATE TABLE scores (id VARCHAR, session_id VARCHAR, span_id VARCHAR, "
+            "name VARCHAR, data_type VARCHAR, value_num VARCHAR, value_str VARCHAR, "
+            "comment VARCHAR, created_at VARCHAR)"
+        )
+        con.execute(
+            "INSERT INTO scores VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            [
+                "score-1",
+                session_id,
+                "span-1",
+                "tool_compliance",
+                "NUMERIC",
+                "1.0",
+                None,
+                None,
+                "2026-06-01T10:00:01",
+            ],
+        )
+        con.execute(f"COPY scores TO '{scores_path}' (FORMAT PARQUET)")
+        await fake_object_store.put(
+            archive_object_key("trace_scores", day),
+            scores_path.read_bytes(),
+            content_type="application/vnd.apache.parquet",
+        )
+
+    response = await client.get(f"/admin/sessions/{session_id}", headers=admin_headers)
+    assert response.status_code == 200
+    body = response.json()
+
+    assert len(body["spans"]) == 1
+    span = body["spans"][0]
+    assert span["id"] == "span-1"
+    assert span["thread_id"] == "thread-1"
+    assert span["input_tokens"] == 100
+    assert span["output_tokens"] == 20
+    assert span["cost_usd"] == pytest.approx(0.002)
+    assert span["ttft_ms"] is None
+    assert span["duration_ms"] == pytest.approx(150.5)
+    assert span["attributes"] == {"tool": "solve"}
+
+    assert len(body["scores"]) == 1
+    score = body["scores"][0]
+    assert score["id"] == "score-1"
+    assert score["value_num"] == pytest.approx(1.0)
+    assert score["value_str"] is None
 
 
 async def test_list_sessions_includes_live_span_aggregates(

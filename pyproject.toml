@@ -33,6 +33,7 @@ dependencies = [
     "httpx>=0.27",
     "celery[redis]>=5.4",
     "pyyaml>=6.0.3",
+    "duckdb>=1.5.4",
 ]
 
 [project.optional-dependencies]

@@ -1,13 +1,17 @@
 """Archives `pg_partman`-managed daily partitions of `trace_spans`/
 `trace_scores` (ADR 0010) once they're older than `TRACE_ARCHIVE_RETENTION_DAYS`
-(default 30): export to CSV, gzip, upload to RustFS, verify the upload, and
-only then `DROP TABLE` the partition. `pg_partman`'s own retention
+(default 30): export to Parquet (via DuckDB, converting from Postgres's own
+CSV `COPY` output), upload to RustFS, verify the upload, and only then
+`DROP TABLE` the partition. `pg_partman`'s own retention
 (`retention_keep_table = true`) never drops data — this module owns the
 only destructive step, and only takes it once an upload is confirmed. A day
 whose partitions have already been dropped by a prior run simply doesn't
 show up in `_eligible_days` again, so re-running this module is idempotent;
 a day where the upload/verify failed is left alone (partition intact) for
 the next run to retry, and no `TraceSession` row is stamped archived for it.
+Parquet (not CSV+gzip) is the format so `observability.archive_query` can
+read a session's rows back out of the archive with DuckDB, filtered by
+`session_id`, without decompressing/scanning the whole day by hand.
 
 Standalone, same rule as `observability.otel`: no tutor-domain import,
 depends only on `storages` (`SessionStore`, `ObjectStore`). Talks to
@@ -20,16 +24,18 @@ external daily cron/k8s CronJob — no Celery Beat/pg_cron introduced for
 this one job.
 """
 
-import gzip
 import hashlib
 import io
 import logging
 import os
 import re
+import tempfile
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
+from pathlib import Path
 
 import asyncpg
+import duckdb
 
 from pkg.utils import naive_utcnow
 from storages.interface import ObjectStore
@@ -43,6 +49,13 @@ _DEFAULT_RETENTION_DAYS = 30
 _ARCHIVE_PREFIX = "trace_archive"
 _PARTITION_TABLES = ("trace_spans", "trace_scores")
 _DAY_SUFFIX = re.compile(r"^p(\d{8})$")
+
+
+def archive_object_key(table: str, day: date) -> str:
+    """The RustFS key one day's Parquet export for `table` lives at —
+    shared with `observability.archive_query` so the read-back path stays
+    in lockstep with what this module actually writes."""
+    return f"{_ARCHIVE_PREFIX}/{table}/{day.isoformat()}.parquet"
 
 
 def _retention_days() -> int:
@@ -92,13 +105,26 @@ async def _eligible_days(conn: asyncpg.Connection, cutoff: date) -> list[date]:
 
 async def _export_partition(conn: asyncpg.Connection, table: str) -> bytes | None:
     """`None` if the partition doesn't exist for this day (a table can go a
-    day with no rows written to it at all)."""
+    day with no rows written to it at all). Postgres's `COPY` only speaks
+    CSV, so the row bytes are staged to a temp CSV file and re-encoded to
+    Parquet by DuckDB (`all_varchar=true` — the archive is read back by
+    `archive_query` and reshaped into typed API models there; keeping every
+    column a string here avoids DuckDB's CSV type-sniffing disagreeing with
+    the Postgres schema)."""
     exists = await conn.fetchval("SELECT to_regclass($1) IS NOT NULL", f"public.{table}")
     if not exists:
         return None
     buf = io.BytesIO()
     await conn.copy_from_query(f"SELECT * FROM {table}", output=buf, format="csv", header=True)
-    return gzip.compress(buf.getvalue())
+    with tempfile.TemporaryDirectory() as tmpdir:
+        csv_path = Path(tmpdir) / "export.csv"
+        parquet_path = Path(tmpdir) / "export.parquet"
+        csv_path.write_bytes(buf.getvalue())
+        duckdb.sql(
+            f"COPY (SELECT * FROM read_csv_auto('{csv_path}', header=true, all_varchar=true)) "
+            f"TO '{parquet_path}' (FORMAT PARQUET)"
+        )
+        return parquet_path.read_bytes()
 
 
 async def _archive_day(
@@ -117,9 +143,9 @@ async def _archive_day(
         if payload is None:
             continue
 
-        key = f"{_ARCHIVE_PREFIX}/{base}/{day.isoformat()}.csv.gz"
+        key = archive_object_key(base, day)
         try:
-            await object_store.put(key, payload, content_type="application/gzip")
+            await object_store.put(key, payload, content_type="application/vnd.apache.parquet")
             downloaded, _ = await object_store.get(key)
             if hashlib.sha256(downloaded).digest() != hashlib.sha256(payload).digest():
                 raise ValueError("uploaded object does not match the exported bytes")

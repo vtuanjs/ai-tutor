@@ -72,6 +72,7 @@ from evals.dataset_io import DatasetFormat, DatasetParseError, export_dataset, p
 from evals.runner import select_cases
 from evals.tasks import reconcile_eval_run, run_eval_case_task
 from auth import get_current_admin
+from observability.archive_query import query_archived_scores, query_archived_spans
 from pkg.utils import naive_utcnow, uuid7
 from storages import (
     EmbeddingCacheStore,
@@ -82,6 +83,7 @@ from storages import (
     EvalRunStore,
     EvalSuite,
     FewShotExampleStore,
+    ObjectStore,
     PromptCatalogStore,
     SemanticCacheEntry,
     SessionStore,
@@ -98,6 +100,7 @@ from storages import (
     get_eval_catalog_store_dep,
     get_eval_run_store_dep,
     get_few_shot_example_store_dep,
+    get_object_store,
     get_prompt_catalog_store_dep,
     get_session_store_dep,
     get_tool_catalog_store_dep,
@@ -684,11 +687,54 @@ async def list_sessions(
     return SessionPage(items=items, has_more=has_more)
 
 
+def _str_or_none(row: dict, key: str) -> str | None:
+    value = row.get(key)
+    return value if value not in (None, "") else None
+
+
+def _span_summary_from_archive_row(row: dict, *, thread_id: str | None) -> SpanSummary:
+    attributes = row.get("attributes")
+    return SpanSummary(
+        id=row["id"],
+        session_id=row["session_id"],
+        thread_id=thread_id,
+        parent_id=_str_or_none(row, "parent_id"),
+        name=row["name"],
+        kind=row["kind"],
+        model_id=_str_or_none(row, "model_id"),
+        provider=_str_or_none(row, "provider"),
+        outcome=_str_or_none(row, "outcome"),
+        input_tokens=int(row["input_tokens"]) if _str_or_none(row, "input_tokens") else None,
+        output_tokens=int(row["output_tokens"]) if _str_or_none(row, "output_tokens") else None,
+        cost_usd=float(row["cost_usd"]) if _str_or_none(row, "cost_usd") else None,
+        ttft_ms=float(row["ttft_ms"]) if _str_or_none(row, "ttft_ms") else None,
+        duration_ms=float(row["duration_ms"]) if _str_or_none(row, "duration_ms") else None,
+        error=_str_or_none(row, "error"),
+        attributes=json.loads(attributes) if attributes else {},
+        started_at=row["started_at"],
+    )
+
+
+def _score_summary_from_archive_row(row: dict) -> ScoreSummary:
+    return ScoreSummary(
+        id=row["id"],
+        session_id=row["session_id"],
+        span_id=_str_or_none(row, "span_id"),
+        name=row["name"],
+        data_type=row["data_type"],
+        value_num=float(row["value_num"]) if _str_or_none(row, "value_num") else None,
+        value_str=_str_or_none(row, "value_str"),
+        comment=_str_or_none(row, "comment"),
+        created_at=row["created_at"],
+    )
+
+
 @router.get("/sessions/{session_id}", response_model=SessionDetail)
 async def get_session_detail(
     session_id: str,
     session_store: SessionStore = Depends(get_session_store_dep),
     trace_store: TraceStore = Depends(get_trace_store_dep),
+    object_store: ObjectStore = Depends(get_object_store),
 ) -> SessionDetail:
     session = await session_store.get(session_id)
     if session is None:
@@ -697,8 +743,26 @@ async def get_session_detail(
 
     if session.archived_at is not None:
         # Its trace_spans/trace_scores partition was already exported+
-        # dropped (ADR 0010) — nothing left in Postgres to query.
-        return SessionDetail(**base_summary.model_dump(), spans=[], scores=[])
+        # dropped (ADR 0010) — read the session's rows back out of the
+        # day's Parquet archive in RustFS via DuckDB instead.
+        span_rows = (
+            await query_archived_spans(object_store, session.archive_key, session_id)
+            if session.archive_key
+            else []
+        )
+        score_rows = (
+            await query_archived_scores(object_store, session.archive_key, session_id)
+            if session.archive_key
+            else []
+        )
+        return SessionDetail(
+            **base_summary.model_dump(),
+            spans=[
+                _span_summary_from_archive_row(row, thread_id=session.thread_id)
+                for row in span_rows
+            ],
+            scores=[_score_summary_from_archive_row(row) for row in score_rows],
+        )
 
     spans = await trace_store.spans_for_session(session_id)
     scores = await trace_store.scores_for_session(session_id)
