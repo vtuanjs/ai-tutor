@@ -6,13 +6,7 @@ import type { SessionSummary } from "../../../../lib/types";
 import { useThreadDetail } from "../../_logic/useThreadSessions";
 import TraceDrawer from "../../_ui/TraceDrawer";
 import RefreshControl from "../../../../components/common/RefreshControl";
-
-const KIND_COLORS: Record<string, string> = {
-  CHAT: "blue",
-  HINT: "gold",
-  SOLUTION: "purple",
-  EVAL: "green",
-};
+import { SESSION_KIND_COLORS, useSpanKindLabel } from "../../_logic/spanLabels";
 
 // Full page for one conversation (Langfuse's Session detail): every trace
 // (turn) in the thread, each clickable into a Drawer (TraceDrawer) with that
@@ -22,6 +16,7 @@ export default function ThreadDetailPage() {
   const navigate = useNavigate();
   const { group, loading, error, reload } = useThreadDetail(threadId);
   const [selectedTraceId, setSelectedTraceId] = useState<string | null>(null);
+  const spanKindLabel = useSpanKindLabel();
 
   if (loading && !group) {
     return (
@@ -45,7 +40,9 @@ export default function ThreadDetailPage() {
       title: "Kind",
       dataIndex: "kind",
       width: 110,
-      render: (kind: string) => <Tag color={KIND_COLORS[kind] ?? "default"}>{kind}</Tag>,
+      render: (kind: string) => (
+        <Tag color={SESSION_KIND_COLORS[kind] ?? "default"}>{spanKindLabel(kind)}</Tag>
+      ),
     },
     {
       title: "Started",

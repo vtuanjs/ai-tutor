@@ -6,6 +6,7 @@ import type { ColumnsType } from "antd/es/table";
 import type { ScoreSummary, SpanSummary } from "../../../lib/types";
 import { useSessionDetail } from "../_logic/useSessionDetail";
 import { splitSpanAttributes } from "../_logic/spanAttributes";
+import { useOutcomeLabel, useSpanKindLabel, SPAN_KIND_COLORS } from "../_logic/spanLabels";
 import RefreshControl from "../../../components/common/RefreshControl";
 
 const MIN_DRAWER_WIDTH = 520;
@@ -127,26 +128,6 @@ function EllipsisCell({ text }: { text: string }) {
   );
 }
 
-const SPAN_KIND_COLORS: Record<string, string> = {
-  GATEWAY_CALL: "geekblue",
-  MODEL_ATTEMPT: "blue",
-  FLOW_METHOD: "purple",
-  TOOL: "gold",
-  TOOL_DOMAIN: "orange",
-  KV_CACHE_HIT: "green",
-  SEMANTIC_CACHE_HIT: "cyan",
-  AI_TOOL_DOMAIN_EXEMPLARS: "magenta",
-  AI_TOOL_EXEMPLARS: "volcano",
-  FEW_SHOT_EXEMPLARS: "lime",
-  CHAT: "purple",
-  HINT: "purple",
-  SOLUTION: "purple",
-  ROUTING: "orange",
-  SUMMARY: "geekblue",
-  ESCALATION: "red",
-  JUDGE: "gold",
-};
-
 interface SpanNode extends SpanSummary {
   depth: number;
 }
@@ -202,6 +183,8 @@ export default function TraceDrawer({
   const { detail, loading, error, reload } = useSessionDetail(sessionId, open);
   const nodes = detail ? flattenTree(detail.spans) : [];
   const navigate = useNavigate();
+  const spanKindLabel = useSpanKindLabel();
+  const outcomeLabel = useOutcomeLabel();
 
   const openThread = (threadId: string) => {
     onClose();
@@ -262,7 +245,9 @@ export default function TraceDrawer({
       dataIndex: "kind",
       width: colWidths.kind,
       onHeaderCell: () => ({ width: colWidths.kind, onResize: resizeCol("kind") }),
-      render: (kind: string) => <Tag color={SPAN_KIND_COLORS[kind] ?? "default"}>{kind}</Tag>,
+      render: (kind: string) => (
+        <Tag color={SPAN_KIND_COLORS[kind] ?? "default"}>{spanKindLabel(kind)}</Tag>
+      ),
     },
     {
       title: "Name",
@@ -290,7 +275,7 @@ export default function TraceDrawer({
       onHeaderCell: () => ({ width: colWidths.outcome, onResize: resizeCol("outcome") }),
       render: (value: string | null) =>
         value ? (
-          <Tag color={value === "success" ? "green" : "red"}>{value}</Tag>
+          <Tag color={value === "success" ? "green" : "red"}>{outcomeLabel(value)}</Tag>
         ) : (
           <Typography.Text type="secondary">—</Typography.Text>
         ),
@@ -355,7 +340,7 @@ export default function TraceDrawer({
       {detail && (
         <Flex vertical gap={16}>
           <Descriptions bordered column={2} size="small">
-            <Descriptions.Item label="Kind">{detail.kind}</Descriptions.Item>
+            <Descriptions.Item label="Kind">{spanKindLabel(detail.kind)}</Descriptions.Item>
             <Descriptions.Item label="Started">
               {new Date(detail.started_at).toLocaleString()}
             </Descriptions.Item>

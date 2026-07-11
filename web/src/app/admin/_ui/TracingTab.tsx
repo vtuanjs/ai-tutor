@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { Alert, Flex, Select, Tag, Typography } from "antd";
 import type { ColumnsType } from "antd/es/table";
 import BaseTable from "../../../components/common/BaseTable";
@@ -6,34 +7,22 @@ import IdCell from "../../../components/common/IdCell";
 import RefreshControl from "../../../components/common/RefreshControl";
 import type { SpanSummary } from "../../../lib/types";
 import { type SpanKindFilter, useSpans } from "../_logic/useSpans";
+import { useSpanKindLabel, SPAN_KIND_COLORS } from "../_logic/spanLabels";
 import SpanDrawer from "./SpanDrawer";
 import TraceDrawer from "./TraceDrawer";
 
-const KIND_OPTIONS: { value: SpanKindFilter; label: string }[] = [
-  { value: "FLOW_METHOD", label: "Flow method" },
-  { value: "TOOL", label: "Tool" },
-  { value: "TOOL_DOMAIN", label: "Tool domain" },
-  { value: "MODEL_ATTEMPT", label: "Model attempt" },
-  { value: "GATEWAY_CALL", label: "Gateway call" },
-  { value: "KV_CACHE_HIT", label: "KV cache hit" },
-  { value: "SEMANTIC_CACHE_HIT", label: "Semantic cache hit" },
-  { value: "AI_TOOL_DOMAIN_EXEMPLARS", label: "Tool domain exemplars" },
-  { value: "AI_TOOL_EXEMPLARS", label: "Tool exemplars" },
-  { value: "FEW_SHOT_EXEMPLARS", label: "Few-shot exemplars" },
+const KIND_FILTER_VALUES: SpanKindFilter[] = [
+  "FLOW_METHOD",
+  "TOOL",
+  "TOOL_DOMAIN",
+  "MODEL_ATTEMPT",
+  "GATEWAY_CALL",
+  "KV_CACHE_HIT",
+  "SEMANTIC_CACHE_HIT",
+  "AI_TOOL_DOMAIN_EXEMPLARS",
+  "AI_TOOL_EXEMPLARS",
+  "FEW_SHOT_EXEMPLARS",
 ];
-
-const SPAN_KIND_COLORS: Record<string, string> = {
-  GATEWAY_CALL: "geekblue",
-  MODEL_ATTEMPT: "blue",
-  FLOW_METHOD: "purple",
-  TOOL: "gold",
-  TOOL_DOMAIN: "orange",
-  KV_CACHE_HIT: "green",
-  SEMANTIC_CACHE_HIT: "cyan",
-  AI_TOOL_DOMAIN_EXEMPLARS: "magenta",
-  AI_TOOL_EXEMPLARS: "volcano",
-  FEW_SHOT_EXEMPLARS: "lime",
-};
 
 // Flat, cross-session observation list — Langfuse's "Tracing" table. One row
 // per span (not per trace); clicking a row opens a Drawer (SpanDrawer) with
@@ -53,6 +42,12 @@ export default function TracingTab() {
   } = useSpans();
   const [selectedSpan, setSelectedSpan] = useState<SpanSummary | null>(null);
   const [traceSessionId, setTraceSessionId] = useState<string | null>(null);
+  const { t } = useTranslation();
+  const spanKindLabel = useSpanKindLabel();
+  const kindOptions = useMemo(
+    () => KIND_FILTER_VALUES.map((value) => ({ value, label: spanKindLabel(value) })),
+    [spanKindLabel]
+  );
 
   const columns: ColumnsType<SpanSummary> = [
     {
@@ -65,7 +60,9 @@ export default function TracingTab() {
       title: "Type",
       dataIndex: "kind",
       width: 130,
-      render: (kind: string) => <Tag color={SPAN_KIND_COLORS[kind] ?? "default"}>{kind}</Tag>,
+      render: (kind: string) => (
+        <Tag color={SPAN_KIND_COLORS[kind] ?? "default"}>{spanKindLabel(kind)}</Tag>
+      ),
     },
     {
       title: "Started",
@@ -113,7 +110,7 @@ export default function TracingTab() {
     <Flex vertical gap={16}>
       <Flex align="center" justify="space-between">
         <Typography.Title level={3} style={{ margin: 0 }}>
-          Tracing
+          {t("admin.tracing.title")}
         </Typography.Title>
         <RefreshControl onRefresh={reload} loading={loading} />
       </Flex>
@@ -121,10 +118,10 @@ export default function TracingTab() {
       <Flex gap={12} wrap="wrap">
         <Select
           allowClear
-          placeholder="Filter by type"
+          placeholder={t("admin.tracing.filterByType")}
           style={{ minWidth: 200 }}
           value={filters.kind ?? undefined}
-          options={KIND_OPTIONS}
+          options={kindOptions}
           onChange={(value) => setKindFilter((value as SpanKindFilter) ?? null)}
         />
       </Flex>

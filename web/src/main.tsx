@@ -4,6 +4,7 @@ import { ConfigProvider, theme } from "antd";
 import App from "./App";
 import "katex/dist/katex.min.css";
 import "./index.css";
+import "./i18n";
 
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>

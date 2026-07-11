@@ -1,19 +1,7 @@
 import { Descriptions, Drawer, Flex, Tag, Typography } from "antd";
 import type { SpanSummary } from "../../../lib/types";
 import { splitSpanAttributes } from "../_logic/spanAttributes";
-
-const SPAN_KIND_COLORS: Record<string, string> = {
-  GATEWAY_CALL: "geekblue",
-  MODEL_ATTEMPT: "blue",
-  FLOW_METHOD: "purple",
-  TOOL: "gold",
-  TOOL_DOMAIN: "orange",
-  KV_CACHE_HIT: "green",
-  SEMANTIC_CACHE_HIT: "cyan",
-  AI_TOOL_DOMAIN_EXEMPLARS: "magenta",
-  AI_TOOL_EXEMPLARS: "volcano",
-  FEW_SHOT_EXEMPLARS: "lime",
-};
+import { useOutcomeLabel, useSpanKindLabel, SPAN_KIND_COLORS } from "../_logic/spanLabels";
 
 // Side-panel "peek" for one observation — Langfuse opens a Drawer from the
 // Tracing table rather than navigating away; this mirrors that. "Open full
@@ -30,6 +18,9 @@ export default function SpanDrawer({
   onClose: () => void;
   onOpenTrace: (sessionId: string) => void;
 }) {
+  const spanKindLabel = useSpanKindLabel();
+  const outcomeLabel = useOutcomeLabel();
+
   if (!span) return null;
 
   const { input, output, metadata, rest } = splitSpanAttributes(span.attributes);
@@ -38,7 +29,7 @@ export default function SpanDrawer({
     <Drawer
       title={
         <Flex align="center" gap={8}>
-          <Tag color={SPAN_KIND_COLORS[span.kind] ?? "default"}>{span.kind}</Tag>
+          <Tag color={SPAN_KIND_COLORS[span.kind] ?? "default"}>{spanKindLabel(span.kind)}</Tag>
           <Typography.Text strong>{span.name}</Typography.Text>
         </Flex>
       }
@@ -73,7 +64,9 @@ export default function SpanDrawer({
           <Descriptions.Item label="Provider">{span.provider || "—"}</Descriptions.Item>
           <Descriptions.Item label="Outcome">
             {span.outcome ? (
-              <Tag color={span.outcome === "success" ? "green" : "red"}>{span.outcome}</Tag>
+              <Tag color={span.outcome === "success" ? "green" : "red"}>
+                {outcomeLabel(span.outcome)}
+              </Tag>
             ) : (
               "—"
             )}
