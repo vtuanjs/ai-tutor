@@ -108,26 +108,39 @@ services:
     ports:
       - "3000:3000"
 
-  # Worker — Celery worker executing admin-triggered eval-run cases
-  # (ai_tutor.evals.tasks). Same image as backend (just a different command),
-  # same "app" profile — without this service, POST /admin/evals/runs queues
-  # cases on Redis that never execute in the containerized profile.
+  # Worker — one Celery worker (+ embedded Beat, `-B`) running every
+  # background job in this repo on the shared app (`celery_app.py`):
+  # admin-triggered eval-run cases (`evals.tasks`) and the daily trace-
+  # archive schedule (`observability.tasks`, ADR 0010, 00:00 UTC — the
+  # local/docker-compose stand-in for what's expected to be a k8s CronJob
+  # in production). One container instead of one per Celery-using package;
+  # see `celery_app.py`'s docstring. Same image as backend (just a
+  # different command), same "app" profile — without this service,
+  # POST /admin/evals/runs queues cases that never execute, and trace
+  # archival only ever runs via the backend's own startup catch-up check
+  # (`api.app`'s `lifespan`, `observability.scheduler.run_if_due`) or the
+  # manual `just archive-traces`.
   worker:
     build:
       context: ..
       dockerfile: Dockerfile
     profiles: ["app"]
     restart: unless-stopped
-    command: ["celery", "-A", "ai_tutor.evals.tasks", "worker", "--loglevel=info", "--pool=solo"]
+    command: ["celery", "-A", "celery_app", "worker", "-B", "--loglevel=info", "--pool=solo"]
     depends_on:
       postgres:
         condition: service_healthy
+      rustfs:
+        condition: service_started
       redis:
         condition: service_started
     env_file:
       - ../.env
     environment:
       DATABASE_URL: postgresql+asyncpg://ai_tutor:ai_tutor@postgres:5432/ai_tutor
+      RUSTFS_ENDPOINT_URL: http://rustfs:9000
+      RUSTFS_ACCESS_KEY: rustfsadmin
+      RUSTFS_SECRET_KEY: rustfsadmin
       REDIS_URL: redis://redis:6379/0
 
   # Web — nginx serving the built React UI. No proxy config: the browser

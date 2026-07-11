@@ -68,12 +68,13 @@ db-makemigration message:
 # once its export has sat verified for TRACE_DROP_ARCHIVE_DAYS more days
 # (default 3) — pg_partman itself only creates partitions, never touches
 # retention, so this is the only place trace data is actually deleted, and
-# only after that grace window. The running backend process already does
-# this automatically (observability/scheduler.py, started from api.app's
-# lifespan — once/day, checked at startup and polled every 30min, no
-# separate container). This recipe is a manual one-off: forcing a run, or
-# when running infra-only via `just up` with no backend process up at all.
-# Needs Postgres + RustFS (`just up`).
+# only after that grace window. `just up-app`'s worker service (one Celery
+# worker + embedded Beat for every background job, celery_app.py) already
+# runs this daily at 00:00 UTC — a k8s CronJob in production — and
+# api.app's lifespan runs a catch-up check at backend startup as a
+# backstop. This recipe is a manual one-off: forcing a run, or when
+# running infra-only via `just up` with no worker/backend process up at
+# all. Needs Postgres + RustFS (`just up`).
 archive-traces:
     uv run python -m observability.archive
 

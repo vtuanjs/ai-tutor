@@ -15,8 +15,6 @@ routes) — routes are thin Depends-wiring that delegate to
 `api.service` for the actual request handling.
 """
 
-import asyncio
-import contextlib
 import logging
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -33,7 +31,7 @@ from ai_gateway.embeddings import prewarm_embeddings
 from ai_gateway.settings import get_settings as get_gateway_settings
 from agents.graph import graph, graph_builder
 from evals.tasks import reconcile_stale_eval_runs
-from observability.scheduler import run_scheduler_loop
+from observability.scheduler import run_if_due
 from modules.hint import HintOutput
 from modules.solution import SolutionOutput
 from settings import get_settings as get_tutor_settings
@@ -113,17 +111,21 @@ async def lifespan(app: FastAPI):
         await reconcile_stale_eval_runs()
     except Exception:  # noqa: BLE001 — best-effort, must not block startup
         logger.exception("eval run reconciliation failed at startup")
-    # Self-scheduling trace archival (ADR 0010) — no separate container/
-    # scheduler, just a background task on this process. Checks-and-runs
-    # immediately (covers the app having been down over a scheduled run),
-    # then polls; see `observability.scheduler`.
-    trace_archive_task = asyncio.create_task(run_scheduler_loop())
+    # Catch-up check for trace archival (ADR 0010) — Celery Beat
+    # (`observability.tasks`, `local/docker-compose.yml`'s `trace-archiver`
+    # service; a k8s CronJob in production) owns the recurring daily
+    # schedule, so this is only here to cover Beat/its container having
+    # been down over a scheduled 00:00 fire. Same claim-then-complete
+    # entry point Beat's own task calls (`observability.scheduler.run_if_due`),
+    # so the two triggers can't double-run the same day. Best-effort, same
+    # reasoning as eval reconciliation above.
+    try:
+        await run_if_due()
+    except Exception:  # noqa: BLE001 — best-effort, must not block startup
+        logger.exception("trace archive catch-up check failed at startup")
     try:
         yield
     finally:
-        trace_archive_task.cancel()
-        with contextlib.suppress(asyncio.CancelledError):
-            await trace_archive_task
         await pool.close()
 
 

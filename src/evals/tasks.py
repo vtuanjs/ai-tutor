@@ -17,20 +17,22 @@ up is left to `reconcile_eval_run`, an explicit, human-paced retry
 (`POST /admin/evals/runs/{run_id}/reconcile`) rather than an unattended loop
 that could re-queue live-model calls with no one watching. A dashboard for
 triaging/retrying stuck runs is planned as the real fix for that gap.
+
+`celery_app` (module-level `celery_app.celery_app`) is shared with
+`observability.tasks`'s trace-archive task — one worker container runs
+both, see `celery_app.py`'s docstring.
 """
 
 import logging
 from datetime import timedelta
 
-from celery import Celery
-
+from celery_app import celery_app
 from evals.catalog import case_from_row
 from evals.runner import EvalCase, run_golden_set, single_model_context, summarize
 from pkg.utils import naive_utcnow, run_async
 from storages.postgres.models import EvalCaseResult, EvalRun
 from storages.interface import EvalCatalogStore, EvalRunStore
 from storages.providers import get_eval_catalog_store, get_eval_run_store
-from storages.redis.settings import get_redis_settings
 
 logger = logging.getLogger(__name__)
 
@@ -39,19 +41,6 @@ logger = logging.getLogger(__name__)
 # merely slow — comfortably longer than any single case's live-model round
 # trip, so a legitimate in-flight run is never mistaken for dead.
 EVAL_RUN_STALE_AFTER = timedelta(minutes=15)
-
-# Falls back to the docker-compose Redis `just up` starts (see
-# storages.redis.settings.RedisSettings.url's doc comment) when REDIS_URL
-# isn't set — unlike the chat-reply cache, the broker isn't optional once an
-# eval run is triggered through Celery.
-_broker_url = get_redis_settings().url or "redis://localhost:6380/0"
-
-celery_app = Celery("ai_tutor_evals", broker=_broker_url)
-celery_app.conf.update(
-    task_acks_late=True,
-    task_reject_on_worker_lost=True,
-    task_ignore_result=True,
-)
 
 
 async def _mark_case_running(run_id: str, case: EvalCase, session_id: str) -> None:
