@@ -45,6 +45,12 @@ class FakeRedisClient:
                 deleted += 1
         return deleted
 
+    async def dbsize(self) -> int:
+        return len(self._data)
+
+    async def flushdb(self) -> None:
+        self._data.clear()
+
 
 async def test_miss_on_empty_cache():
     store = RedisChatCacheStore(FakeRedisClient(), ttl_seconds=60)
@@ -116,6 +122,32 @@ async def test_ttl_is_passed_to_the_client():
     assert client.set_calls[0][1] == 123
 
 
+def test_get_chat_cache_redis_client_uses_dedicated_db(monkeypatch):
+    from redis import asyncio as redis_asyncio
+
+    from storages.redis import session as redis_session
+    from storages.redis.settings import RedisSettings
+
+    redis_session.get_chat_cache_redis_client.cache_clear()
+    calls: list[tuple[str, int]] = []
+
+    def fake_from_url(url: str, *, db: int) -> object:
+        calls.append((url, db))
+        return object()
+
+    monkeypatch.setattr(
+        redis_session,
+        "get_redis_settings",
+        lambda: RedisSettings(_env_file=None, url="redis://localhost:6380/0", chat_cache_db=3),
+    )
+    monkeypatch.setattr(redis_asyncio.Redis, "from_url", staticmethod(fake_from_url))
+
+    redis_session.get_chat_cache_redis_client()
+
+    assert calls == [("redis://localhost:6380/0", 3)]
+    redis_session.get_chat_cache_redis_client.cache_clear()
+
+
 def test_get_chat_cache_store_disabled_without_url(monkeypatch):
     from storages import providers
     from storages.redis.settings import RedisSettings
@@ -145,7 +177,7 @@ def test_get_chat_cache_store_enabled_with_url(monkeypatch):
             _env_file=None, url="redis://localhost:6380/0", circuit_redis_management=False
         ),
     )
-    monkeypatch.setattr(providers, "get_redis_client", lambda: FakeRedisClient())
+    monkeypatch.setattr(providers, "get_chat_cache_redis_client", lambda: FakeRedisClient())
     store = providers.get_chat_cache_store()
     assert isinstance(store, RedisChatCacheStore)
 
@@ -188,9 +220,13 @@ async def test_delete_entry_removes_key_and_reports_existence():
     assert await store.get("hi", model_chain=["m"], temperature=0.0) is None
 
 
-async def test_clear_all_removes_every_kv_cache_entry():
+async def test_clear_all_flushes_the_dedicated_db():
+    # RedisChatCacheStore.clear_all() FLUSHDBs unconditionally — safe only
+    # because storages.providers wires it to a client scoped to its own db
+    # (get_chat_cache_redis_client), never the client circuit-breaker state
+    # shares. So this fake models that isolation: one client, all keys are
+    # cache entries.
     client = FakeRedisClient()
-    client._data["circuit_breaker:m"] = b'{"state": "closed"}'
     store = RedisChatCacheStore(client, ttl_seconds=60)
     await store.set("hi", AIMessage(content="a"), model_chain=["m"], temperature=0.0)
     await store.set("bye", AIMessage(content="b"), model_chain=["m"], temperature=0.0)
@@ -198,7 +234,6 @@ async def test_clear_all_removes_every_kv_cache_entry():
     deleted = await store.clear_all()
 
     assert deleted == 2
-    assert "circuit_breaker:m" in client._data  # untouched
     entries, _ = await store.list_entries(cursor=0, count=10)
     assert entries == []
 

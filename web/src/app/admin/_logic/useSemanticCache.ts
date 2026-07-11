@@ -10,21 +10,20 @@ const PAGE_SIZE = 20;
 
 // Loads a page of semantic (embedding-similarity) cache entries for the AI
 // Gateway tab's Semantic Cache panel. Mirrors useEscalations.ts's
-// limit/offset + has_more + namespace-filter shape exactly
-// (ai_tutor.api.admin.list_semantic_cache_entries).
+// limit/offset + has_more shape (ai_tutor.api.admin.list_semantic_cache_entries).
+// No namespace filter: namespace is an internal per-query cache-shard key
+// (near-unique per question), not an admin-meaningful category.
 export function useSemanticCache() {
   const [items, setItems] = useState<SemanticCacheEntrySummary[]>([]);
   const [hasMore, setHasMore] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [offset, setOffset] = useState(0);
-  const [namespace, setNamespaceState] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);
     const params = new URLSearchParams({ limit: String(PAGE_SIZE), offset: String(offset) });
-    if (namespace) params.set("namespace", namespace);
     try {
       const page = await getJSON<SemanticCacheEntryPage>(
         `/admin/ai-gateway/semantic-cache?${params.toString()}`
@@ -36,16 +35,11 @@ export function useSemanticCache() {
     } finally {
       setLoading(false);
     }
-  }, [offset, namespace]);
+  }, [offset]);
 
   useEffect(() => {
     load();
   }, [load]);
-
-  function setNamespace(value: string | null) {
-    setOffset(0);
-    setNamespaceState(value);
-  }
 
   async function deleteEntry(id: string) {
     try {
@@ -57,9 +51,8 @@ export function useSemanticCache() {
   }
 
   async function clearAll() {
-    const params = namespace ? `?namespace=${encodeURIComponent(namespace)}` : "";
     try {
-      await sendNoContent(`/admin/ai-gateway/semantic-cache/clear${params}`, "POST");
+      await sendNoContent("/admin/ai-gateway/semantic-cache/clear", "POST");
       setOffset(0);
       await load();
     } catch (err) {
@@ -74,8 +67,6 @@ export function useSemanticCache() {
     error,
     offset,
     pageSize: PAGE_SIZE,
-    namespace,
-    setNamespace,
     goToPage: (page: number) => setOffset((page - 1) * PAGE_SIZE),
     deleteEntry,
     clearAll,

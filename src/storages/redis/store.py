@@ -81,6 +81,12 @@ def _cache_key(
 
 
 class RedisChatCacheStore:
+    """`client` must be scoped to a Redis db dedicated to this cache (see
+    `storages.redis.get_chat_cache_redis_client`, pinned to
+    `RedisSettings.chat_cache_db`) — `clear_all()` FLUSHDBs it wholesale, so a
+    client shared with circuit-breaker state or anything else would lose that
+    too."""
+
     def __init__(self, client: Redis, *, ttl_seconds: int) -> None:
         self._client = client
         self._ttl_seconds = ttl_seconds
@@ -139,15 +145,12 @@ class RedisChatCacheStore:
         return bool(await self._client.delete(key))
 
     async def clear_all(self) -> int:
-        deleted = 0
-        cursor = 0
-        while True:
-            cursor, keys = await self._client.scan(cursor, match="chat_cache:*", count=500)
-            if keys:
-                deleted += await self._client.delete(*keys)
-            if cursor == 0:
-                break
-        return deleted
+        """FLUSHDB, not SCAN+DELETE: with the dedicated db this client is
+        scoped to, every key here is a cache entry, so a full-db flush is
+        both correct and O(1) instead of O(keyspace size)."""
+        count = await self._client.dbsize()
+        await self._client.flushdb()
+        return count
 
 
 def _circuit_breaker_key(name: str) -> str:

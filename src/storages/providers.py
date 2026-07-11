@@ -53,6 +53,7 @@ from storages.postgres import (
 from storages.redis import (
     RedisChatCacheStore,
     RedisCircuitBreakerStore,
+    get_chat_cache_redis_client,
     get_redis_client,
     get_redis_settings,
 )
@@ -179,7 +180,9 @@ def get_chat_cache_store() -> ChatCacheStore | None:
     settings = get_redis_settings()
     if not settings.url:
         return None
-    return RedisChatCacheStore(get_redis_client(), ttl_seconds=settings.chat_cache_ttl_seconds)
+    return RedisChatCacheStore(
+        get_chat_cache_redis_client(), ttl_seconds=settings.chat_cache_ttl_seconds
+    )
 
 
 def get_circuit_breaker_store() -> CircuitBreakerStore | None:

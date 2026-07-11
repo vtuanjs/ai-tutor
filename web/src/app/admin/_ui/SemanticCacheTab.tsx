@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { ReloadOutlined } from "@ant-design/icons";
-import { Alert, Button, Flex, Input, Popconfirm, Typography } from "antd";
+import { Alert, Button, Flex, Popconfirm, Typography } from "antd";
 import type { ColumnsType } from "antd/es/table";
 import BaseTable from "../../../components/common/BaseTable";
 import type { SemanticCacheEntrySummary } from "../../../lib/types";
@@ -15,8 +15,6 @@ export default function SemanticCacheTab() {
     error,
     offset,
     pageSize,
-    namespace,
-    setNamespace,
     goToPage,
     deleteEntry,
     clearAll,
@@ -67,10 +65,7 @@ export default function SemanticCacheTab() {
           <Button icon={<ReloadOutlined />} onClick={reload} loading={loading}>
             Refresh
           </Button>
-          <Popconfirm
-            title={namespace ? `Revoke every entry in "${namespace}"?` : "Revoke every entry?"}
-            onConfirm={clearAll}
-          >
+          <Popconfirm title="Revoke every entry?" onConfirm={clearAll}>
             <Button danger>Revoke All</Button>
           </Popconfirm>
         </Flex>
@@ -79,16 +74,6 @@ export default function SemanticCacheTab() {
         Embedding-similarity reply cache used by escalation — a hit serves a previously generated
         answer for a similar (not identical) question.
       </Typography.Text>
-
-      <Flex gap={12} wrap="wrap">
-        <Input
-          allowClear
-          placeholder="Filter by namespace"
-          style={{ minWidth: 240 }}
-          value={namespace ?? undefined}
-          onChange={(e) => setNamespace(e.target.value || null)}
-        />
-      </Flex>
 
       {error && <Alert type="error" message={error} showIcon />}
 
