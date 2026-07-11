@@ -9,7 +9,7 @@ import type { SpanSummary } from "../../../lib/types";
 import { type SpanKindFilter, useSpans } from "../_logic/useSpans";
 import { useSpanKindLabel, SPAN_KIND_COLORS } from "../_logic/spanLabels";
 import SpanDrawer from "./SpanDrawer";
-import TraceDrawer from "./TraceDrawer";
+import SessionDrawer from "./SessionDrawer";
 
 const KIND_FILTER_VALUES: SpanKindFilter[] = [
   "FLOW_METHOD",
@@ -25,9 +25,9 @@ const KIND_FILTER_VALUES: SpanKindFilter[] = [
 ];
 
 // Flat, cross-session observation list — Langfuse's "Tracing" table. One row
-// per span (not per trace); clicking a row opens a Drawer (SpanDrawer) with
+// per span (not per session); clicking a row opens a Drawer (SpanDrawer) with
 // its full input/output, same peek-not-navigate UX Langfuse uses.
-export default function TracingTab() {
+export default function SpansTab() {
   const {
     items,
     hasMore,
@@ -41,7 +41,7 @@ export default function TracingTab() {
     reload,
   } = useSpans();
   const [selectedSpan, setSelectedSpan] = useState<SpanSummary | null>(null);
-  const [traceSessionId, setTraceSessionId] = useState<string | null>(null);
+  const [openSessionId, setOpenSessionId] = useState<string | null>(null);
   const { t } = useTranslation();
   const spanKindLabel = useSpanKindLabel();
   const kindOptions = useMemo(
@@ -110,7 +110,7 @@ export default function TracingTab() {
     <Flex vertical gap={16}>
       <Flex align="center" justify="space-between">
         <Typography.Title level={3} style={{ margin: 0 }}>
-          {t("admin.tracing.title")}
+          {t("admin.spans.title")}
         </Typography.Title>
         <RefreshControl onRefresh={reload} loading={loading} />
       </Flex>
@@ -118,7 +118,7 @@ export default function TracingTab() {
       <Flex gap={12} wrap="wrap">
         <Select
           allowClear
-          placeholder={t("admin.tracing.filterByType")}
+          placeholder={t("admin.spans.filterByType")}
           style={{ minWidth: 200 }}
           value={filters.kind ?? undefined}
           options={kindOptions}
@@ -150,15 +150,15 @@ export default function TracingTab() {
         span={selectedSpan}
         open={selectedSpan !== null}
         onClose={() => setSelectedSpan(null)}
-        onOpenTrace={(sessionId) => {
+        onOpenSession={(sessionId) => {
           setSelectedSpan(null);
-          setTraceSessionId(sessionId);
+          setOpenSessionId(sessionId);
         }}
       />
-      <TraceDrawer
-        sessionId={traceSessionId}
-        open={traceSessionId !== null}
-        onClose={() => setTraceSessionId(null)}
+      <SessionDrawer
+        sessionId={openSessionId}
+        open={openSessionId !== null}
+        onClose={() => setOpenSessionId(null)}
       />
     </Flex>
   );

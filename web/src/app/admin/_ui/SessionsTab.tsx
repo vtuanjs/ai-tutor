@@ -6,10 +6,10 @@ import IdCell from "../../../components/common/IdCell";
 import RefreshControl from "../../../components/common/RefreshControl";
 import { type ThreadGroup, useThreadSessions } from "../_logic/useThreadSessions";
 
-// Conversation-level rollup (Langfuse's "Sessions", grouping multiple traces
+// Conversation-level rollup (Langfuse's "Sessions", grouping multiple sessions
 // together) — each row is one chat thread. Clicking through navigates to a
-// full page (/admin/thread/:threadId) listing every trace in that thread;
-// clicking a trace there opens a Drawer (TraceDrawer), same as Langfuse.
+// full page (/admin/thread/:threadId) listing every session in that thread;
+// clicking a session there opens a Drawer (SessionDrawer), same as Langfuse.
 export default function SessionsTab() {
   const navigate = useNavigate();
   const { groups, loading, error, filters, setFilters, reload } = useThreadSessions();
@@ -22,7 +22,7 @@ export default function SessionsTab() {
       render: (value: string) => <IdCell value={value} />,
     },
     {
-      title: "Traces",
+      title: "Sessions",
       key: "turns",
       width: 90,
       render: (_: unknown, group: ThreadGroup) => group.turns.length,

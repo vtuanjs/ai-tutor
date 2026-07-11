@@ -5,7 +5,7 @@ import RequireAdmin from "./components/common/RequireAdmin";
 import LoginPage from "./app/login/page";
 import TutorPage from "./app/tutor/page";
 import AdminLayout from "./app/admin/_ui/AdminLayout";
-import TracingTab from "./app/admin/_ui/TracingTab";
+import SpansTab from "./app/admin/_ui/SpansTab";
 import SessionsTab from "./app/admin/_ui/SessionsTab";
 import EvaluateTab from "./app/admin/_ui/EvaluateTab";
 import EvalRunsTab from "./app/admin/_ui/EvalRunsTab";
@@ -41,8 +41,8 @@ export default function App() {
             </RequireAuth>
           }
         >
-          <Route index element={<Navigate to="tracing" replace />} />
-          <Route path="tracing" element={<TracingTab />} />
+          <Route index element={<Navigate to="spans" replace />} />
+          <Route path="spans" element={<SpansTab />} />
           <Route path="thread" element={<SessionsTab />} />
           <Route path="thread/:threadId" element={<ThreadDetailPage />} />
           <Route path="evaluate" element={<EvaluateTab />} />

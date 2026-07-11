@@ -4,18 +4,18 @@ import type { ColumnsType } from "antd/es/table";
 import { useNavigate, useParams } from "react-router-dom";
 import type { SessionSummary } from "../../../../lib/types";
 import { useThreadDetail } from "../../_logic/useThreadSessions";
-import TraceDrawer from "../../_ui/TraceDrawer";
+import SessionDrawer from "../../_ui/SessionDrawer";
 import RefreshControl from "../../../../components/common/RefreshControl";
 import { SESSION_KIND_COLORS, useSpanKindLabel } from "../../_logic/spanLabels";
 
-// Full page for one conversation (Langfuse's Session detail): every trace
-// (turn) in the thread, each clickable into a Drawer (TraceDrawer) with that
-// trace's own span/score waterfall — no further page navigation.
+// Full page for one conversation (Langfuse's Session detail): every session
+// (turn) in the thread, each clickable into a Drawer (SessionDrawer) with that
+// session's own span/score waterfall — no further page navigation.
 export default function ThreadDetailPage() {
   const { threadId = "" } = useParams();
   const navigate = useNavigate();
   const { group, loading, error, reload } = useThreadDetail(threadId);
-  const [selectedTraceId, setSelectedTraceId] = useState<string | null>(null);
+  const [selectedSessionId, setSelectedSessionId] = useState<string | null>(null);
   const spanKindLabel = useSpanKindLabel();
 
   if (loading && !group) {
@@ -82,7 +82,7 @@ export default function ThreadDetailPage() {
           <Typography.Text code>{group.threadId}</Typography.Text>
         </Descriptions.Item>
         <Descriptions.Item label="User">{group.userId ?? "—"}</Descriptions.Item>
-        <Descriptions.Item label="Traces">{group.turns.length}</Descriptions.Item>
+        <Descriptions.Item label="Sessions">{group.turns.length}</Descriptions.Item>
         <Descriptions.Item label="Last activity">
           {new Date(group.lastActivity).toLocaleString()}
         </Descriptions.Item>
@@ -93,7 +93,7 @@ export default function ThreadDetailPage() {
       </Descriptions>
 
       <Typography.Title level={5} style={{ margin: 0 }}>
-        Traces ({group.turns.length})
+        Sessions ({group.turns.length})
       </Typography.Title>
       <Table<SessionSummary>
         rowKey="id"
@@ -101,15 +101,15 @@ export default function ThreadDetailPage() {
         dataSource={group.turns}
         pagination={false}
         onRow={(turn) => ({
-          onClick: () => setSelectedTraceId(turn.id),
+          onClick: () => setSelectedSessionId(turn.id),
           style: { cursor: "pointer" },
         })}
       />
 
-      <TraceDrawer
-        sessionId={selectedTraceId}
-        open={selectedTraceId !== null}
-        onClose={() => setSelectedTraceId(null)}
+      <SessionDrawer
+        sessionId={selectedSessionId}
+        open={selectedSessionId !== null}
+        onClose={() => setSelectedSessionId(null)}
       />
     </Flex>
   );

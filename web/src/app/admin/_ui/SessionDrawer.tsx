@@ -132,7 +132,7 @@ interface SpanNode extends SpanSummary {
   depth: number;
 }
 
-// Reconstructs the parent/child span tree within one trace and flattens it
+// Reconstructs the parent/child span tree within one session and flattens it
 // to preorder (root, then each subtree) so it can render as an indented
 // table — matching Langfuse's trace waterfall. `id`/`parent_id` are both
 // OTel's own span-id space (see `TraceSpan`'s docstring), so a child's
@@ -167,11 +167,11 @@ function flattenTree(spans: SpanSummary[]): SpanNode[] {
   return out;
 }
 
-// Side-panel "peek" for one full trace (a `TraceSession`'s span/score
-// waterfall) — opened from the Sessions detail page (per-trace) or from
-// SpanDrawer's "Open full trace" link, without ever leaving the page it was
+// Side-panel "peek" for one full session (a `TraceSession`'s span/score
+// waterfall) — opened from the Sessions detail page (per-session) or from
+// SpanDrawer's "Open full session" link, without ever leaving the page it was
 // opened from.
-export default function TraceDrawer({
+export default function SessionDrawer({
   sessionId,
   open,
   onClose,
@@ -324,7 +324,7 @@ export default function TraceDrawer({
 
   return (
     <Drawer
-      title="Trace"
+      title="Session"
       open={open}
       onClose={onClose}
       width={drawerWidth}
@@ -347,7 +347,7 @@ export default function TraceDrawer({
             <Descriptions.Item label="Ended">
               {detail.ended_at ? new Date(detail.ended_at).toLocaleString() : "—"}
             </Descriptions.Item>
-            <Descriptions.Item label="Session">
+            <Descriptions.Item label="Session ID">
               <Typography.Text copyable={{ text: detail.id }}>{detail.id}</Typography.Text>
             </Descriptions.Item>
             <Descriptions.Item label="Thread">

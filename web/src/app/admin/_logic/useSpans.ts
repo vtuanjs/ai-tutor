@@ -20,7 +20,7 @@ interface Filters {
   kind: SpanKindFilter | null;
 }
 
-// Loads a page of the flat, cross-session span list for the /admin Tracing
+// Loads a page of the flat, cross-session span list for the /admin Spans
 // tab — Langfuse's "Tracing" table is an observation list, not a trace list,
 // so this hits GET /admin/spans rather than /admin/sessions.
 export function useSpans() {

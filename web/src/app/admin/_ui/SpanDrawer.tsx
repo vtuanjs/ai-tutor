@@ -5,18 +5,18 @@ import { useOutcomeLabel, useSpanKindLabel, SPAN_KIND_COLORS } from "../_logic/s
 
 // Side-panel "peek" for one observation — Langfuse opens a Drawer from the
 // Tracing table rather than navigating away; this mirrors that. "Open full
-// trace" hands off to TraceDrawer (also a Drawer, no page nav) via
-// `onOpenTrace`.
+// session" hands off to SessionDrawer (also a Drawer, no page nav) via
+// `onOpenSession`.
 export default function SpanDrawer({
   span,
   open,
   onClose,
-  onOpenTrace,
+  onOpenSession,
 }: {
   span: SpanSummary | null;
   open: boolean;
   onClose: () => void;
-  onOpenTrace: (sessionId: string) => void;
+  onOpenSession: (sessionId: string) => void;
 }) {
   const spanKindLabel = useSpanKindLabel();
   const outcomeLabel = useOutcomeLabel();
@@ -37,8 +37,8 @@ export default function SpanDrawer({
       onClose={onClose}
       width={640}
       extra={
-        <Typography.Link onClick={() => onOpenTrace(span.session_id)}>
-          Open full trace →
+        <Typography.Link onClick={() => onOpenSession(span.session_id)}>
+          Open full session →
         </Typography.Link>
       }
     >

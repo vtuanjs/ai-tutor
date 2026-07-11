@@ -11,19 +11,19 @@ const RUN_STATUS_COLORS: Record<EvalRunStatus, string> = {
 };
 
 // Side-panel "peek" for one eval run — same peek-not-navigate UX as
-// SpanDrawer/TraceDrawer. Shows the run's own metadata plus its per-case
-// results; clicking a case row with a session opens the full trace via
-// `onOpenTrace`, mirroring how SpanDrawer hands off to TraceDrawer.
+// SpanDrawer/SessionDrawer. Shows the run's own metadata plus its per-case
+// results; clicking a case row with a session opens the full session via
+// `onOpenSession`, mirroring how SpanDrawer hands off to SessionDrawer.
 export default function EvalRunDrawer({
   runId,
   open,
   onClose,
-  onOpenTrace,
+  onOpenSession,
 }: {
   runId: string | null;
   open: boolean;
   onClose: () => void;
-  onOpenTrace: (sessionId: string) => void;
+  onOpenSession: (sessionId: string) => void;
 }) {
   const { detail, loading, error, reload } = useEvalRunDetail(runId, open);
 
@@ -59,8 +59,8 @@ export default function EvalRunDrawer({
       width: 110,
       render: (value: string | null) =>
         value ? (
-          <Button type="link" style={{ padding: 0, height: "auto" }} onClick={() => onOpenTrace(value)}>
-            View trace
+          <Button type="link" style={{ padding: 0, height: "auto" }} onClick={() => onOpenSession(value)}>
+            View session
           </Button>
         ) : (
           <Typography.Text type="secondary">—</Typography.Text>

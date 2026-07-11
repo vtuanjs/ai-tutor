@@ -32,26 +32,34 @@ const NAV_ITEMS: MenuProps["items"] = [
     key: "observability",
     label: "Observability",
     children: [
-      { key: "/admin/tracing", icon: <NodeIndexOutlined />, label: "Tracing" },
       { key: "/admin/thread", icon: <ClockCircleOutlined />, label: "Thread" },
+      { key: "/admin/spans", icon: <NodeIndexOutlined />, label: "Spans" },
     ],
   },
   {
-    key: "evaluation",
-    label: "Evaluation",
+    key: "prompt-management",
+    label: "Prompt management",
     children: [
-      { key: "/admin/evaluate", icon: <ExperimentOutlined />, label: "Evaluations" },
-      { key: "/admin/evals/runs", icon: <UnorderedListOutlined />, label: "Run" },
-      { key: "/admin/datasets", icon: <DatabaseOutlined />, label: "Dataset" },
+      { key: "/admin/prompts", icon: <FileTextOutlined />, label: "Prompts" },
+      { key: "/admin/few-shot-examples", icon: <BulbOutlined />, label: "Few-shot examples" },
     ],
   },
   {
     key: "tools",
     label: "Tools",
     children: [
-      { key: "/admin/escalations", icon: <AlertOutlined />, label: "Escalations" },
-      { key: "/admin/tools", icon: <ToolOutlined />, label: "Tools" },
       { key: "/admin/tool-domains", icon: <ApartmentOutlined />, label: "Tool domains" },
+      { key: "/admin/tools", icon: <ToolOutlined />, label: "Tools" },
+      { key: "/admin/escalations", icon: <AlertOutlined />, label: "Escalations" },
+    ],
+  },
+  {
+    key: "evaluation",
+    label: "Evaluation",
+    children: [
+      { key: "/admin/datasets", icon: <DatabaseOutlined />, label: "Dataset" },
+      { key: "/admin/evaluate", icon: <ExperimentOutlined />, label: "Evaluations" },
+      { key: "/admin/evals/runs", icon: <UnorderedListOutlined />, label: "Run" },
     ],
   },
   {
@@ -61,14 +69,6 @@ const NAV_ITEMS: MenuProps["items"] = [
       { key: "/admin/ai-gateway/circuit-breakers", icon: <ApiOutlined />, label: "Circuit Breakers" },
       { key: "/admin/ai-gateway/kv-cache", icon: <DatabaseOutlined />, label: "KV Cache" },
       { key: "/admin/ai-gateway/semantic-cache", icon: <ClusterOutlined />, label: "Semantic Cache" },
-    ],
-  },
-  {
-    key: "prompt-management",
-    label: "Prompt management",
-    children: [
-      { key: "/admin/prompts", icon: <FileTextOutlined />, label: "Prompts" },
-      { key: "/admin/few-shot-examples", icon: <BulbOutlined />, label: "Few-shot examples" },
     ],
   },
 ];
@@ -83,7 +83,7 @@ function leafKeys(items: MenuProps["items"]): string[] {
 
 function selectedKeyFor(pathname: string): string {
   const match = leafKeys(NAV_ITEMS).find((key) => pathname === key || pathname.startsWith(`${key}/`));
-  return match ?? "/admin/tracing";
+  return match ?? "/admin/spans";
 }
 
 function openKeyFor(pathname: string): string[] {

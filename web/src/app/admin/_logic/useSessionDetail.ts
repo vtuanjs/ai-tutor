@@ -24,14 +24,14 @@ function mergeSessionDetail(prev: SessionDetail | null, next: SessionDetail): Se
   };
 }
 
-// Loads one trace's waterfall (spans + scores) for the trace detail
-// page/drawer. `sessionId` is nullable so a caller (e.g. TraceDrawer, closed
+// Loads one session's waterfall (spans + scores) for the session detail
+// page/drawer. `sessionId` is nullable so a caller (e.g. SessionDrawer, closed
 // most of the time) can call this unconditionally without fetching until a
-// trace is actually selected. `active` gates the initial load — a caller
+// session is actually selected. `active` gates the initial load — a caller
 // passes `false` while its drawer isn't the one currently on top (e.g.
-// TraceDrawer opened over EvalCaseDrawer), so a hidden drawer doesn't
+// SessionDrawer opened over EvalCaseDrawer), so a hidden drawer doesn't
 // refetch in the background. `loading` only reflects the *first* fetch for a
-// given session — once a trace has data on screen, `reload` (manual button
+// given session — once a session has data on screen, `reload` (manual button
 // or an auto-refresh timer) fetches quietly in the background and merges the
 // result via `mergeSessionDetail` instead of blanking the table.
 export function useSessionDetail(sessionId: string | null, active = true) {

@@ -1,7 +1,7 @@
 import { useTranslation } from "react-i18next";
 
 // Tag colors for the enum-valued `kind`/`outcome` columns shown across the
-// Tracing tab / TraceDrawer / SpanDrawer / thread pages. Colors aren't
+// Spans tab / SessionDrawer / SpanDrawer / thread pages. Colors aren't
 // translated text, so they stay a plain lookup; the label *text* comes from
 // `src/i18n/locales/*.json` via the hooks below so it can vary per locale.
 
