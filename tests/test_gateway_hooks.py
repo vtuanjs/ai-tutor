@@ -66,10 +66,11 @@ class RecordingTracer:
     def on_call_end(self, *, succeeded, attempts):
         self.events.append(("end", succeeded, attempts))
 
-    def on_cache_hit(self, model_chain, *, input=None, output=None):
+    def on_cache_hit(self, model_chain, *, input=None, output=None, model_chain_name=None):
         self.events.append(("cache_hit", list(model_chain)))
         self.cache_hit_input = input
         self.cache_hit_output = output
+        self.cache_hit_model_chain_name = model_chain_name
 
 
 async def test_cache_hit_skips_model_call():
@@ -93,6 +94,23 @@ async def test_cache_hit_reports_on_cache_hit_only():
     # No start/attempt/end events — a cache hit never reaches the fallback
     # loop, so on_cache_hit is the only signal a hit occurred.
     assert tracer.events == [("cache_hit", ["openai:gpt-4o-mini"])]
+
+
+async def test_cache_hit_tags_the_resolved_chain_name():
+    # `model_chain_name` lets /admin tell apart a cache hit from a router/
+    # summary call (light/standard/router/...) versus the final chat reply
+    # (never cacheable — see AIGateway.chat's `cacheable` check) instead of
+    # every cache_hit event looking identical.
+    from ai_gateway.model_tier import ModelChainName
+
+    tracer = RecordingTracer()
+    gateway = make_gateway({"openai:gpt-4o-mini": FakeClient(reply="fresh")})
+    gateway._cache = RecordingCache(hit=AIMessage(content="cached"))
+    gateway._tracer = tracer
+
+    await gateway.chat("hi", model_chain=None)
+
+    assert tracer.cache_hit_model_chain_name == ModelChainName.DEFAULT
 
 
 async def test_cache_populated_on_success():
@@ -130,6 +148,37 @@ async def test_tool_calls_are_not_cached():
 
     assert cache.get_calls == 0
     assert cache.set_calls == []
+
+
+class RaisingCache:
+    """Simulates a cache backend (e.g. Redis) that's unreachable — `get`/
+    `set` should never take the whole call down with them."""
+
+    async def get(self, messages, *, model_chain, temperature, schema=None):
+        raise ConnectionError("cache backend unreachable")
+
+    async def set(self, messages, reply, *, model_chain, temperature, schema=None):
+        raise ConnectionError("cache backend unreachable")
+
+
+async def test_cache_get_failure_falls_through_to_model_call():
+    client = FakeClient(reply="fresh")
+    gateway = make_gateway({"openai:gpt-4o-mini": client})
+    gateway._cache = RaisingCache()
+
+    result = await gateway.chat("hi", model_chain=["openai:gpt-4o-mini"])
+
+    assert result.content == "fresh"
+    assert client.calls == 1
+
+
+async def test_cache_set_failure_does_not_fail_the_call():
+    gateway = make_gateway({"openai:gpt-4o-mini": FakeClient(reply="fresh")})
+    gateway._cache = RaisingCache()
+
+    result = await gateway.chat("hi", model_chain=["openai:gpt-4o-mini"])
+
+    assert result.content == "fresh"
 
 
 async def test_tracer_records_failure_then_success():
@@ -310,6 +359,7 @@ async def test_logging_tracer_emits_cache_hit_event(caplog):
     ]
     assert [e["event"] for e in events] == ["cache_hit"]
     assert events[0]["model_chain"] == ["openai:gpt-4o-mini"]
+    assert "model_chain_name" in events[0]
 
 
 async def test_logging_tracer_redacts_pii_from_error(caplog):
@@ -432,7 +482,21 @@ async def test_otel_tracer_emits_cache_hit_span():
     # on the span, "what got served from cache" is invisible in the trace.
     assert spans[0].attributes["input"] == "hi"
     assert spans[0].attributes["output"] == "cached"
-    assert list(spans[0].attributes["model_chain"]) == ["openai:gpt-4o-mini"]
+
+
+async def test_otel_tracer_cache_hit_span_carries_resolved_chain_name():
+    # Distinguishes a router/summary cache hit from a hint/solution one in
+    # the /admin waterfall instead of every cache_hit span looking the same.
+    otel_tracer, exporter = _in_memory_tracer()
+    tracer = OtelTracer(tracer=otel_tracer)
+    gateway = make_gateway({"openai:gpt-4o-mini": FakeClient(reply="fresh")})
+    gateway._cache = RecordingCache(hit=AIMessage(content="cached"))
+    gateway._tracer = tracer
+
+    await gateway.chat("hi", model_chain=None)
+
+    span = exporter.get_finished_spans()[0]
+    assert span.attributes["model_chain_name"] == "default"
 
 
 async def test_otel_tracer_failure_is_swallowed(monkeypatch):

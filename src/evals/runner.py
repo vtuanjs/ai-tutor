@@ -228,7 +228,14 @@ class _ModelCaptureTracer:
     def on_call_end(self, *, succeeded: bool, attempts: int) -> None:
         return None
 
-    def on_cache_hit(self, model_chain: list[str]) -> None:
+    def on_cache_hit(
+        self,
+        model_chain: list[str],
+        *,
+        input: str | None = None,
+        output: str | None = None,
+        model_chain_name: str | None = None,
+    ) -> None:
         return None
 
 

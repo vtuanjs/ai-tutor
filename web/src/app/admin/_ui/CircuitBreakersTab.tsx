@@ -30,7 +30,17 @@ export default function CircuitBreakersTab() {
       render: (value: string | null) =>
         value ? new Date(value).toLocaleString() : <Typography.Text type="secondary">—</Typography.Text>,
     },
-    { title: "Recovery (s)", dataIndex: "recovery_seconds", width: 120 },
+    {
+      title: "Recovery (s)",
+      dataIndex: "recovery_seconds",
+      width: 120,
+      render: (value: number, record) =>
+        record.state === "closed" ? (
+          <Typography.Text type="secondary">—</Typography.Text>
+        ) : (
+          value
+        ),
+    },
     {
       title: "Action",
       key: "action",

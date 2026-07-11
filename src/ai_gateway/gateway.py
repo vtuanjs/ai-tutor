@@ -183,23 +183,33 @@ class AIGateway:
             max_tokens=max_tokens,
         )
         logger.debug("chat(): candidate models=%s", candidates)
+        chain_name = resolve_chain_name(model_chain, self._settings)
         # Tool calls and extended reasoning carry state the cache key doesn't
         # cover; plain-text and structured (schema) calls are both safe to
         # cache — schema is part of the key so a hit round-trips as the same
         # typed result the caller expects.
         cacheable = self._cache is not None and not tools and not thinking
         if cacheable:
-            cached = await self._cache.get(
-                messages, model_chain=candidates, temperature=temperature, schema=schema
-            )
+            try:
+                cached = await self._cache.get(
+                    messages, model_chain=candidates, temperature=temperature, schema=schema
+                )
+            except Exception as exc:  # noqa: BLE001 — cache is best-effort, never blocks the call
+                logger.warning("Cache get failed, proceeding without cache: %s", exc)
+                cached = None
             if cached is not None:
-                self._tracer.on_cache_hit(candidates, input=trace_input, output=result_text(cached))
+                self._tracer.on_cache_hit(
+                    candidates,
+                    input=trace_input,
+                    output=result_text(cached),
+                    model_chain_name=chain_name,
+                )
                 return cached
 
         self._tracer.on_call_start(
             candidates,
             prompt_chars=chars,
-            model_chain_name=resolve_chain_name(model_chain, self._settings),
+            model_chain_name=chain_name,
         )
         attempts: dict[str, str] = {}
         for model_id in candidates:
@@ -262,13 +272,16 @@ class AIGateway:
             )
             self._tracer.on_call_end(succeeded=True, attempts=len(attempts) + 1)
             if cacheable and isinstance(result, (AIMessage, BaseModel)):
-                await self._cache.set(
-                    messages,
-                    result,
-                    model_chain=candidates,
-                    temperature=temperature,
-                    schema=schema,
-                )
+                try:
+                    await self._cache.set(
+                        messages,
+                        result,
+                        model_chain=candidates,
+                        temperature=temperature,
+                        schema=schema,
+                    )
+                except Exception as exc:  # noqa: BLE001 — cache is best-effort, never blocks the call
+                    logger.warning("Cache set failed, ignoring: %s", exc)
             return result
 
         self._tracer.on_call_end(succeeded=False, attempts=len(attempts))

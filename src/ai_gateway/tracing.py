@@ -99,7 +99,12 @@ class GatewayTracer(Protocol):
     def on_call_end(self, *, succeeded: bool, attempts: int) -> None: ...
 
     def on_cache_hit(
-        self, model_chain: list[str], *, input: str | None = None, output: str | None = None
+        self,
+        model_chain: list[str],
+        *,
+        input: str | None = None,
+        output: str | None = None,
+        model_chain_name: str | None = None,
     ) -> None: ...
 
 
@@ -124,7 +129,12 @@ class NullTracer:
         return None
 
     def on_cache_hit(
-        self, model_chain: list[str], *, input: str | None = None, output: str | None = None
+        self,
+        model_chain: list[str],
+        *,
+        input: str | None = None,
+        output: str | None = None,
+        model_chain_name: str | None = None,
     ) -> None:
         return None
 
@@ -180,10 +190,23 @@ class LoggingTracer:
         )
 
     def on_cache_hit(
-        self, model_chain: list[str], *, input: str | None = None, output: str | None = None
+        self,
+        model_chain: list[str],
+        *,
+        input: str | None = None,
+        output: str | None = None,
+        model_chain_name: str | None = None,
     ) -> None:
         # `input`/`output` deliberately omitted — see the module docstring.
-        _tracing_logger.info(json.dumps({"event": "cache_hit", "model_chain": model_chain}))
+        _tracing_logger.info(
+            json.dumps(
+                {
+                    "event": "cache_hit",
+                    "model_chain": model_chain,
+                    "model_chain_name": model_chain_name,
+                }
+            )
+        )
 
 
 # Attribute key carrying a span's `storages.postgres.models.SpanKind` value
@@ -322,7 +345,12 @@ class OtelTracer:
             _call_context.set(None)
 
     def on_cache_hit(
-        self, model_chain: list[str], *, input: str | None = None, output: str | None = None
+        self,
+        model_chain: list[str],
+        *,
+        input: str | None = None,
+        output: str | None = None,
+        model_chain_name: str | None = None,
     ) -> None:
         try:
             input_attr = _text_attr(input)
@@ -330,6 +358,7 @@ class OtelTracer:
             attributes = {
                 SPAN_KIND_ATTR: _KV_CACHE_HIT_KIND,
                 "model_chain": list(model_chain),
+                **({"model_chain_name": model_chain_name} if model_chain_name else {}),
                 **({"input": input_attr} if input_attr else {}),
                 **({"output": output_attr} if output_attr else {}),
             }
@@ -378,6 +407,17 @@ class CompositeTracer:
         self._fan_out("on_call_end", succeeded=succeeded, attempts=attempts)
 
     def on_cache_hit(
-        self, model_chain: list[str], *, input: str | None = None, output: str | None = None
+        self,
+        model_chain: list[str],
+        *,
+        input: str | None = None,
+        output: str | None = None,
+        model_chain_name: str | None = None,
     ) -> None:
-        self._fan_out("on_cache_hit", model_chain, input=input, output=output)
+        self._fan_out(
+            "on_cache_hit",
+            model_chain,
+            input=input,
+            output=output,
+            model_chain_name=model_chain_name,
+        )
