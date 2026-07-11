@@ -1,5 +1,6 @@
 import { useEffect } from "react";
-import { Alert, Button, Descriptions, Flex, Form, Input, Select, Spin, Tag, Typography } from "antd";
+import { CopyOutlined } from "@ant-design/icons";
+import { Alert, Button, Descriptions, Flex, Form, Input, Select, Spin, Tag, Typography, message } from "antd";
 import { useNavigate, useParams } from "react-router-dom";
 import Markdown from "../../../../components/common/Markdown";
 import type { EscalationStatus } from "../../../../lib/types";
@@ -89,7 +90,18 @@ export default function EscalationDetailPage() {
       </Descriptions>
 
       <div className="card">
-        <Typography.Text className="card-label">Question</Typography.Text>
+        <Flex align="center" justify="space-between">
+          <Typography.Text className="card-label">Question</Typography.Text>
+          <Button
+            type="text"
+            size="small"
+            icon={<CopyOutlined />}
+            onClick={() => {
+              navigator.clipboard.writeText(detail.question);
+              message.success("Question copied");
+            }}
+          />
+        </Flex>
         <Markdown text={detail.question} />
       </div>
 
