@@ -284,6 +284,7 @@ export interface EvalRunSummary {
   triggered_by: number | null;
   model: string | null;
   judge_model: string | null;
+  case_ids: string[] | null;
   status: EvalRunStatus;
   passed_count: number | null;
   total_count: number | null;

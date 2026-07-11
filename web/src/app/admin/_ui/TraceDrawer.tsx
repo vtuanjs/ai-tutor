@@ -1,4 +1,5 @@
 import { useRef, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { DownOutlined, ReloadOutlined, UpOutlined } from "@ant-design/icons";
 import { Alert, Button, Descriptions, Drawer, Flex, Spin, Table, Tag, Tooltip, Typography } from "antd";
 import type { ColumnsType } from "antd/es/table";
@@ -199,6 +200,12 @@ export default function TraceDrawer({
 }) {
   const { detail, loading, error, reload } = useSessionDetail(sessionId, open);
   const nodes = detail ? flattenTree(detail.spans) : [];
+  const navigate = useNavigate();
+
+  const openThread = (threadId: string) => {
+    onClose();
+    navigate(`/admin/thread/${threadId}`);
+  };
 
   const [drawerWidth, setDrawerWidth] = useState(DEFAULT_DRAWER_WIDTH);
   const [colWidths, setColWidths] = useState({
@@ -358,9 +365,29 @@ export default function TraceDrawer({
             <Descriptions.Item label="Ended">
               {detail.ended_at ? new Date(detail.ended_at).toLocaleString() : "—"}
             </Descriptions.Item>
-            <Descriptions.Item label="Thread">{detail.thread_id || "—"}</Descriptions.Item>
+            <Descriptions.Item label="Session">
+              <Typography.Text copyable={{ text: detail.id }}>{detail.id}</Typography.Text>
+            </Descriptions.Item>
+            <Descriptions.Item label="Thread">
+              {detail.thread_id ? (
+                <Button type="link" style={{ padding: 0, height: "auto" }} onClick={() => openThread(detail.thread_id as string)}>
+                  {detail.thread_id}
+                </Button>
+              ) : (
+                "—"
+              )}
+            </Descriptions.Item>
             <Descriptions.Item label="User">{detail.user_id ?? "—"}</Descriptions.Item>
             <Descriptions.Item label="Request">{detail.request_id || "—"}</Descriptions.Item>
+            <Descriptions.Item label="Eval run">
+              {detail.eval_run_id ? (
+                <Typography.Text copyable={{ text: detail.eval_run_id }}>
+                  {detail.eval_run_id}
+                </Typography.Text>
+              ) : (
+                "—"
+              )}
+            </Descriptions.Item>
             <Descriptions.Item label="Spans">{detail.span_count}</Descriptions.Item>
             <Descriptions.Item label="Cost">
               {detail.total_cost_usd == null ? "—" : `$${detail.total_cost_usd.toFixed(4)}`}

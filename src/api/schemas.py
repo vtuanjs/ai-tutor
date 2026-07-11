@@ -349,6 +349,7 @@ class EvalRunSummary(BaseModel):
     triggered_by: int | None
     model: str | None
     judge_model: str | None
+    case_ids: list[str] | None
     status: str
     passed_count: int | None
     total_count: int | None

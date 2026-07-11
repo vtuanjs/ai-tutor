@@ -63,6 +63,9 @@ export default function SpanDrawer({
               "—"
             )}
           </Descriptions.Item>
+          <Descriptions.Item label="ID">
+            <Typography.Text code>{span.id}</Typography.Text>
+          </Descriptions.Item>
           <Descriptions.Item label="Started">
             {new Date(span.started_at).toLocaleString()}
           </Descriptions.Item>

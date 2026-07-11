@@ -12,6 +12,7 @@ import {
   NodeIndexOutlined,
   RollbackOutlined,
   ToolOutlined,
+  UnorderedListOutlined,
 } from "@ant-design/icons";
 import { useEffect, useState } from "react";
 import { Button, Flex, Layout, Menu, Typography } from "antd";
@@ -40,6 +41,7 @@ const NAV_ITEMS: MenuProps["items"] = [
     label: "Evaluation",
     children: [
       { key: "/admin/evaluate", icon: <ExperimentOutlined />, label: "Evaluations" },
+      { key: "/admin/evals/runs", icon: <UnorderedListOutlined />, label: "Run" },
       { key: "/admin/datasets", icon: <DatabaseOutlined />, label: "Dataset" },
     ],
   },

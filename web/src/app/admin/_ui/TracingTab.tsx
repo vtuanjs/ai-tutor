@@ -34,12 +34,6 @@ const SPAN_KIND_COLORS: Record<string, string> = {
   FEW_SHOT_EXEMPLARS: "lime",
 };
 
-function preview(value: unknown): string {
-  if (value == null) return "—";
-  const text = String(value);
-  return text.length > 60 ? `${text.slice(0, 60)}…` : text;
-}
-
 // Flat, cross-session observation list — Langfuse's "Tracing" table. One row
 // per span (not per trace); clicking a row opens a Drawer (SpanDrawer) with
 // its full input/output, same peek-not-navigate UX Langfuse uses.
@@ -61,6 +55,13 @@ export default function TracingTab() {
 
   const columns: ColumnsType<SpanSummary> = [
     {
+      title: "ID",
+      dataIndex: "id",
+      width: 130,
+      ellipsis: true,
+      render: (value: string) => <Typography.Text code>{value}</Typography.Text>,
+    },
+    {
       title: "Type",
       dataIndex: "kind",
       width: 130,
@@ -73,18 +74,6 @@ export default function TracingTab() {
       render: (value: string) => new Date(value).toLocaleString(),
     },
     { title: "Name", dataIndex: "name", width: 150, ellipsis: true },
-    {
-      title: "Input",
-      key: "input",
-      ellipsis: true,
-      render: (_: unknown, span: SpanSummary) => preview(span.attributes.input),
-    },
-    {
-      title: "Output",
-      key: "output",
-      ellipsis: true,
-      render: (_: unknown, span: SpanSummary) => preview(span.attributes.output),
-    },
     {
       title: "Thread ID",
       dataIndex: "thread_id",
