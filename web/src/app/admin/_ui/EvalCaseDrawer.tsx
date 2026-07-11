@@ -1,10 +1,11 @@
-import { ReloadOutlined } from "@ant-design/icons";
-import { Alert, Button, Drawer, Flex, Spin, Tag, Typography } from "antd";
+import { ReloadOutlined, ToolOutlined } from "@ant-design/icons";
+import { Alert, Button, Drawer, Flex, Spin, Tag, Tooltip, Typography } from "antd";
 import type { ColumnsType } from "antd/es/table";
 import BaseTable from "../../../components/common/BaseTable";
 import type { EvalCaseHistoryEntry, EvalRunStatus } from "../../../lib/types";
 import { useEvalCaseHistory } from "../_logic/useEvalCaseHistory";
 import { useEvalTrigger } from "../_logic/useEvalTrigger";
+import { useEvalReconcile } from "../_logic/useEvalReconcile";
 
 const RUN_STATUS_COLORS: Record<EvalRunStatus, string> = {
   RUNNING: "gold",
@@ -34,6 +35,14 @@ export default function EvalCaseDrawer({
 }) {
   const { detail, loading, error, reload } = useEvalCaseHistory(suiteId, caseId, !paused);
   const { triggering, error: triggerError, trigger } = useEvalTrigger();
+  const { reconcilingId, error: reconcileError, reconcile } = useEvalReconcile();
+
+  async function handleReconcile(runId: string) {
+    const ok = await reconcile(runId);
+    if (ok) {
+      await reload();
+    }
+  }
 
   // The backend creates the EvalRun row (status=RUNNING) synchronously when
   // a run is triggered, and `history_for_case` surfaces it as a pending
@@ -81,8 +90,23 @@ export default function EvalCaseDrawer({
     {
       title: "Run status",
       dataIndex: "run_status",
-      width: 110,
-      render: (s: EvalRunStatus) => <Tag color={RUN_STATUS_COLORS[s]}>{s}</Tag>,
+      width: 150,
+      render: (s: EvalRunStatus, entry: EvalCaseHistoryEntry) => (
+        <Flex align="center" gap={4}>
+          <Tag color={RUN_STATUS_COLORS[s]}>{s}</Tag>
+          {s === "RUNNING" && (
+            <Tooltip title="Stuck? Resubmit missing cases for this run">
+              <Button
+                size="small"
+                type="text"
+                icon={<ToolOutlined />}
+                loading={reconcilingId === entry.run_id}
+                onClick={() => handleReconcile(entry.run_id)}
+              />
+            </Tooltip>
+          )}
+        </Flex>
+      ),
     },
     {
       title: "Result",
@@ -206,6 +230,7 @@ export default function EvalCaseDrawer({
       )}
       {error && <Alert type="error" message={error} showIcon />}
       {triggerError && <Alert type="error" message={triggerError} showIcon />}
+      {reconcileError && <Alert type="error" message={reconcileError} showIcon />}
       {detail && !loading && (
         <BaseTable<EvalCaseHistoryEntry>
           rowKey="run_id"
