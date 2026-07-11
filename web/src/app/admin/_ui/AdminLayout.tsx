@@ -6,6 +6,7 @@ import {
   CheckSquareOutlined,
   ClockCircleOutlined,
   ClusterOutlined,
+  DashboardOutlined,
   DatabaseOutlined,
   ExperimentOutlined,
   FileTextOutlined,
@@ -29,6 +30,7 @@ const { Sider, Content } = Layout;
 // sections now hold many items; the active section is derived from the URL
 // rather than local state so a reload/deep link lands on the right item.
 const NAV_ITEMS: MenuProps["items"] = [
+  { key: "/admin/dashboard", icon: <DashboardOutlined />, label: "Dashboard" },
   {
     key: "observability",
     label: "Observability",
@@ -85,7 +87,7 @@ function leafKeys(items: MenuProps["items"]): string[] {
 
 function selectedKeyFor(pathname: string): string {
   const match = leafKeys(NAV_ITEMS).find((key) => pathname === key || pathname.startsWith(`${key}/`));
-  return match ?? "/admin/spans";
+  return match ?? "/admin/dashboard";
 }
 
 function openKeyFor(pathname: string): string[] {

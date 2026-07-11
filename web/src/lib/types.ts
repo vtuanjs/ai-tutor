@@ -157,6 +157,35 @@ export interface SpanPage {
   has_more: boolean;
 }
 
+// Admin dashboard types — mirror ai_tutor.api.schemas'
+// DailyStatPoint/DashboardModelStat/DashboardStatsResponse.
+export type DashboardRange = "1d" | "7d" | "30d";
+
+export interface DailyStatPoint {
+  date: string;
+  total_input_tokens: number;
+  total_output_tokens: number;
+  total_cost_usd: number;
+  total_threads_created: number;
+  total_sessions_created: number;
+}
+
+export interface DashboardModelStat {
+  id: string;
+  provider: string | null;
+  model: string;
+  input_tokens: number;
+  output_tokens: number;
+  cost_usd: number;
+}
+
+export interface DashboardStatsResponse {
+  range_days: number;
+  days: DailyStatPoint[];
+  totals: DailyStatPoint;
+  models: DashboardModelStat[];
+}
+
 // Admin evals types — mirror ai_tutor.api.schemas'
 // EvalSuiteSummary/EvalCaseSummary/EvalModelsResponse/TriggerEvalRunRequest/
 // EvalRunSummary/EvalCaseResultSummary/EvalRunDetail/EvalRunPage.

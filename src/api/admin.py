@@ -15,7 +15,8 @@ translating the not-found / duplicate-name cases to HTTP.
 """
 
 import json
-from datetime import datetime
+from datetime import datetime, timedelta
+from typing import Literal
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, status
 from fastapi.responses import Response
@@ -27,6 +28,9 @@ from api.schemas import (
     CircuitBreakerListResponse,
     CircuitBreakerSummary,
     CriterionInfo,
+    DailyStatPoint,
+    DashboardModelStat,
+    DashboardStatsResponse,
     DatasetImportResponse,
     EscalationDetail,
     EscalationPage,
@@ -76,7 +80,9 @@ from auth import get_current_admin
 from observability.archive_query import query_archived_scores, query_archived_spans
 from pkg.utils import naive_utcnow, uuid7
 from storages import (
+    ChatThreadStore,
     CriteriaCatalogStore,
+    DailyStatStore,
     EmbeddingCacheStore,
     EscalationStatus,
     EscalationStore,
@@ -97,7 +103,9 @@ from storages import (
     TraceStore,
     User,
     get_chat_cache_store,
+    get_chat_thread_store,
     get_criteria_catalog_store_dep,
+    get_daily_stat_store_dep,
     get_embedding_cache_store_dep,
     get_escalation_store_dep,
     get_eval_catalog_store_dep,
@@ -148,6 +156,9 @@ DEFAULT_TOOL_LIST_LIMIT = 50
 DEFAULT_EXAMPLE_LIST_LIMIT = 20
 DEFAULT_KV_CACHE_SCAN_COUNT = 20
 DEFAULT_SEMANTIC_CACHE_LIST_LIMIT = 20
+
+# Selectable windows for the `/admin` dashboard's `range` query param.
+DASHBOARD_RANGE_DAYS: dict[str, int] = {"1d": 1, "7d": 7, "30d": 30}
 # `SemanticCacheEntrySummary.payload_preview` truncation — admin browsing
 # only, never round-tripped back into a cache read.
 SEMANTIC_CACHE_PAYLOAD_PREVIEW_MAX_CHARS = 300
@@ -670,6 +681,115 @@ async def get_eval_case_history(
         for run, result in pairs
     ]
     return EvalCaseHistoryResponse(case_id=case_id, entries=entries)
+
+
+def _merge_model_stats(rows: list[dict]) -> list[DashboardModelStat]:
+    """Sums per-`"provider:model"` breakdowns (each shaped like
+    `TraceStore.aggregate_tokens_for_range`'s `models` list / `DailyStat.models`,
+    both `{"id", "provider", "model", "input_tokens", "output_tokens",
+    "cost_usd"}`) across every day in the dashboard's range, keyed on `id` —
+    the same model can appear once per historical day plus once for today."""
+    merged: dict[str, DashboardModelStat] = {}
+    for row in rows:
+        model_id = row["id"]
+        existing = merged.get(model_id)
+        if existing is None:
+            merged[model_id] = DashboardModelStat(
+                id=model_id,
+                provider=row.get("provider"),
+                model=row.get("model", model_id),
+                input_tokens=row["input_tokens"],
+                output_tokens=row["output_tokens"],
+                cost_usd=row["cost_usd"],
+            )
+        else:
+            existing.input_tokens += row["input_tokens"]
+            existing.output_tokens += row["output_tokens"]
+            existing.cost_usd += row["cost_usd"]
+    return sorted(merged.values(), key=lambda m: m.cost_usd, reverse=True)
+
+
+@router.get("/stats", response_model=DashboardStatsResponse)
+async def get_dashboard_stats(
+    time_range: Literal["1d", "7d", "30d"] = Query("7d", alias="range"),
+    daily_stat_store: DailyStatStore = Depends(get_daily_stat_store_dep),
+    trace_store: TraceStore = Depends(get_trace_store_dep),
+    session_store: SessionStore = Depends(get_session_store_dep),
+    thread_store: ChatThreadStore = Depends(get_chat_thread_store),
+) -> DashboardStatsResponse:
+    """Chart 1 (daily totals — threads/sessions/tokens/cost) + chart 2
+    (per-`"provider:model"` breakdown) for the trailing `range_days` window
+    ending today (UTC). Historical days are read pre-computed from
+    `daily_stats`; today has no row yet (the nightly job only rolls up a day
+    once it's over), so it's aggregated live from `trace_spans`/
+    `trace_sessions`/`chat_thread_owners` for `[00:00 today, now)` and
+    unioned onto the historical rows."""
+    range_days = DASHBOARD_RANGE_DAYS[time_range]
+    now = naive_utcnow()
+    today = now.date()
+    today_start = datetime.combine(today, datetime.min.time())
+
+    historical: list = []
+    if range_days > 1:
+        start_day = today - timedelta(days=range_days - 1)
+        end_day = today - timedelta(days=1)
+        historical = await daily_stat_store.list_range(
+            start_day.strftime("%Y%m%d"), end_day.strftime("%Y%m%d")
+        )
+
+    today_tokens = await trace_store.aggregate_tokens_for_range(
+        started_after=today_start, started_before=now
+    )
+    today_sessions = await session_store.count_created_between(
+        started_after=today_start, started_before=now
+    )
+    today_threads = await thread_store.count_created_between(
+        created_after=today_start, created_before=now
+    )
+
+    # Zero-fill every day in the window, not just the ones with a row —
+    # `daily_stats` has no row for a day with zero activity, and the chart's
+    # x-axis needs a contiguous, gap-free series.
+    by_date = {row.date: row for row in historical}
+    points = []
+    for offset in range(range_days - 1, 0, -1):
+        day_str = (today - timedelta(days=offset)).strftime("%Y%m%d")
+        row = by_date.get(day_str)
+        points.append(
+            DailyStatPoint(
+                date=day_str,
+                total_input_tokens=row.total_input_tokens if row else 0,
+                total_output_tokens=row.total_output_tokens if row else 0,
+                total_cost_usd=row.total_cost_usd if row else 0.0,
+                total_threads_created=row.total_threads_created if row else 0,
+                total_sessions_created=row.total_sessions_created if row else 0,
+            )
+        )
+    points.append(
+        DailyStatPoint(
+            date=today.strftime("%Y%m%d"),
+            total_input_tokens=today_tokens["total_input_tokens"],
+            total_output_tokens=today_tokens["total_output_tokens"],
+            total_cost_usd=today_tokens["total_cost_usd"],
+            total_threads_created=today_threads,
+            total_sessions_created=today_sessions,
+        )
+    )
+
+    totals = DailyStatPoint(
+        date=today.strftime("%Y%m%d"),
+        total_input_tokens=sum(p.total_input_tokens for p in points),
+        total_output_tokens=sum(p.total_output_tokens for p in points),
+        total_cost_usd=sum(p.total_cost_usd for p in points),
+        total_threads_created=sum(p.total_threads_created for p in points),
+        total_sessions_created=sum(p.total_sessions_created for p in points),
+    )
+
+    model_rows = [m for row in historical for m in row.models]
+    model_rows.extend(today_tokens["models"])
+    models = _merge_model_stats(model_rows)
+
+    return DashboardStatsResponse(range_days=range_days, days=points, totals=totals, models=models)
 
 
 def _with_aggregate(summary: SessionSummary, aggregate: dict | None) -> SessionSummary:

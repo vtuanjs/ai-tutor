@@ -750,6 +750,13 @@ class DailyStatStore(Protocol):
 
     async def get(self, day: str) -> DailyStat | None: ...
 
+    async def list_range(self, start_day: str, end_day: str) -> Sequence[DailyStat]:
+        """Every `daily_stats` row with `date` in `[start_day, end_day]`
+        (both `YYYYMMDD`, inclusive), ordered oldest-first — the `/admin`
+        dashboard's source for every day except today, whose row doesn't
+        exist yet (the nightly job only computes a day once it's over)."""
+        ...
+
 
 class EvalCatalogStore(Protocol):
     """Contract for the DB catalog synced from source (`just sync-evals`):

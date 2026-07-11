@@ -124,6 +124,16 @@ async def get_trace_store_dep(
     return PostgresTraceStore(session)
 
 
+async def get_daily_stat_store_dep(
+    session: AsyncSession = Depends(get_session),
+) -> DailyStatStore:
+    """Request-scoped `DailyStatStore` for the `/admin` dashboard's historical
+    (pre-computed) days — ordinary `Depends(get_session)` shape, like
+    `get_trace_store_dep`. The nightly rollup job uses the `get_daily_stat_store`
+    context manager below instead, having no ambient request session."""
+    return PostgresDailyStatStore(session)
+
+
 async def get_eval_catalog_store_dep(
     session: AsyncSession = Depends(get_session),
 ) -> EvalCatalogStore:

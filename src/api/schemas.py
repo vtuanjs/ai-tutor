@@ -559,3 +559,40 @@ class SpanPage(BaseModel):
 
     items: list[SpanSummary]
     has_more: bool
+
+
+class DailyStatPoint(BaseModel):
+    """One day's totals for the `/admin` dashboard's time series — either a
+    pre-computed `daily_stats` row, or (for today) the same shape aggregated
+    live from `trace_spans`/`trace_sessions`/`chat_thread_owners`."""
+
+    date: str
+    total_input_tokens: int
+    total_output_tokens: int
+    total_cost_usd: float
+    total_threads_created: int
+    total_sessions_created: int
+
+
+class DashboardModelStat(BaseModel):
+    """One `"provider:model"`'s token/cost breakdown, summed across the
+    dashboard's selected date range."""
+
+    id: str
+    provider: str | None
+    model: str
+    input_tokens: int
+    output_tokens: int
+    cost_usd: float
+
+
+class DashboardStatsResponse(BaseModel):
+    """`/admin/stats` — chart 1's daily time series + range totals, and
+    chart 2's per-model breakdown, for a `range_days`-day window ending
+    today (UTC). `days` is oldest-first and always includes today, computed
+    live since the nightly job hasn't rolled it up yet."""
+
+    range_days: int
+    days: list[DailyStatPoint]
+    totals: DailyStatPoint
+    models: list[DashboardModelStat]

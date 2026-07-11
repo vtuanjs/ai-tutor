@@ -6,6 +6,7 @@ import RedirectIfAuthed from "./components/common/RedirectIfAuthed";
 import LoginPage from "./app/login/page";
 import TutorPage from "./app/tutor/page";
 import AdminLayout from "./app/admin/_ui/AdminLayout";
+import DashboardTab from "./app/admin/_ui/DashboardTab";
 import SpansTab from "./app/admin/_ui/SpansTab";
 import SessionsTab from "./app/admin/_ui/SessionsTab";
 import EvaluateTab from "./app/admin/_ui/EvaluateTab";
@@ -51,7 +52,8 @@ export default function App() {
             </RequireAuth>
           }
         >
-          <Route index element={<Navigate to="spans" replace />} />
+          <Route index element={<Navigate to="dashboard" replace />} />
+          <Route path="dashboard" element={<DashboardTab />} />
           <Route path="spans" element={<SpansTab />} />
           <Route path="thread" element={<SessionsTab />} />
           <Route path="thread/:threadId" element={<ThreadDetailPage />} />

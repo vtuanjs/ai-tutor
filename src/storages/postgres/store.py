@@ -1422,6 +1422,14 @@ class PostgresDailyStatStore:
     async def get(self, day: str) -> DailyStat | None:
         return await self._session.get(DailyStat, day)
 
+    async def list_range(self, start_day: str, end_day: str) -> Sequence[DailyStat]:
+        result = await self._session.exec(
+            select(DailyStat)
+            .where(DailyStat.date >= start_day, DailyStat.date <= end_day)
+            .order_by(DailyStat.date)
+        )
+        return result.all()
+
 
 class PostgresPromptCatalogStore:
     """`prompts` catalog — see `storages.interface.PromptCatalogStore`.

@@ -3,6 +3,7 @@ same boilerplate row."""
 
 from pkg.utils import uuid7
 from storages import (
+    DailyStat,
     ScoreType,
     SpanKind,
     ToolEscalation,
@@ -57,3 +58,19 @@ def make_trace_score(*, session_id: str, **overrides) -> TraceScore:
     }
     fields.update(overrides)
     return TraceScore(**fields)
+
+
+def make_daily_stat(*, date: str, **overrides) -> DailyStat:
+    """A `DailyStat` rollup row with sensible defaults — `date` (`YYYYMMDD`)
+    is required since it's the primary key and every test cares about it."""
+    fields = {
+        "date": date,
+        "total_input_tokens": 0,
+        "total_output_tokens": 0,
+        "total_cost_usd": 0.0,
+        "total_threads_created": 0,
+        "total_sessions_created": 0,
+        "models": [],
+    }
+    fields.update(overrides)
+    return DailyStat(**fields)
