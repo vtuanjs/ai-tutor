@@ -27,12 +27,25 @@ export default function RefreshControl({
 }) {
   // null = auto-refresh off; otherwise the selected interval in seconds.
   const [intervalSeconds, setIntervalSeconds] = useState<number | null>(null);
+  // Seconds left until the next tick — ticks every 1s so the button can show
+  // a live countdown rather than just a static interval label.
+  const [remaining, setRemaining] = useState<number | null>(null);
 
   useEffect(() => {
-    if (intervalSeconds === null || disabled) return;
+    if (intervalSeconds === null || disabled) {
+      setRemaining(null);
+      return;
+    }
+    setRemaining(intervalSeconds);
     const timer = setInterval(() => {
-      onRefresh();
-    }, intervalSeconds * 1000);
+      setRemaining((prev) => {
+        if (prev === null || prev <= 1) {
+          onRefresh();
+          return intervalSeconds;
+        }
+        return prev - 1;
+      });
+    }, 1000);
     return () => clearInterval(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [intervalSeconds, disabled]);
@@ -63,7 +76,7 @@ export default function RefreshControl({
         danger={autoRefreshing}
         type={autoRefreshing ? "primary" : "default"}
       >
-        {autoRefreshing ? `Stop (${intervalSeconds}s)` : "Refresh"}
+        {autoRefreshing ? `Stop (${remaining}s)` : "Refresh"}
       </Button>
       <Dropdown
         trigger={["click"]}
