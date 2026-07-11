@@ -697,8 +697,10 @@ class DailyStat(SQLModel, table=True):
     the archiver's own partition-day encoding (`trace_spans_p<YYYYMMDD>`)
     uses the same string shape. `models` is a JSON list of per-
     `"provider:model"` breakdowns (`{"id", "provider", "model",
-    "input_tokens", "output_tokens", "cost_usd"}`) — no separate table since
-    it's small and always read as a unit with its parent day."""
+    "input_tokens", "output_tokens", "cost_usd", "success_calls",
+    "error_calls"}` — the latter two counting `MODEL_ATTEMPT` spans by
+    `TraceSpan.outcome`) — no separate table since it's small and always
+    read as a unit with its parent day."""
 
     __tablename__ = "daily_stats"
 

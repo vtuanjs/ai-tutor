@@ -177,6 +177,8 @@ export interface DashboardModelStat {
   input_tokens: number;
   output_tokens: number;
   cost_usd: number;
+  success_calls: number;
+  error_calls: number;
 }
 
 export interface DashboardStatsResponse {

@@ -575,8 +575,10 @@ class DailyStatPoint(BaseModel):
 
 
 class DashboardModelStat(BaseModel):
-    """One `"provider:model"`'s token/cost breakdown, summed across the
-    dashboard's selected date range."""
+    """One `"provider:model"`'s token/cost/call breakdown, summed across the
+    dashboard's selected date range. `success_calls`/`error_calls` count
+    `MODEL_ATTEMPT` spans by `TraceSpan.outcome` (`"success"` vs.
+    anything else)."""
 
     id: str
     provider: str | None
@@ -584,6 +586,8 @@ class DashboardModelStat(BaseModel):
     input_tokens: int
     output_tokens: int
     cost_usd: float
+    success_calls: int
+    error_calls: int
 
 
 class DashboardStatsResponse(BaseModel):

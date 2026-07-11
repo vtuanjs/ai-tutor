@@ -359,10 +359,24 @@ class TestAggregateTokensForRange:
                     kind=SpanKind.MODEL_ATTEMPT,
                     model_id="openrouter:openai/gpt-4o",
                     provider="openrouter",
+                    outcome="success",
                     input_tokens=100,
                     output_tokens=20,
                     cost_usd=0.002,
                     started_at=datetime(2026, 6, 1, 5, 0, 0),
+                ),
+                TraceSpan(
+                    id="span-a2",
+                    session_id=session.id,
+                    name="openrouter:openai/gpt-4o",
+                    kind=SpanKind.MODEL_ATTEMPT,
+                    model_id="openrouter:openai/gpt-4o",
+                    provider="openrouter",
+                    outcome="failure",
+                    input_tokens=0,
+                    output_tokens=0,
+                    cost_usd=0.0,
+                    started_at=datetime(2026, 6, 1, 5, 30, 0),
                 ),
                 TraceSpan(
                     id="span-b",
@@ -371,6 +385,7 @@ class TestAggregateTokensForRange:
                     kind=SpanKind.MODEL_ATTEMPT,
                     model_id="groq:llama-3.1-8b",
                     provider="groq",
+                    outcome="success",
                     input_tokens=50,
                     output_tokens=10,
                     cost_usd=0.0,
@@ -402,8 +417,12 @@ class TestAggregateTokensForRange:
             "input_tokens": 100,
             "output_tokens": 20,
             "cost_usd": pytest.approx(0.002),
+            "success_calls": 1,
+            "error_calls": 1,
         }
         assert models["groq:llama-3.1-8b"]["input_tokens"] == 50
+        assert models["groq:llama-3.1-8b"]["success_calls"] == 1
+        assert models["groq:llama-3.1-8b"]["error_calls"] == 0
 
     async def test_excludes_spans_outside_range(self, sessions, traces):
         session = await _new_session(sessions)

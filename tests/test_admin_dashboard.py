@@ -102,6 +102,7 @@ async def test_dashboard_stats_unions_historical_daily_stats_with_live_today(
         kind="MODEL_ATTEMPT",
         model_id="openrouter:openai/gpt-4o",
         provider="openrouter",
+        outcome="success",
         input_tokens=10,
         output_tokens=5,
         cost_usd=0.002,
@@ -130,6 +131,11 @@ async def test_dashboard_stats_unions_historical_daily_stats_with_live_today(
     assert model["input_tokens"] == 110
     assert model["output_tokens"] == 55
     assert model["cost_usd"] == pytest.approx(0.012)
+    # The seeded historical `daily_stats` row predates success_calls/error_calls
+    # and carries neither key — only today's live span (outcome="success")
+    # contributes to the merged total.
+    assert model["success_calls"] == 1
+    assert model["error_calls"] == 0
 
 
 async def test_dashboard_stats_30d_range(client, admin_headers):

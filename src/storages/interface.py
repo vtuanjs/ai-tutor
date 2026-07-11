@@ -733,8 +733,11 @@ class TraceStore(Protocol):
         `{"total_input_tokens": int, "total_output_tokens": int,
         "total_cost_usd": float, "models": [{"model_id": str,
         "provider": str | None, "input_tokens": int, "output_tokens": int,
-        "cost_usd": float}, ...]}` — zeros/empty list when no span in range
-        carries a `model_id`."""
+        "cost_usd": float, "success_calls": int, "error_calls": int}, ...]}`
+        — zeros/empty list when no span in range carries a `model_id`.
+        `success_calls`/`error_calls` count spans by `TraceSpan.outcome`
+        (`"success"` vs. anything else — `"failure"`/`"skipped_circuit_open"`);
+        a span with no `outcome` set counts toward neither."""
         ...
 
 

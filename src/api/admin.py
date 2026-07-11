@@ -686,9 +686,12 @@ async def get_eval_case_history(
 def _merge_model_stats(rows: list[dict]) -> list[DashboardModelStat]:
     """Sums per-`"provider:model"` breakdowns (each shaped like
     `TraceStore.aggregate_tokens_for_range`'s `models` list / `DailyStat.models`,
-    both `{"id", "provider", "model", "input_tokens", "output_tokens",
-    "cost_usd"}`) across every day in the dashboard's range, keyed on `id` —
-    the same model can appear once per historical day plus once for today."""
+    all `{"id", "provider", "model", "input_tokens", "output_tokens",
+    "cost_usd", "success_calls", "error_calls"}`) across every day in the
+    dashboard's range, keyed on `id` — the same model can appear once per
+    historical day plus once for today. `.get(..., 0)` on the call counts
+    tolerates pre-existing `daily_stats` rows computed before those two keys
+    existed."""
     merged: dict[str, DashboardModelStat] = {}
     for row in rows:
         model_id = row["id"]
@@ -701,11 +704,15 @@ def _merge_model_stats(rows: list[dict]) -> list[DashboardModelStat]:
                 input_tokens=row["input_tokens"],
                 output_tokens=row["output_tokens"],
                 cost_usd=row["cost_usd"],
+                success_calls=row.get("success_calls", 0),
+                error_calls=row.get("error_calls", 0),
             )
         else:
             existing.input_tokens += row["input_tokens"]
             existing.output_tokens += row["output_tokens"]
             existing.cost_usd += row["cost_usd"]
+            existing.success_calls += row.get("success_calls", 0)
+            existing.error_calls += row.get("error_calls", 0)
     return sorted(merged.values(), key=lambda m: m.cost_usd, reverse=True)
 
 

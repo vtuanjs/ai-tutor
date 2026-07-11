@@ -1371,6 +1371,8 @@ class PostgresTraceStore:
             sa.func.coalesce(sa.func.sum(TraceSpan.input_tokens), 0),
             sa.func.coalesce(sa.func.sum(TraceSpan.output_tokens), 0),
             sa.func.coalesce(sa.func.sum(TraceSpan.cost_usd), 0.0),
+            sa.func.coalesce(sa.func.sum(sa.case((TraceSpan.outcome == "success", 1), else_=0)), 0),
+            sa.func.coalesce(sa.func.sum(sa.case((TraceSpan.outcome != "success", 1), else_=0)), 0),
         ).where(
             TraceSpan.started_at >= started_after,
             TraceSpan.started_at < started_before,
@@ -1387,8 +1389,10 @@ class PostgresTraceStore:
                 "input_tokens": input_tokens,
                 "output_tokens": output_tokens,
                 "cost_usd": cost_usd,
+                "success_calls": success_calls,
+                "error_calls": error_calls,
             }
-            for model_id, provider, input_tokens, output_tokens, cost_usd in rows
+            for model_id, provider, input_tokens, output_tokens, cost_usd, success_calls, error_calls in rows
         ]
         return {
             "total_input_tokens": sum(m["input_tokens"] for m in models),

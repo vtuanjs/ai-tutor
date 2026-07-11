@@ -21,6 +21,8 @@ import type { DailyStatPoint, DashboardModelStat, DashboardRange } from "../../.
 const COLOR_PRIMARY = "#5b8def";
 const COLOR_SECONDARY = "#f2b84b";
 const COLOR_COST = "#36cfc9";
+const COLOR_SUCCESS = "#73d13d";
+const COLOR_ERROR = "#ff7875";
 
 // recharts' Tooltip/hover-cursor default to a light/white fill — invisible
 // against this app's fixed dark theme (main.tsx's darkAlgorithm) — so every
@@ -111,6 +113,20 @@ function ModelBreakdownTable({ models }: { models: DashboardModelStat[] }) {
       dataIndex: "output_tokens",
       width: 130,
       render: (v: number) => formatTokens(v),
+    },
+    {
+      title: "Success calls",
+      dataIndex: "success_calls",
+      width: 120,
+      render: (v: number) => <span style={{ color: COLOR_SUCCESS }}>{formatTokens(v)}</span>,
+    },
+    {
+      title: "Error calls",
+      dataIndex: "error_calls",
+      width: 120,
+      render: (v: number) => (
+        <span style={{ color: v > 0 ? COLOR_ERROR : undefined }}>{formatTokens(v)}</span>
+      ),
     },
     {
       title: "Cost",
