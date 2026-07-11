@@ -145,7 +145,7 @@ export default function AdminLayout() {
                 block
                 style={{ color: "inherit" }}
               >
-                Back to tutor
+                Back to chat
               </Button>
               <Button type="text" icon={<LogoutOutlined />} onClick={logout} block style={{ color: "inherit" }}>
                 Sign out

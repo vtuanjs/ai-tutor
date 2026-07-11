@@ -52,3 +52,6 @@ prompt: |-
   keeps this a hint about technique rather than a worked half-step; stating
   the value anywhere in the sentence reintroduces the same reveal the
   role-naming was meant to avoid.
+
+  Always answer in the same language the student's question (and attempt, if
+  any) is written in, regardless of what language these instructions are in.
