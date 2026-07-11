@@ -151,6 +151,15 @@ Web UI: React + [Ant Design](https://ant.design/) in `web/`, own process (never 
 | `GET /admin/evals/models` | *(admin)* selectable `"provider:model"` ids, sourced from `ai_gateway` |
 | `POST /admin/evals/runs` | *(admin)* `{suite_id, model?, judge_model?, case_ids?}` → 202, queued as one Celery task per case (`just eval-worker`) |
 | `GET /admin/evals/runs` / `/runs/{id}` | *(admin)* run history / one run's aggregates + per-case results |
+| `GET /admin/ai-gateway/circuit-breakers` | *(admin)* per-model state/failure_count/opened_at/recovery_seconds |
+| `POST /admin/ai-gateway/circuit-breakers/{model_id}/reset` | *(admin)* force a tripped breaker CLOSED → 204 (404 unknown model) |
+| `GET /admin/ai-gateway/kv-cache` | *(admin)* `?cursor=&count=` SCAN page of the Redis reply cache (503 if unconfigured) |
+| `DELETE /admin/ai-gateway/kv-cache/{key}` | *(admin)* revoke one cached reply → 204 |
+| `POST /admin/ai-gateway/kv-cache/clear` | *(admin)* revoke every cached reply → 204 |
+| `GET /admin/ai-gateway/semantic-cache` | *(admin)* `?namespace=&limit=&offset=` filterable page |
+| `GET /admin/ai-gateway/semantic-cache/{id}` | *(admin)* full cached payload |
+| `DELETE /admin/ai-gateway/semantic-cache/{id}` | *(admin)* revoke one entry → 204 |
+| `POST /admin/ai-gateway/semantic-cache/clear` | *(admin)* `?namespace=` revoke every entry (optionally scoped) → 204 |
 | `POST /files` | *(auth)* multipart image upload (type/size per `UploadSettings`) → `{path: "/files/<key>"}` |
 | `GET /files/{key}` | *(auth)* streams the image (404 if missing/not owned) |
 | `POST /tutor/hints` | *(auth)* `{question, student_attempt, image_path?, grade?, school?}` → progressive hints (no answer) |

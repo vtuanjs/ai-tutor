@@ -40,6 +40,7 @@ from storages.postgres import (
     PostgresFewShotExampleStore,
     PostgresPromptCatalogStore,
     PostgresRefreshTokenStore,
+    PostgresSemanticCacheStore,
     PostgresSessionStore,
     PostgresToolCatalogStore,
     PostgresToolDomainCatalogStore,
@@ -86,6 +87,17 @@ async def get_escalation_store_dep(
     the `get_escalation_store` async context manager below, which exists for
     the CLI where there's no ambient request session to inject."""
     return PostgresEscalationStore(session)
+
+
+async def get_embedding_cache_store_dep(
+    session: AsyncSession = Depends(get_session),
+) -> EmbeddingCacheStore:
+    """Request-scoped `EmbeddingCacheStore` for the `/admin` AI Gateway
+    Semantic Cache panel — builds `PostgresSemanticCacheStore` directly
+    (not the self-session-opening `PostgresEmbeddingCacheStore` wrapper
+    `get_embedding_cache_store` below returns), same ordinary
+    `Depends(get_session)` shape as `get_escalation_store_dep`."""
+    return PostgresSemanticCacheStore(session)
 
 
 async def get_session_store_dep(

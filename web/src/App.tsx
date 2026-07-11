@@ -13,6 +13,9 @@ import PromptsTab from "./app/admin/_ui/PromptsTab";
 import FewShotExamplesTab from "./app/admin/_ui/FewShotExamplesTab";
 import ToolsTab from "./app/admin/_ui/ToolsTab";
 import ToolDomainsTab from "./app/admin/_ui/ToolDomainsTab";
+import CircuitBreakersTab from "./app/admin/_ui/CircuitBreakersTab";
+import KvCacheTab from "./app/admin/_ui/KvCacheTab";
+import SemanticCacheTab from "./app/admin/_ui/SemanticCacheTab";
 import EscalationDetailPage from "./app/admin/escalations/detail/page";
 import ThreadDetailPage from "./app/admin/sessions/thread/page";
 import { initAuth } from "./lib/auth";
@@ -47,6 +50,9 @@ export default function App() {
           <Route path="few-shot-examples" element={<FewShotExamplesTab />} />
           <Route path="tools" element={<ToolsTab />} />
           <Route path="tool-domains" element={<ToolDomainsTab />} />
+          <Route path="ai-gateway/circuit-breakers" element={<CircuitBreakersTab />} />
+          <Route path="ai-gateway/kv-cache" element={<KvCacheTab />} />
+          <Route path="ai-gateway/semantic-cache" element={<SemanticCacheTab />} />
         </Route>
         <Route
           path="/*"

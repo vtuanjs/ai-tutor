@@ -27,6 +27,7 @@ from storages.postgres.models import (
     ExampleOutputField,
     FewShotExample,
     RefreshToken,
+    SemanticCacheEntry,
     SpanKind,
     SyncedPrompt,
     ToolEscalation,
@@ -37,6 +38,7 @@ from storages.postgres.models import (
     UploadedFile,
     User,
 )
+from storages.redis.store import KVCacheEntry
 
 
 class UserStore(Protocol):
@@ -141,6 +143,22 @@ class ChatCacheStore(Protocol):
         schema: type[BaseModel] | None = None,
     ) -> None: ...
 
+    async def list_entries(self, *, cursor: int, count: int) -> tuple[list[KVCacheEntry], int]:
+        """Admin-only browse of cached entries via a `SCAN` cursor (never
+        `KEYS`, to stay safe against a large keyspace in production) —
+        `next_cursor == 0` means the scan is complete. `count` is a hint to
+        the backend, not an exact page size."""
+        ...
+
+    async def delete_entry(self, key: str) -> bool:
+        """Revoke a single cached reply. Returns False if `key` didn't
+        exist."""
+        ...
+
+    async def clear_all(self) -> int:
+        """Revoke every cached reply. Returns the number of keys deleted."""
+        ...
+
 
 class CircuitBreakerStore(Protocol):
     """Contract for persisting per-model circuit breaker state — same method
@@ -197,6 +215,27 @@ class EmbeddingCacheStore(Protocol):
     ) -> None: ...
 
     async def delete_by_ref(self, source_ref: str) -> None: ...
+
+    async def list_entries(
+        self, *, namespace: str | None, limit: int, offset: int
+    ) -> tuple[Sequence[SemanticCacheEntry], bool]:
+        """Paginated, namespace-filterable browse of the whole cache for
+        `/admin`'s Semantic Cache list — distinct from `find_similar`
+        (namespace-scoped, embedding-ranked, single best match). Newest
+        first."""
+        ...
+
+    async def get_entry(self, entry_id: str) -> SemanticCacheEntry | None: ...
+
+    async def delete_entry(self, entry_id: str) -> bool:
+        """Revoke a single cached entry. Returns False if `entry_id` didn't
+        exist."""
+        ...
+
+    async def clear_all(self, *, namespace: str | None) -> int:
+        """Revoke every cached entry, optionally scoped to one `namespace`.
+        Returns the number of rows deleted."""
+        ...
 
 
 class ToolCatalogStore(Protocol):

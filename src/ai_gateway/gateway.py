@@ -33,7 +33,13 @@ from langchain_core.messages import AIMessage, AIMessageChunk, BaseMessage
 from pydantic import BaseModel
 
 from ai_gateway.cache import KVCache
-from ai_gateway.circuit_breaker import CircuitBreaker, CircuitBreakerStore, CircuitOpenError
+from ai_gateway.circuit_breaker import (
+    BreakerDetail,
+    CircuitBreaker,
+    CircuitBreakerStore,
+    CircuitOpenError,
+    CircuitState,
+)
 from ai_gateway.client_factory import build_chat_model, parse_provider, structured_output_method
 from ai_gateway.errors import AllProvidersFailedError
 from ai_gateway.message_utils import (
@@ -407,6 +413,50 @@ class AIGateway:
         would otherwise still succeed.
         """
         return {name: breaker.state.value for name, breaker in self._breakers.items()}
+
+    def breaker_details(self, model_ids: Sequence[str] | None = None) -> list[BreakerDetail]:
+        """Per-model breaker detail (state, failure_count, opened_at,
+        recovery_seconds) for the `/admin` AI Gateway panel — `breaker_states`
+        stays the minimal shape `/health` already relies on.
+
+        `model_ids` (e.g. `ai_gateway.settings.known_model_ids()`), when
+        given, backfills a default CLOSED entry for every id with no
+        `CircuitBreaker` yet — one hasn't been constructed until a model's
+        first call (`_breaker`) — so the panel lists every model this app's
+        chains can use, not just the ones this process happened to attempt.
+        Ids already in `self._breakers` use their real state instead."""
+        details = {
+            name: BreakerDetail(
+                model_id=name,
+                state=breaker.state.value,
+                failure_count=breaker.failure_count,
+                opened_at=breaker.opened_at or None,
+                recovery_seconds=breaker.recovery_seconds,
+            )
+            for name, breaker in self._breakers.items()
+        }
+        for model_id in model_ids or ():
+            details.setdefault(
+                model_id,
+                BreakerDetail(
+                    model_id=model_id,
+                    state=CircuitState.CLOSED.value,
+                    failure_count=0,
+                    opened_at=None,
+                    recovery_seconds=self._settings.circuit_recovery_seconds,
+                ),
+            )
+        return sorted(details.values(), key=lambda d: d.model_id)
+
+    async def reset_breaker(self, model_id: str) -> bool:
+        """Force a tripped breaker CLOSED again (admin action). Returns False
+        if this process has never seen a call for `model_id` — nothing to
+        reset."""
+        breaker = self._breakers.get(model_id)
+        if breaker is None:
+            return False
+        await breaker.force_close()
+        return True
 
     # -- internals -----------------------------------------------------------
 

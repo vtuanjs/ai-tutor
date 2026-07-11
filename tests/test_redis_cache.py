@@ -26,6 +26,25 @@ class FakeRedisClient:
         self._data[key] = value.encode() if isinstance(value, str) else value
         self.set_calls.append((key, ex))
 
+    async def scan(self, cursor: int, *, match: str, count: int):
+        # Single-pass fake: ignores `cursor`/`count` pagination and always
+        # returns every matching key with a terminal cursor of 0 — enough to
+        # exercise `list_entries`/`clear_all` without reimplementing Redis's
+        # real cursor semantics.
+        prefix = match.rstrip("*")
+        return 0, [k for k in self._data if k.startswith(prefix)]
+
+    async def ttl(self, key: str) -> int:
+        return -1 if key in self._data else -2
+
+    async def delete(self, *keys: str) -> int:
+        deleted = 0
+        for key in keys:
+            if key in self._data:
+                del self._data[key]
+                deleted += 1
+        return deleted
+
 
 async def test_miss_on_empty_cache():
     store = RedisChatCacheStore(FakeRedisClient(), ttl_seconds=60)
@@ -129,6 +148,59 @@ def test_get_chat_cache_store_enabled_with_url(monkeypatch):
     monkeypatch.setattr(providers, "get_redis_client", lambda: FakeRedisClient())
     store = providers.get_chat_cache_store()
     assert isinstance(store, RedisChatCacheStore)
+
+
+async def test_list_entries_returns_readable_previews():
+    client = FakeRedisClient()
+    store = RedisChatCacheStore(client, ttl_seconds=60)
+    await store.set("hi", AIMessage(content="hello"), model_chain=["m"], temperature=0.0)
+
+    entries, next_cursor = await store.list_entries(cursor=0, count=10)
+
+    assert next_cursor == 0
+    assert len(entries) == 1
+    assert entries[0].key.startswith("chat_cache:")
+    assert entries[0].value_preview == "hello"
+    assert entries[0].ttl_seconds is None  # FakeRedisClient.ttl reports "no expiry"
+
+
+async def test_list_entries_ignores_non_kv_cache_keys():
+    client = FakeRedisClient()
+    client._data["circuit_breaker:openai:gpt-4o-mini"] = b'{"state": "open"}'
+    store = RedisChatCacheStore(client, ttl_seconds=60)
+    await store.set("hi", AIMessage(content="hello"), model_chain=["m"], temperature=0.0)
+
+    entries, _ = await store.list_entries(cursor=0, count=10)
+
+    assert len(entries) == 1
+    assert entries[0].key.startswith("chat_cache:")
+
+
+async def test_delete_entry_removes_key_and_reports_existence():
+    client = FakeRedisClient()
+    store = RedisChatCacheStore(client, ttl_seconds=60)
+    await store.set("hi", AIMessage(content="hello"), model_chain=["m"], temperature=0.0)
+    entries, _ = await store.list_entries(cursor=0, count=10)
+    key = entries[0].key
+
+    assert await store.delete_entry(key) is True
+    assert await store.delete_entry(key) is False
+    assert await store.get("hi", model_chain=["m"], temperature=0.0) is None
+
+
+async def test_clear_all_removes_every_kv_cache_entry():
+    client = FakeRedisClient()
+    client._data["circuit_breaker:m"] = b'{"state": "closed"}'
+    store = RedisChatCacheStore(client, ttl_seconds=60)
+    await store.set("hi", AIMessage(content="a"), model_chain=["m"], temperature=0.0)
+    await store.set("bye", AIMessage(content="b"), model_chain=["m"], temperature=0.0)
+
+    deleted = await store.clear_all()
+
+    assert deleted == 2
+    assert "circuit_breaker:m" in client._data  # untouched
+    entries, _ = await store.list_entries(cursor=0, count=10)
+    assert entries == []
 
 
 async def test_circuit_breaker_miss_when_never_set():

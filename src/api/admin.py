@@ -1,22 +1,31 @@
 """Admin-only REST surface for reviewing the `tool_escalations` audit trail
 (`tools.escalation`), running golden-set evals (`evals`),
 browsing OTel sessions/traces (`observability.otel`, ADR 0008),
-and browsing the synced prompt catalog (`prompts.catalog`, ADR 0009 — read-only,
-`data/prompts/*.yaml` stays the runtime source of truth)
-from the dashboard. Every route is gated by `auth.get_current_admin`, so only
-an `ADMIN` account reaches it; the web `/admin` area (`web/src/app/admin`) is
-the primary client. Thin Depends-wiring over `storages` Protocols, same shape
-throughout `api` — no business logic beyond mapping ORM rows to the
-wire schemas and translating the not-found / duplicate-name cases to HTTP.
+browsing the synced prompt catalog (`prompts.catalog`, ADR 0009 — read-only,
+`data/prompts/*.yaml` stays the runtime source of truth), and inspecting/
+revoking the gateway's runtime state (circuit breakers, the Redis KV cache,
+the Postgres semantic cache) from the dashboard. Every route is gated by
+`auth.get_current_admin`, so only an `ADMIN` account reaches it; the web
+`/admin` area (`web/src/app/admin`) is the primary client. Thin Depends-wiring
+over `storages` Protocols (and, for circuit breakers, the `AIGateway`
+singleton itself — same direct `ai_gateway.gateway.get_gateway()` call
+`api.platform`'s `/health` already makes), same shape throughout `api` — no
+business logic beyond mapping ORM rows/gateway state to the wire schemas and
+translating the not-found / duplicate-name cases to HTTP.
 """
 
+import json
+from datetime import datetime
 from typing import Sequence
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.exc import IntegrityError
 
+from ai_gateway.gateway import get_gateway
 from ai_gateway.settings import known_model_ids
 from api.schemas import (
+    CircuitBreakerListResponse,
+    CircuitBreakerSummary,
     EscalationDetail,
     EscalationPage,
     EscalationSummary,
@@ -35,9 +44,14 @@ from api.schemas import (
     FewShotExampleDetail,
     FewShotExamplePage,
     FewShotExampleSummary,
+    KVCacheEntrySummary,
+    KVCachePage,
     PromptDetail,
     PromptSummary,
     ScoreSummary,
+    SemanticCacheEntryDetail,
+    SemanticCacheEntryPage,
+    SemanticCacheEntrySummary,
     SessionDetail,
     SessionPage,
     SessionSummary,
@@ -58,6 +72,7 @@ from evals.tasks import reconcile_eval_run, run_eval_case_task
 from auth import get_current_admin
 from pkg.utils import naive_utcnow, uuid7
 from storages import (
+    EmbeddingCacheStore,
     EscalationStatus,
     EscalationStore,
     EvalCatalogStore,
@@ -65,6 +80,7 @@ from storages import (
     EvalRunStore,
     FewShotExampleStore,
     PromptCatalogStore,
+    SemanticCacheEntry,
     SessionStore,
     SpanKind,
     ToolCatalogStore,
@@ -75,6 +91,8 @@ from storages import (
     TraceStore,
     User,
     UserStore,
+    get_chat_cache_store,
+    get_embedding_cache_store_dep,
     get_escalation_store_dep,
     get_eval_catalog_store_dep,
     get_eval_run_store_dep,
@@ -101,6 +119,14 @@ _SESSION_NOT_FOUND = HTTPException(status.HTTP_404_NOT_FOUND, detail="Session no
 _TOOL_NOT_FOUND = HTTPException(status.HTTP_404_NOT_FOUND, detail="Tool not found")
 _TOOL_DOMAIN_NOT_FOUND = HTTPException(status.HTTP_404_NOT_FOUND, detail="Tool domain not found")
 _EXAMPLE_NOT_FOUND = HTTPException(status.HTTP_404_NOT_FOUND, detail="Few-shot example not found")
+_BREAKER_NOT_FOUND = HTTPException(status.HTTP_404_NOT_FOUND, detail="Circuit breaker not found")
+_KV_CACHE_UNAVAILABLE = HTTPException(
+    status.HTTP_503_SERVICE_UNAVAILABLE, detail="KV cache is not configured (REDIS_URL unset)"
+)
+_KV_ENTRY_NOT_FOUND = HTTPException(status.HTTP_404_NOT_FOUND, detail="KV cache entry not found")
+_SEMANTIC_ENTRY_NOT_FOUND = HTTPException(
+    status.HTTP_404_NOT_FOUND, detail="Semantic cache entry not found"
+)
 
 # Default page size for the admin escalation list, mirroring
 # `service.DEFAULT_THREAD_LIST_LIMIT`'s role for the chat sidebar.
@@ -111,6 +137,11 @@ DEFAULT_SESSION_LIST_LIMIT = 20
 DEFAULT_SPAN_LIST_LIMIT = 50
 DEFAULT_TOOL_LIST_LIMIT = 50
 DEFAULT_EXAMPLE_LIST_LIMIT = 20
+DEFAULT_KV_CACHE_SCAN_COUNT = 20
+DEFAULT_SEMANTIC_CACHE_LIST_LIMIT = 20
+# `SemanticCacheEntrySummary.payload_preview` truncation — admin browsing
+# only, never round-tripped back into a cache read.
+SEMANTIC_CACHE_PAYLOAD_PREVIEW_MAX_CHARS = 300
 
 
 def _to_detail(row: ToolEscalation) -> EscalationDetail:
@@ -597,3 +628,116 @@ async def list_spans(
     rows, has_more = await trace_store.list_spans(kind=kind, limit=limit, offset=offset)
     items = [SpanSummary.model_validate(row, from_attributes=True) for row in rows]
     return SpanPage(items=items, has_more=has_more)
+
+
+@router.get("/ai-gateway/circuit-breakers", response_model=CircuitBreakerListResponse)
+async def list_circuit_breakers() -> CircuitBreakerListResponse:
+    items = [
+        CircuitBreakerSummary(
+            model_id=detail.model_id,
+            state=detail.state,
+            failure_count=detail.failure_count,
+            opened_at=datetime.fromtimestamp(detail.opened_at) if detail.opened_at else None,
+            recovery_seconds=detail.recovery_seconds,
+        )
+        for detail in get_gateway().breaker_details(known_model_ids())
+    ]
+    return CircuitBreakerListResponse(items=items)
+
+
+@router.post(
+    "/ai-gateway/circuit-breakers/{model_id}/reset", status_code=status.HTTP_204_NO_CONTENT
+)
+async def reset_circuit_breaker(model_id: str) -> None:
+    reset = await get_gateway().reset_breaker(model_id)
+    if not reset:
+        raise _BREAKER_NOT_FOUND
+
+
+@router.get("/ai-gateway/kv-cache", response_model=KVCachePage)
+async def list_kv_cache_entries(
+    cursor: int = Query(0, ge=0),
+    count: int = Query(DEFAULT_KV_CACHE_SCAN_COUNT, ge=1, le=200),
+) -> KVCachePage:
+    store = get_chat_cache_store()
+    if store is None:
+        raise _KV_CACHE_UNAVAILABLE
+    entries, next_cursor = await store.list_entries(cursor=cursor, count=count)
+    items = [
+        KVCacheEntrySummary(key=e.key, value_preview=e.value_preview, ttl_seconds=e.ttl_seconds)
+        for e in entries
+    ]
+    return KVCachePage(items=items, next_cursor=next_cursor)
+
+
+@router.delete("/ai-gateway/kv-cache/{key}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_kv_cache_entry(key: str) -> None:
+    store = get_chat_cache_store()
+    if store is None:
+        raise _KV_CACHE_UNAVAILABLE
+    deleted = await store.delete_entry(key)
+    if not deleted:
+        raise _KV_ENTRY_NOT_FOUND
+
+
+@router.post("/ai-gateway/kv-cache/clear", status_code=status.HTTP_204_NO_CONTENT)
+async def clear_kv_cache() -> None:
+    store = get_chat_cache_store()
+    if store is None:
+        raise _KV_CACHE_UNAVAILABLE
+    await store.clear_all()
+
+
+def _semantic_entry_summary(row: SemanticCacheEntry) -> SemanticCacheEntrySummary:
+    preview = json.dumps(row.payload)[:SEMANTIC_CACHE_PAYLOAD_PREVIEW_MAX_CHARS]
+    return SemanticCacheEntrySummary(
+        id=row.id,
+        namespace=row.namespace,
+        source_ref=row.source_ref,
+        created_at=row.created_at,
+        payload_preview=preview,
+    )
+
+
+@router.get("/ai-gateway/semantic-cache", response_model=SemanticCacheEntryPage)
+async def list_semantic_cache_entries(
+    namespace: str | None = Query(None),
+    limit: int = Query(DEFAULT_SEMANTIC_CACHE_LIST_LIMIT, ge=1, le=100),
+    offset: int = Query(0, ge=0),
+    store: EmbeddingCacheStore = Depends(get_embedding_cache_store_dep),
+) -> SemanticCacheEntryPage:
+    rows, has_more = await store.list_entries(namespace=namespace, limit=limit, offset=offset)
+    items = [_semantic_entry_summary(row) for row in rows]
+    return SemanticCacheEntryPage(items=items, has_more=has_more)
+
+
+@router.get("/ai-gateway/semantic-cache/{entry_id}", response_model=SemanticCacheEntryDetail)
+async def get_semantic_cache_entry(
+    entry_id: str,
+    store: EmbeddingCacheStore = Depends(get_embedding_cache_store_dep),
+) -> SemanticCacheEntryDetail:
+    row = await store.get_entry(entry_id)
+    if row is None:
+        raise _SEMANTIC_ENTRY_NOT_FOUND
+    return SemanticCacheEntryDetail(
+        **_semantic_entry_summary(row).model_dump(),
+        payload=row.payload,
+    )
+
+
+@router.delete("/ai-gateway/semantic-cache/{entry_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_semantic_cache_entry(
+    entry_id: str,
+    store: EmbeddingCacheStore = Depends(get_embedding_cache_store_dep),
+) -> None:
+    deleted = await store.delete_entry(entry_id)
+    if not deleted:
+        raise _SEMANTIC_ENTRY_NOT_FOUND
+
+
+@router.post("/ai-gateway/semantic-cache/clear", status_code=status.HTTP_204_NO_CONTENT)
+async def clear_semantic_cache(
+    namespace: str | None = Query(None),
+    store: EmbeddingCacheStore = Depends(get_embedding_cache_store_dep),
+) -> None:
+    await store.clear_all(namespace=namespace)

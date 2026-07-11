@@ -9,8 +9,10 @@ means "this exact call was already answered" — no similarity matching, no
 risk of serving a plausible-but-wrong answer for a slightly different
 question."""
 
+import asyncio
 import hashlib
 import json
+from dataclasses import dataclass
 from typing import Any, Sequence
 
 from langchain_core.messages import AIMessage, BaseMessage
@@ -21,6 +23,37 @@ from redis.asyncio import Redis
 # a structured (schema) reply, which round-trip back differently in `get`.
 _KIND_TEXT = "text"
 _KIND_SCHEMA = "schema"
+
+# Truncation length for `KVCacheEntry.value_preview` — admin browsing only,
+# never round-tripped back into `get`.
+_VALUE_PREVIEW_MAX_CHARS = 500
+
+
+@dataclass
+class KVCacheEntry:
+    """One `RedisChatCacheStore` entry as browsed from `/admin` — `key` is
+    the opaque content-hash cache key; `value_preview` is the decoded,
+    truncated cached reply (readable, unlike the key) and `ttl_seconds` is
+    `None` when the backend reports no expiry set on the key."""
+
+    key: str
+    value_preview: str
+    ttl_seconds: int | None
+
+
+def _value_preview(raw: bytes | str) -> str:
+    text = raw if isinstance(raw, str) else raw.decode(errors="replace")
+    try:
+        payload = json.loads(text)
+    except ValueError:
+        payload = text
+    else:
+        content = (
+            payload.get("content") if payload.get("kind") == _KIND_TEXT else payload.get("data")
+        )
+        payload = content if content is not None else payload
+    rendered = payload if isinstance(payload, str) else json.dumps(payload)
+    return rendered[:_VALUE_PREVIEW_MAX_CHARS]
 
 
 def _canonical_messages(messages: Sequence[BaseMessage] | str) -> str | list[dict[str, Any]]:
@@ -85,6 +118,36 @@ class RedisChatCacheStore:
             payload = {"kind": _KIND_SCHEMA, "data": reply.model_dump(mode="json")}
         key = _cache_key(messages, model_chain, temperature, schema)
         await self._client.set(key, json.dumps(payload), ex=self._ttl_seconds)
+
+    async def list_entries(self, *, cursor: int, count: int) -> tuple[list[KVCacheEntry], int]:
+        next_cursor, keys = await self._client.scan(cursor, match="chat_cache:*", count=count)
+        entries = []
+        for key in keys:
+            raw, ttl = await asyncio.gather(self._client.get(key), self._client.ttl(key))
+            if raw is None:
+                continue
+            entries.append(
+                KVCacheEntry(
+                    key=key if isinstance(key, str) else key.decode(),
+                    value_preview=_value_preview(raw),
+                    ttl_seconds=ttl if ttl is not None and ttl >= 0 else None,
+                )
+            )
+        return entries, next_cursor
+
+    async def delete_entry(self, key: str) -> bool:
+        return bool(await self._client.delete(key))
+
+    async def clear_all(self) -> int:
+        deleted = 0
+        cursor = 0
+        while True:
+            cursor, keys = await self._client.scan(cursor, match="chat_cache:*", count=500)
+            if keys:
+                deleted += await self._client.delete(*keys)
+            if cursor == 0:
+                break
+        return deleted
 
 
 def _circuit_breaker_key(name: str) -> str:

@@ -8,9 +8,10 @@ backend would be a sibling package next to this one, never touching
 
 from storages.redis.session import get_redis_client
 from storages.redis.settings import RedisSettings, get_redis_settings
-from storages.redis.store import RedisChatCacheStore, RedisCircuitBreakerStore
+from storages.redis.store import KVCacheEntry, RedisChatCacheStore, RedisCircuitBreakerStore
 
 __all__ = [
+    "KVCacheEntry",
     "RedisChatCacheStore",
     "RedisCircuitBreakerStore",
     "RedisSettings",

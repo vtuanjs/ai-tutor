@@ -426,6 +426,42 @@ class PostgresSemanticCacheStore:
             await self._session.delete(row)
         await self._session.commit()
 
+    async def list_entries(
+        self, *, namespace: str | None, limit: int, offset: int
+    ) -> tuple[Sequence[SemanticCacheEntry], bool]:
+        # Admin browse (any namespace unless filtered), newest first. Same
+        # fetch-one-extra `has_more` trick as `PostgresEscalationStore.list_all`.
+        stmt = select(SemanticCacheEntry)
+        if namespace is not None:
+            stmt = stmt.where(SemanticCacheEntry.namespace == namespace)
+        result = await self._session.exec(
+            stmt.order_by(sa.desc(SemanticCacheEntry.created_at)).limit(limit + 1).offset(offset)
+        )
+        rows = result.all()
+        return rows[:limit], len(rows) > limit
+
+    async def get_entry(self, entry_id: str) -> SemanticCacheEntry | None:
+        return await self._session.get(SemanticCacheEntry, entry_id)
+
+    async def delete_entry(self, entry_id: str) -> bool:
+        entry = await self._session.get(SemanticCacheEntry, entry_id)
+        if entry is None:
+            return False
+        await self._session.delete(entry)
+        await self._session.commit()
+        return True
+
+    async def clear_all(self, *, namespace: str | None) -> int:
+        stmt = select(SemanticCacheEntry)
+        if namespace is not None:
+            stmt = stmt.where(SemanticCacheEntry.namespace == namespace)
+        result = await self._session.exec(stmt)
+        rows = result.all()
+        for row in rows:
+            await self._session.delete(row)
+        await self._session.commit()
+        return len(rows)
+
 
 class PostgresEmbeddingCacheStore:
     """`storages.interface.EmbeddingCacheStore` backed by
@@ -473,6 +509,31 @@ class PostgresEmbeddingCacheStore:
                 await PostgresSemanticCacheStore(session).delete_by_ref(source_ref)
         except Exception as exc:  # noqa: BLE001 — best-effort, never blocks the caller
             logger.warning("PostgresEmbeddingCacheStore: cache invalidation failed: %s", exc)
+
+    async def list_entries(
+        self, *, namespace: str | None, limit: int, offset: int
+    ) -> tuple[Sequence[SemanticCacheEntry], bool]:
+        # Not used by the runtime cache path (best-effort swallowing would
+        # hide admin-facing errors) — `/admin` talks to a request-scoped
+        # `PostgresSemanticCacheStore` directly (`storages.providers.
+        # get_embedding_cache_store_dep`). Implemented here only to satisfy
+        # `EmbeddingCacheStore` in full.
+        async with new_session_factory()() as session:
+            return await PostgresSemanticCacheStore(session).list_entries(
+                namespace=namespace, limit=limit, offset=offset
+            )
+
+    async def get_entry(self, entry_id: str) -> SemanticCacheEntry | None:
+        async with new_session_factory()() as session:
+            return await PostgresSemanticCacheStore(session).get_entry(entry_id)
+
+    async def delete_entry(self, entry_id: str) -> bool:
+        async with new_session_factory()() as session:
+            return await PostgresSemanticCacheStore(session).delete_entry(entry_id)
+
+    async def clear_all(self, *, namespace: str | None) -> int:
+        async with new_session_factory()() as session:
+            return await PostgresSemanticCacheStore(session).clear_all(namespace=namespace)
 
 
 class PostgresToolCatalogStore:

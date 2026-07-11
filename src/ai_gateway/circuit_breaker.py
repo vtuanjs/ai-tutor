@@ -38,6 +38,19 @@ class CircuitState(enum.Enum):
     HALF_OPEN = "half_open"
 
 
+@dataclass
+class BreakerDetail:
+    """Per-model breaker snapshot for admin/observability surfaces —
+    `AIGateway.breaker_details()`, richer than `breaker_states()`'s bare
+    state string."""
+
+    model_id: str
+    state: str
+    failure_count: int
+    opened_at: float | None
+    recovery_seconds: float
+
+
 class CircuitOpenError(GatewayError):
     def __init__(self, name: str, retry_after: float):
         self.name = name
@@ -78,6 +91,14 @@ class CircuitBreaker:
     @property
     def state(self) -> CircuitState:
         return self._state
+
+    @property
+    def failure_count(self) -> int:
+        return self._failure_count
+
+    @property
+    def opened_at(self) -> float:
+        return self._opened_at
 
     async def _hydrate(self) -> None:
         if self._hydrated or self.store is None:
@@ -148,3 +169,18 @@ class CircuitBreaker:
         self._opened_at = time.time()
         self._failure_count = 0
         await self._persist()
+
+    async def force_close(self) -> None:
+        """Manually reset to CLOSED, e.g. an admin confirming a provider has
+        recovered before the recovery timeout would have flipped it to
+        HALF_OPEN on its own. Only affects this process's in-memory breaker
+        (and its persisted snapshot, if a store is configured) — a replica
+        that already hydrated its own breaker keeps tracking independently
+        until it next trips or recovers, same "resume-on-start, not a live
+        cross-process sync" model as `_hydrate`."""
+        async with self._lock:
+            self._state = CircuitState.CLOSED
+            self._failure_count = 0
+            self._opened_at = 0.0
+            self._half_open_in_flight = 0
+            await self._persist()

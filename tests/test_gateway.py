@@ -207,6 +207,76 @@ async def test_circuit_opens_and_skips_provider():
     assert failing.calls == calls_before  # openai skipped without a network call
 
 
+async def test_reset_breaker_force_closes_a_tripped_model():
+    failing = FakeClient(failures=99, exc=ValueError("down"))
+    healthy = FakeClient(reply="via-anthropic")
+    clients = {"openai:gpt-4o-mini": failing, "anthropic:claude-haiku-4-5": healthy}
+    gateway = make_gateway(clients, llm_max_retries=0)
+    chain = ["openai:gpt-4o-mini", "anthropic:claude-haiku-4-5"]
+
+    await gateway.chat("hi", model_chain=chain)
+    await gateway.chat("hi", model_chain=chain)
+    assert gateway.breaker_states()["openai:gpt-4o-mini"] == "open"
+
+    reset = await gateway.reset_breaker("openai:gpt-4o-mini")
+
+    assert reset is True
+    assert gateway.breaker_states()["openai:gpt-4o-mini"] == "closed"
+
+
+async def test_reset_breaker_returns_false_for_unknown_model():
+    gateway = make_gateway({})
+    assert await gateway.reset_breaker("openai:gpt-4o-mini") is False
+
+
+async def test_breaker_details_reports_failure_count_and_opened_at():
+    failing = FakeClient(failures=99, exc=ValueError("down"))
+    healthy = FakeClient(reply="via-anthropic")
+    clients = {"openai:gpt-4o-mini": failing, "anthropic:claude-haiku-4-5": healthy}
+    gateway = make_gateway(clients, llm_max_retries=0)
+    chain = ["openai:gpt-4o-mini", "anthropic:claude-haiku-4-5"]
+
+    await gateway.chat("hi", model_chain=chain)
+    await gateway.chat("hi", model_chain=chain)
+
+    details = {d.model_id: d for d in gateway.breaker_details()}
+    detail = details["openai:gpt-4o-mini"]
+    assert detail.state == "open"
+    assert detail.failure_count == 0  # reset to 0 on trip
+    assert detail.opened_at is not None and detail.opened_at > 0
+    assert detail.recovery_seconds > 0
+
+
+async def test_breaker_details_backfills_default_closed_for_unattempted_models():
+    failing = FakeClient(failures=99, exc=ValueError("down"))
+    healthy = FakeClient(reply="via-anthropic")
+    clients = {"openai:gpt-4o-mini": failing, "anthropic:claude-haiku-4-5": healthy}
+    gateway = make_gateway(clients, llm_max_retries=0)
+    chain = ["openai:gpt-4o-mini", "anthropic:claude-haiku-4-5"]
+
+    # Trip openai:gpt-4o-mini; never call groq:llama at all.
+    await gateway.chat("hi", model_chain=chain)
+    await gateway.chat("hi", model_chain=chain)
+
+    details = {
+        d.model_id: d
+        for d in gateway.breaker_details(["openai:gpt-4o-mini", "groq:llama-3.3-70b-versatile"])
+    }
+
+    assert details["openai:gpt-4o-mini"].state == "open"  # real state preserved
+    never_attempted = details["groq:llama-3.3-70b-versatile"]
+    assert never_attempted.state == "closed"
+    assert never_attempted.failure_count == 0
+    assert never_attempted.opened_at is None
+    assert never_attempted.recovery_seconds > 0
+
+
+async def test_breaker_details_results_are_sorted_by_model_id():
+    gateway = make_gateway({})
+    details = gateway.breaker_details(["zzz:model", "aaa:model"])
+    assert [d.model_id for d in details] == ["aaa:model", "zzz:model"]
+
+
 async def test_models_without_credentials_are_skipped():
     clients = {"anthropic:claude-haiku-4-5": FakeClient(reply="anthropic-only")}
     gateway = make_gateway(clients, openai_api_key="")

@@ -356,3 +356,47 @@ export interface EvalCaseHistoryResponse {
   case_id: string;
   entries: EvalCaseHistoryEntry[];
 }
+
+// Admin AI Gateway panel types — mirror ai_tutor.api.schemas'
+// CircuitBreakerSummary/CircuitBreakerListResponse/KVCacheEntrySummary/
+// KVCachePage/SemanticCacheEntrySummary/SemanticCacheEntryDetail/
+// SemanticCacheEntryPage.
+export interface CircuitBreakerSummary {
+  model_id: string;
+  state: string;
+  failure_count: number;
+  opened_at: string | null;
+  recovery_seconds: number;
+}
+
+export interface CircuitBreakerListResponse {
+  items: CircuitBreakerSummary[];
+}
+
+export interface KVCacheEntrySummary {
+  key: string;
+  value_preview: string;
+  ttl_seconds: number | null;
+}
+
+export interface KVCachePage {
+  items: KVCacheEntrySummary[];
+  next_cursor: number;
+}
+
+export interface SemanticCacheEntrySummary {
+  id: string;
+  namespace: string;
+  source_ref: string | null;
+  created_at: string;
+  payload_preview: string;
+}
+
+export interface SemanticCacheEntryDetail extends SemanticCacheEntrySummary {
+  payload: Record<string, unknown>;
+}
+
+export interface SemanticCacheEntryPage {
+  items: SemanticCacheEntrySummary[];
+  has_more: boolean;
+}

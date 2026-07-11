@@ -133,6 +133,58 @@ class UpdateEscalationRequest(BaseModel):
     status: EscalationStatus | None = None
 
 
+class CircuitBreakerSummary(BaseModel):
+    """One model's circuit breaker snapshot for the `/admin` AI Gateway
+    panel — mirrors `ai_gateway.circuit_breaker.BreakerDetail`."""
+
+    model_config = ConfigDict(protected_namespaces=())
+
+    model_id: str
+    state: str
+    failure_count: int
+    opened_at: datetime | None
+    recovery_seconds: float
+
+
+class CircuitBreakerListResponse(BaseModel):
+    items: list[CircuitBreakerSummary]
+
+
+class KVCacheEntrySummary(BaseModel):
+    """One `ChatCacheStore` entry for the `/admin` KV Cache panel — `key` is
+    the opaque content-hash cache key, `value_preview` the decoded cached
+    reply."""
+
+    key: str
+    value_preview: str
+    ttl_seconds: int | None
+
+
+class KVCachePage(BaseModel):
+    items: list[KVCacheEntrySummary]
+    next_cursor: int
+
+
+class SemanticCacheEntrySummary(BaseModel):
+    """Row shape for the `/admin` Semantic Cache list — enough to browse
+    without the full cached payload (`storages.SemanticCacheEntry`)."""
+
+    id: str
+    namespace: str
+    source_ref: str | None
+    created_at: datetime
+    payload_preview: str
+
+
+class SemanticCacheEntryDetail(SemanticCacheEntrySummary):
+    payload: dict
+
+
+class SemanticCacheEntryPage(BaseModel):
+    items: list[SemanticCacheEntrySummary]
+    has_more: bool
+
+
 class EvalSuiteSummary(BaseModel):
     """A synced eval suite (`just sync-evals`) — lets `/admin` list what's
     runnable without importing Python."""

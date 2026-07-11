@@ -126,3 +126,35 @@ async def test_no_store_is_behavior_neutral():
     for _ in range(3):
         await breaker.record_failure()
     assert breaker.state is CircuitState.OPEN
+
+
+async def test_force_close_resets_a_tripped_breaker():
+    breaker = make_breaker()
+    for _ in range(3):
+        await breaker.record_failure()
+    assert breaker.state is CircuitState.OPEN
+
+    await breaker.force_close()
+
+    assert breaker.state is CircuitState.CLOSED
+    assert breaker.failure_count == 0
+    assert breaker.opened_at == 0.0
+    await breaker.acquire()  # no longer fails fast
+
+
+async def test_force_close_persists_to_store():
+    store = FakeStore()
+    breaker = make_breaker(store=store)
+    for _ in range(3):
+        await breaker.record_failure()
+
+    await breaker.force_close()
+
+    assert store._data["test"]["state"] == "closed"
+    assert store._data["test"]["failure_count"] == 0
+
+
+async def test_force_close_on_already_closed_breaker_is_a_no_op():
+    breaker = make_breaker()
+    await breaker.force_close()
+    assert breaker.state is CircuitState.CLOSED

@@ -279,3 +279,105 @@ class TestEscalationStatusRetiresCacheEntry:
         )
 
         assert hit["payload"] == {"final_answer": "live"}
+
+
+class TestAdminBrowseAndRevoke:
+    """`list_entries`/`get_entry`/`delete_entry`/`clear_all` — the `/admin`
+    AI Gateway Semantic Cache panel's read/revoke surface, distinct from the
+    embedding-ranked `find_similar` the runtime cache path uses."""
+
+    async def test_list_entries_filters_by_namespace(self, session_store):
+        await session_store.save(
+            namespace="EscalationOutput", embedding=[1.0, 0.0], payload={"final_answer": "a"}
+        )
+        await session_store.save(
+            namespace="OtherSchema", embedding=[0.0, 1.0], payload={"final_answer": "b"}
+        )
+
+        rows, has_more = await session_store.list_entries(
+            namespace="EscalationOutput", limit=10, offset=0
+        )
+
+        assert has_more is False
+        assert [r.payload["final_answer"] for r in rows] == ["a"]
+
+    async def test_list_entries_no_namespace_returns_everything(self, session_store):
+        await session_store.save(
+            namespace="EscalationOutput", embedding=[1.0, 0.0], payload={"final_answer": "a"}
+        )
+        await session_store.save(
+            namespace="OtherSchema", embedding=[0.0, 1.0], payload={"final_answer": "b"}
+        )
+
+        rows, has_more = await session_store.list_entries(namespace=None, limit=10, offset=0)
+
+        assert has_more is False
+        assert len(rows) == 2
+
+    async def test_list_entries_paginates_with_has_more(self, session_store):
+        for i in range(3):
+            await session_store.save(
+                namespace="EscalationOutput",
+                embedding=[1.0, 0.0],
+                payload={"final_answer": str(i)},
+            )
+
+        page1, has_more1 = await session_store.list_entries(namespace=None, limit=2, offset=0)
+        page2, has_more2 = await session_store.list_entries(namespace=None, limit=2, offset=2)
+
+        assert len(page1) == 2 and has_more1 is True
+        assert len(page2) == 1 and has_more2 is False
+
+    async def test_get_entry_returns_none_for_unknown_id(self, session_store):
+        assert await session_store.get_entry("does-not-exist") is None
+
+    async def test_get_entry_returns_the_row(self, session_store):
+        await session_store.save(
+            namespace="EscalationOutput", embedding=[1.0, 0.0], payload={"final_answer": "a"}
+        )
+        rows, _ = await session_store.list_entries(namespace=None, limit=10, offset=0)
+        entry_id = rows[0].id
+
+        found = await session_store.get_entry(entry_id)
+
+        assert found is not None
+        assert found.payload == {"final_answer": "a"}
+
+    async def test_delete_entry_removes_the_row(self, session_store):
+        await session_store.save(
+            namespace="EscalationOutput", embedding=[1.0, 0.0], payload={"final_answer": "a"}
+        )
+        rows, _ = await session_store.list_entries(namespace=None, limit=10, offset=0)
+        entry_id = rows[0].id
+
+        assert await session_store.delete_entry(entry_id) is True
+        assert await session_store.get_entry(entry_id) is None
+        assert await session_store.delete_entry(entry_id) is False
+
+    async def test_clear_all_scoped_to_namespace_leaves_others(self, session_store):
+        await session_store.save(
+            namespace="EscalationOutput", embedding=[1.0, 0.0], payload={"final_answer": "a"}
+        )
+        await session_store.save(
+            namespace="OtherSchema", embedding=[0.0, 1.0], payload={"final_answer": "b"}
+        )
+
+        deleted = await session_store.clear_all(namespace="EscalationOutput")
+
+        assert deleted == 1
+        remaining, _ = await session_store.list_entries(namespace=None, limit=10, offset=0)
+        assert [r.namespace for r in remaining] == ["OtherSchema"]
+
+    async def test_clear_all_no_namespace_deletes_everything(self, session_store):
+        await session_store.save(
+            namespace="EscalationOutput", embedding=[1.0, 0.0], payload={"final_answer": "a"}
+        )
+        await session_store.save(
+            namespace="OtherSchema", embedding=[0.0, 1.0], payload={"final_answer": "b"}
+        )
+
+        deleted = await session_store.clear_all(namespace=None)
+
+        assert deleted == 2
+        remaining, _ = await session_store.list_entries(namespace=None, limit=10, offset=0)
+        assert remaining == []
