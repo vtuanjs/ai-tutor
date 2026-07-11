@@ -59,6 +59,8 @@ export default function ToolDomainsTab() {
         loading={loading}
         columns={columns}
         dataSource={filtered}
+        reorderableColumns
+        storageKey="admin-tool-domains-columns"
         onRow={(record) => ({
           onClick: () => setOpenId(record.id),
           style: { cursor: "pointer" },

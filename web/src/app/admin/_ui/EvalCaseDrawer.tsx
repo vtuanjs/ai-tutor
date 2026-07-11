@@ -237,6 +237,8 @@ export default function EvalCaseDrawer({
           columns={columns}
           dataSource={detail.entries}
           scroll={{ x: "max-content" }}
+          reorderableColumns
+          storageKey="admin-eval-case-history-columns"
         />
       )}
     </Drawer>

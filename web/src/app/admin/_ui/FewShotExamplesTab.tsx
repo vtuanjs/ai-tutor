@@ -100,6 +100,8 @@ export default function FewShotExamplesTab() {
         loading={loading}
         columns={columns}
         dataSource={items}
+        reorderableColumns
+        storageKey="admin-few-shot-examples-columns"
         paging={{
           offset,
           pageSize,

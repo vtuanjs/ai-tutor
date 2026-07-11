@@ -92,6 +92,8 @@ export default function KvCacheTab() {
             loading={loading}
             columns={columns}
             dataSource={items}
+            reorderableColumns
+            storageKey="admin-kv-cache-columns"
           />
           <Flex justify="flex-end" gap={8}>
             <Button size="small" disabled={!hasPrevPage} onClick={goToFirstPage}>

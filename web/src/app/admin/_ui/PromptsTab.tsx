@@ -46,6 +46,8 @@ export default function PromptsTab() {
         loading={loading}
         columns={columns}
         dataSource={prompts}
+        reorderableColumns
+        storageKey="admin-prompts-columns"
         onRow={(record) => ({
           onClick: () => setOpenName(record.name),
           style: { cursor: "pointer" },

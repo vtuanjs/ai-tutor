@@ -160,6 +160,8 @@ export default function EvalRunsTab() {
         loading={loading}
         columns={columns}
         dataSource={items}
+        reorderableColumns
+        storageKey="admin-eval-runs-columns"
         paging={{
           offset,
           pageSize,

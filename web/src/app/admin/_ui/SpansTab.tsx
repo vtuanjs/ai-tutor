@@ -7,7 +7,7 @@ import IdCell from "../../../components/common/IdCell";
 import RefreshControl from "../../../components/common/RefreshControl";
 import type { SpanSummary } from "../../../lib/types";
 import { type SpanKindFilter, useSpans } from "../_logic/useSpans";
-import { useSpanKindLabel, SPAN_KIND_COLORS } from "../_logic/spanLabels";
+import { useSpanKindLabel, useOutcomeLabel, SPAN_KIND_COLORS } from "../_logic/spanLabels";
 import SpanDrawer from "./SpanDrawer";
 import SessionDrawer from "./SessionDrawer";
 
@@ -44,6 +44,7 @@ export default function SpansTab() {
   const [openSessionId, setOpenSessionId] = useState<string | null>(null);
   const { t } = useTranslation();
   const spanKindLabel = useSpanKindLabel();
+  const outcomeLabel = useOutcomeLabel();
   const kindOptions = useMemo(
     () => KIND_FILTER_VALUES.map((value) => ({ value, label: spanKindLabel(value) })),
     [spanKindLabel]
@@ -63,6 +64,17 @@ export default function SpansTab() {
       render: (kind: string) => (
         <Tag color={SPAN_KIND_COLORS[kind] ?? "default"}>{spanKindLabel(kind)}</Tag>
       ),
+    },
+    {
+      title: "Outcome",
+      dataIndex: "outcome",
+      width: 110,
+      render: (value: string | null) =>
+        value ? (
+          <Tag color={value === "success" ? "green" : "red"}>{outcomeLabel(value)}</Tag>
+        ) : (
+          <Typography.Text type="secondary">—</Typography.Text>
+        ),
     },
     {
       title: "Started",
@@ -133,6 +145,8 @@ export default function SpansTab() {
         loading={loading}
         columns={columns}
         dataSource={items}
+        reorderableColumns
+        storageKey="admin-spans-columns"
         paging={{
           offset,
           pageSize,

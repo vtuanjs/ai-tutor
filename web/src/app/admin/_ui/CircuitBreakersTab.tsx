@@ -87,6 +87,8 @@ export default function CircuitBreakersTab() {
         loading={loading}
         columns={columns}
         dataSource={items}
+        reorderableColumns
+        storageKey="admin-circuit-breakers-columns"
       />
     </Flex>
   );

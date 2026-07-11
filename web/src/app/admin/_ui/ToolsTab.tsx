@@ -75,6 +75,8 @@ export default function ToolsTab() {
         loading={loading}
         columns={columns}
         dataSource={items}
+        reorderableColumns
+        storageKey="admin-tools-columns"
         paging={{
           offset,
           pageSize,

@@ -153,6 +153,8 @@ function ModelBreakdownTable({ models }: { models: DashboardModelStat[] }) {
       columns={columns}
       dataSource={models}
       pageSize={10}
+      reorderableColumns
+      storageKey="admin-dashboard-model-stats-columns"
     />
   );
 }

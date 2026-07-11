@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { DownOutlined, UpOutlined } from "@ant-design/icons";
 import { Alert, Button, Descriptions, Drawer, Flex, Spin, Table, Tag, Tooltip, Typography } from "antd";
@@ -13,6 +13,41 @@ const MIN_DRAWER_WIDTH = 520;
 const DEFAULT_DRAWER_WIDTH = 800;
 const MIN_COLUMN_WIDTH = 60;
 const HIGHLIGHT_MS = 2_000;
+
+const DRAWER_WIDTH_STORAGE_KEY = "admin-session-drawer-width";
+const COL_WIDTHS_STORAGE_KEY = "admin-session-drawer-col-widths";
+const DEFAULT_COL_WIDTHS = {
+  kind: 130,
+  name: 220,
+  model: 180,
+  outcome: 110,
+  duration: 90,
+  cost: 90,
+};
+
+function loadStoredNumber(key: string, fallback: number): number {
+  const raw = localStorage.getItem(key);
+  const parsed = raw == null ? NaN : Number(raw);
+  return Number.isFinite(parsed) ? parsed : fallback;
+}
+
+function loadStoredColWidths(): typeof DEFAULT_COL_WIDTHS {
+  try {
+    const raw = localStorage.getItem(COL_WIDTHS_STORAGE_KEY);
+    if (!raw) return DEFAULT_COL_WIDTHS;
+    const parsed = JSON.parse(raw);
+    if (
+      typeof parsed === "object" &&
+      parsed !== null &&
+      Object.keys(DEFAULT_COL_WIDTHS).every((key) => typeof parsed[key] === "number")
+    ) {
+      return { ...DEFAULT_COL_WIDTHS, ...parsed };
+    }
+  } catch {
+    // fall through to defaults
+  }
+  return DEFAULT_COL_WIDTHS;
+}
 
 // Drag handle on a Drawer's left edge — antd's Drawer has no built-in resize,
 // so width is plain component state nudged by a `mousedown`→`mousemove`
@@ -191,17 +226,20 @@ export default function SessionDrawer({
     navigate(`/admin/thread/${threadId}`);
   };
 
-  const [drawerWidth, setDrawerWidth] = useState(DEFAULT_DRAWER_WIDTH);
-  const [colWidths, setColWidths] = useState({
-    kind: 130,
-    name: 220,
-    model: 180,
-    outcome: 110,
-    duration: 90,
-    cost: 90,
-  });
+  const [drawerWidth, setDrawerWidth] = useState(() =>
+    loadStoredNumber(DRAWER_WIDTH_STORAGE_KEY, DEFAULT_DRAWER_WIDTH)
+  );
+  const [colWidths, setColWidths] = useState(loadStoredColWidths);
   const resizeCol = (key: keyof typeof colWidths) => (width: number) =>
     setColWidths((prev) => ({ ...prev, [key]: width }));
+
+  useEffect(() => {
+    localStorage.setItem(DRAWER_WIDTH_STORAGE_KEY, String(drawerWidth));
+  }, [drawerWidth]);
+
+  useEffect(() => {
+    localStorage.setItem(COL_WIDTHS_STORAGE_KEY, JSON.stringify(colWidths));
+  }, [colWidths]);
 
   // Controlled (rather than antd's default uncontrolled) expand state so
   // `expandedRowRender` can offer its own "Collapse" control at the bottom

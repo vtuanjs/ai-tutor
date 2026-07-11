@@ -87,6 +87,8 @@ export default function SessionsTab() {
         columns={columns}
         dataSource={groups}
         pageSize={20}
+        reorderableColumns
+        storageKey="admin-sessions-columns"
         onRow={(group) => ({
           onClick: () => navigate(`/admin/thread/${group.threadId}`),
           style: { cursor: "pointer" },

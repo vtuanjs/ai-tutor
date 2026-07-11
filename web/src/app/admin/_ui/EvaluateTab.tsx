@@ -237,6 +237,8 @@ export default function EvaluateTab() {
         loading={casesLoading}
         columns={columns}
         dataSource={cases}
+        reorderableColumns
+        storageKey="admin-evaluate-cases-columns"
         paging={{
           offset,
           pageSize,

@@ -78,6 +78,8 @@ export default function EscalationsTab() {
         loading={loading}
         columns={columns}
         dataSource={items}
+        reorderableColumns
+        storageKey="admin-escalations-columns"
         paging={{
           offset,
           pageSize,

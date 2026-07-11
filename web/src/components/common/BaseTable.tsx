@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Flex, Pagination, Table } from "antd";
 import type { TableProps } from "antd";
 import type { ColumnType, ColumnsType } from "antd/es/table";
@@ -33,9 +33,48 @@ function columnKey<T>(col: ColumnType<T>, index: number): string {
   return `col-${index}`;
 }
 
+function loadStoredJson<T>(key: string | undefined, isValid: (value: unknown) => value is T): T | null {
+  if (!key || typeof window === "undefined") return null;
+  try {
+    const raw = window.localStorage.getItem(key);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    return isValid(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+function isStringArray(value: unknown): value is string[] {
+  return Array.isArray(value) && value.every((entry) => typeof entry === "string");
+}
+
+function isWidthMap(value: unknown): value is Record<string, number> {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    !Array.isArray(value) &&
+    Object.values(value).every((entry) => typeof entry === "number")
+  );
+}
+
+// Order and widths are stored under separate keys derived from the caller's
+// `storageKey` — they can change independently (a resize doesn't touch
+// order and vice versa), and keeping them separate avoids one write
+// clobbering the other if a future caller only wants one persisted.
+function orderStorageKey(storageKey: string | undefined) {
+  return storageKey ? `${storageKey}:order` : undefined;
+}
+function widthsStorageKey(storageKey: string | undefined) {
+  return storageKey ? `${storageKey}:widths` : undefined;
+}
+
 interface ResizableTitleProps extends React.HTMLAttributes<HTMLTableCellElement> {
   width?: number;
   onResize?: (width: number) => void;
+  columnKey?: string;
+  reorderable?: boolean;
+  onColumnReorder?: (sourceKey: string, targetKey: string) => void;
 }
 
 // Drag handle grafted onto the header `<th>` so any BaseTable column can be
@@ -43,8 +82,19 @@ interface ResizableTitleProps extends React.HTMLAttributes<HTMLTableCellElement>
 // resizing, and every column already carries a fixed pixel `width` (required
 // for `tableLayout="fixed"`'s `ellipsis` truncation, see computeScrollX) —
 // this just makes that width mutable from the header instead of only from
-// props.
-function ResizableTitle({ width, onResize, style, children, ...restProps }: ResizableTitleProps) {
+// props. When `reorderable` is set, the whole header cell is additionally a
+// native HTML5 drag source/target — dropping one header onto another moves
+// the dragged column to that position (see BaseTable's `order` state).
+function ResizableTitle({
+  width,
+  onResize,
+  columnKey,
+  reorderable,
+  onColumnReorder,
+  style,
+  children,
+  ...restProps
+}: ResizableTitleProps) {
   const thRef = useRef<HTMLTableCellElement>(null);
   const startXRef = useRef(0);
   const startWidthRef = useRef(0);
@@ -77,16 +127,39 @@ function ResizableTitle({ width, onResize, style, children, ...restProps }: Resi
     [handleMouseMove, handleMouseUp, width],
   );
 
+  const dragProps = reorderable
+    ? {
+        draggable: true,
+        onDragStart: (e: React.DragEvent<HTMLTableCellElement>) => {
+          e.dataTransfer.setData("text/plain", columnKey ?? "");
+          e.dataTransfer.effectAllowed = "move";
+        },
+        onDragOver: (e: React.DragEvent<HTMLTableCellElement>) => e.preventDefault(),
+        onDrop: (e: React.DragEvent<HTMLTableCellElement>) => {
+          e.preventDefault();
+          const sourceKey = e.dataTransfer.getData("text/plain");
+          if (sourceKey && columnKey && sourceKey !== columnKey) {
+            onColumnReorder?.(sourceKey, columnKey);
+          }
+        },
+      }
+    : undefined;
+
   if (width === undefined || !onResize) {
     return (
-      <th style={style} {...restProps}>
+      <th style={{ ...style, cursor: reorderable ? "move" : style?.cursor }} {...dragProps} {...restProps}>
         {children}
       </th>
     );
   }
 
   return (
-    <th ref={thRef} style={{ ...style, position: "relative" }} {...restProps}>
+    <th
+      ref={thRef}
+      style={{ ...style, position: "relative", cursor: reorderable ? "move" : style?.cursor }}
+      {...dragProps}
+      {...restProps}
+    >
       {children}
       <span
         onMouseDown={handleMouseDown}
@@ -130,6 +203,13 @@ interface BaseTableProps<T extends object> extends Omit<TableProps<T>, "paginati
   // fully fetched then filtered/grouped in the browser), so AntD can compute
   // an exact total itself. Mutually exclusive with `paging`.
   pageSize?: number;
+  // Opt-in drag-to-reorder: dragging a header onto another moves it there.
+  reorderableColumns?: boolean;
+  // When set, column order (if `reorderableColumns`) and resized widths are
+  // persisted to `localStorage` (under `${storageKey}:order`/`:widths`) and
+  // restored on mount — must be unique per table/view (e.g.
+  // "admin-spans-columns"), since it's a plain global key.
+  storageKey?: string;
 }
 
 // Shared AntD Table wrapper for admin list views. Default (neither prop
@@ -143,6 +223,8 @@ export default function BaseTable<T extends object>({
   pageSize,
   loading,
   scroll,
+  reorderableColumns,
+  storageKey,
   ...tableProps
 }: BaseTableProps<T>) {
   const currentPage = paging ? Math.floor(paging.offset / paging.pageSize) + 1 : undefined;
@@ -154,12 +236,74 @@ export default function BaseTable<T extends object>({
 
   // Per-column resized widths, keyed by columnKey — seeded lazily from each
   // column's own `width` (see ResizableTitle) rather than up front, so a
-  // caller changing `columns` doesn't require resetting this state.
-  const [widths, setWidths] = useState<Record<string, number>>({});
+  // caller changing `columns` doesn't require resetting this state. Restored
+  // from `localStorage` if `storageKey` is set.
+  const [widths, setWidths] = useState<Record<string, number>>(
+    () => loadStoredJson(widthsStorageKey(storageKey), isWidthMap) ?? {},
+  );
+
+  useEffect(() => {
+    const key = widthsStorageKey(storageKey);
+    if (!key || typeof window === "undefined") return;
+    try {
+      window.localStorage.setItem(key, JSON.stringify(widths));
+    } catch {
+      // localStorage unavailable/full — resizing still works for the session.
+    }
+  }, [storageKey, widths]);
+
+  // Display order of columns, by key — `null` means "caller's order",
+  // recomputed lazily on first drag (or restored from `localStorage` if
+  // `storageKey` is set). Keys are derived from the caller's *original*
+  // column array (not post-reorder position) so they stay stable across
+  // re-renders regardless of how the array is currently arranged.
+  const [order, setOrder] = useState<string[] | null>(
+    () => loadStoredJson(orderStorageKey(storageKey), isStringArray),
+  );
+
+  useEffect(() => {
+    const key = orderStorageKey(storageKey);
+    if (!key || order == null || typeof window === "undefined") return;
+    try {
+      window.localStorage.setItem(key, JSON.stringify(order));
+    } catch {
+      // localStorage unavailable/full — reordering still works for the session.
+    }
+  }, [storageKey, order]);
+
+  const keyedColumns = useMemo(
+    () =>
+      (tableProps.columns ?? []).map((col, index) => ({
+        key: columnKey(col as ColumnType<T>, index),
+        col,
+      })),
+    [tableProps.columns],
+  );
+
+  const orderedKeyedColumns = useMemo(() => {
+    if (!order) return keyedColumns;
+    const byKey = new Map(keyedColumns.map((entry) => [entry.key, entry]));
+    const ordered = order.map((key) => byKey.get(key)).filter((entry) => entry != null);
+    const known = new Set(order);
+    const extra = keyedColumns.filter((entry) => !known.has(entry.key));
+    return [...ordered, ...extra];
+  }, [keyedColumns, order]);
+
+  const handleColumnReorder = useCallback(
+    (sourceKey: string, targetKey: string) => {
+      setOrder((prev) => {
+        const current = prev ?? keyedColumns.map((entry) => entry.key);
+        const next = current.filter((key) => key !== sourceKey);
+        const targetIndex = next.indexOf(targetKey);
+        next.splice(targetIndex, 0, sourceKey);
+        return next;
+      });
+    },
+    [keyedColumns],
+  );
 
   const resizableColumns = useMemo<ColumnsType<T> | undefined>(() => {
-    return tableProps.columns?.map((col, index) => {
-      const key = columnKey(col as ColumnType<T>, index);
+    return orderedKeyedColumns.map(({ key, col }) => {
       const width = widths[key] ?? (typeof col.width === "number" ? col.width : FALLBACK_COLUMN_WIDTH);
       return {
         ...col,
@@ -167,10 +311,13 @@ export default function BaseTable<T extends object>({
         onHeaderCell: () => ({
           width,
           onResize: (newWidth: number) => setWidths((prev) => ({ ...prev, [key]: newWidth })),
+          columnKey: key,
+          reorderable: reorderableColumns,
+          onColumnReorder: handleColumnReorder,
         }),
       } as ColumnType<T>;
     });
-  }, [tableProps.columns, widths]);
+  }, [orderedKeyedColumns, widths, reorderableColumns, handleColumnReorder]);
 
   return (
     <Flex vertical gap={8}>

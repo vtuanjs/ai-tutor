@@ -87,6 +87,8 @@ export default function SemanticCacheTab() {
         loading={loading}
         columns={columns}
         dataSource={items}
+        reorderableColumns
+        storageKey="admin-semantic-cache-columns"
         paging={{
           offset,
           pageSize,

@@ -79,6 +79,8 @@ export default function DatasetDetailPage() {
         columns={columns}
         dataSource={cases}
         pageSize={20}
+        reorderableColumns
+        storageKey="admin-dataset-cases-columns"
         onRow={(record) => ({
           onClick: () => setOpenCase(record),
           style: { cursor: "pointer" },
