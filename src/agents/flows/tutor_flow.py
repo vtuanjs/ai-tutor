@@ -93,7 +93,7 @@ class TutorFlow:
         # into their prompts.
         self.example_retriever = ExampleRetriever()
 
-    @observe(name="generate_hints")
+    @observe(name="generate_hints", kind=SpanKind.HINT)
     async def generate_hints(self, *, config: dict | None = None) -> HintOutput:
         score_current_trace(
             name=_PROMPT_VERSION_SCORE,
@@ -147,7 +147,7 @@ class TutorFlow:
         update_current_observation(input=question, output="\n".join(result.hints))
         return result
 
-    @observe(name="generate_solution")
+    @observe(name="generate_solution", kind=SpanKind.SOLUTION)
     async def generate_solution(self, *, config: dict | None = None) -> SolutionOutput:
         score_current_trace(
             name=_PROMPT_VERSION_SCORE,
@@ -203,7 +203,7 @@ class TutorFlow:
         update_current_observation(input=question, output=result.final_answer)
         return result
 
-    @observe(name="chat_reply")
+    @observe(name="chat_reply", kind=SpanKind.CHAT)
     async def chat_reply(self, *, config: dict | None = None) -> list[BaseMessage]:
         """One conversational turn over the accumulated message history.
 

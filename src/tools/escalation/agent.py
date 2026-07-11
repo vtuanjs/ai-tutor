@@ -114,6 +114,7 @@ class EscalationAgent:
     def __init__(self, gateway: AIGateway | None = None):
         self.gateway = gateway or get_gateway()
 
+    @observe(name="escalation_run", kind=SpanKind.ESCALATION)
     async def run(self, query: str) -> str:
         settings = get_tutor_settings()
         model_chain = settings.model_chain_for(TaskType.ESCALATION, input_chars=len(query))

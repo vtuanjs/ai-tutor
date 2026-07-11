@@ -38,11 +38,11 @@ from observability.otel import (
     update_current_span,
 )
 from modules.base import ModuleConfig
-from modules.judge import DEFAULT_JUDGE_PROMPT, JudgeInput, JudgeModule
+from modules.judge import DEFAULT_JUDGE_PROMPT, JudgeInput, JudgeModule, JudgeOutput
 from settings import get_settings
 from tools import TOOL_DOMAIN_OF
 from task_type import TaskType
-from storages.postgres.models import TraceSessionKind
+from storages.postgres.models import SpanKind, TraceSessionKind
 
 # Default number of cases run concurrently by `run_golden_set` — each case is
 # an independent live-model round trip (the slow part), bounded so a large
@@ -470,6 +470,11 @@ def _make_judge(gateway: AIGateway | None, model_chain: list[str] | None) -> Jud
     )
 
 
+@observe(name="judge_score", kind=SpanKind.JUDGE)
+async def _run_judge(judge: JudgeModule, judge_input: JudgeInput) -> JudgeOutput:
+    return await judge.run(judge_input)
+
+
 @observe(name="eval_case")
 async def _score_case(
     case: EvalCase,
@@ -511,14 +516,15 @@ async def _score_case(
         elif rubric := JUDGE_RUBRICS.get(criterion):
             assert judge is not None  # any judge-scored criterion means the caller built one
             try:
-                verdict = await judge.run(
+                verdict = await _run_judge(
+                    judge,
                     JudgeInput(
                         question=case.question,
                         student_attempt=case.student_attempt,
                         output=run.text,
                         criterion=criterion,
                         rubric=rubric,
-                    )
+                    ),
                 )
             except Exception as exc:  # noqa: BLE001 — judge loss is a failed criterion, never a pass
                 scores[criterion] = 0.0

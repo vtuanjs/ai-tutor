@@ -149,6 +149,7 @@ class ToolRouter:
     def __init__(self, gateway: AIGateway | None = None):
         self.gateway = gateway or get_gateway()
 
+    @observe(name="select_tools", kind=SpanKind.ROUTING)
     async def select_tools(
         self, *, query: str, raw_tool_names: list[str] | None = None
     ) -> ToolSelection:

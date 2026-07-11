@@ -352,7 +352,12 @@ class TestToolRoutingSpanMetadata:
 
         async with sqlite_trace_store_factory() as store:
             spans = await store.spans_for_session(session_row.id)
-        span = next(s for s in spans if s.name == "tool_routing_test")
+        # `ToolRouter.select_tools` now carries its own
+        # `@observe(kind=SpanKind.ROUTING)` span, so the metadata lands there
+        # (the innermost active span), not on the outer `tool_routing_test`
+        # wrapper span this test builds around the call.
+        span = next(s for s in spans if s.name == "select_tools")
+        assert span.kind == SpanKind.ROUTING
         assert span.attributes["metadata.router_domain_id"] == "math"
         assert span.attributes["metadata.router_confidence"] == "0.9"
 

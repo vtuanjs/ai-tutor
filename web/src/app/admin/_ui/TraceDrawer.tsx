@@ -136,6 +136,13 @@ const SPAN_KIND_COLORS: Record<string, string> = {
   AI_TOOL_DOMAIN_EXEMPLARS: "magenta",
   AI_TOOL_EXEMPLARS: "volcano",
   FEW_SHOT_EXEMPLARS: "lime",
+  CHAT: "purple",
+  HINT: "purple",
+  SOLUTION: "purple",
+  ROUTING: "orange",
+  SUMMARY: "geekblue",
+  ESCALATION: "red",
+  JUDGE: "gold",
 };
 
 interface SpanNode extends SpanSummary {

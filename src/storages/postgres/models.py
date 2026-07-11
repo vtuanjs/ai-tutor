@@ -498,7 +498,9 @@ class SpanKind(StrEnum):
     """The layer a `TraceSpan` was emitted from. `MODEL_ATTEMPT` carries the
     `ai_gateway.tracing.CallEvent` fields (one provider attempt);
     `GATEWAY_CALL` is the enclosing `AIGateway.chat`/`stream` orchestration;
-    `FLOW_METHOD` a `TutorFlow` step; `TOOL` a bounded tool-loop execution;
+    `FLOW_METHOD` a `TutorFlow`/orchestration step with no more specific kind
+    below (e.g. `evals.runner`'s whole-case span); `TOOL` a bounded tool-loop
+    execution;
     `KV_CACHE_HIT` a reply served from `AIGateway.chat`'s exact-match Redis
     cache (`ai_gateway.cache.KVCache`) without a model attempt;
     `SEMANTIC_CACHE_HIT` a reply served from the escalation embedding-
@@ -510,7 +512,18 @@ class SpanKind(StrEnum):
     embedding-ranked vector lookup over `AiToolExemplar`
     (`ToolRouter._retrieve`) that ranks tools within the confirmed domain;
     `FEW_SHOT_EXEMPLARS` the few-shot example bank's embedding-ranked vector
-    lookup over `FewShotExample` (`ExampleRetriever.retrieve`)."""
+    lookup over `FewShotExample` (`ExampleRetriever.retrieve`).
+
+    The remaining members replace the old catch-all `FLOW_METHOD` with one
+    kind per `TutorFlow`/orchestration step, so the `/admin` waterfall reads
+    as "what kind of work" instead of every step showing the same generic
+    label: `CHAT`/`HINT`/`SOLUTION` are `TutorFlow.chat_reply`/
+    `.generate_hints`/`.generate_solution`; `ROUTING` is
+    `ToolRouter.select_tools` (both routing layers, bounding the
+    `AI_TOOL_DOMAIN_EXEMPLARS`/`AI_TOOL_EXEMPLARS` spans nested under it);
+    `SUMMARY` is `agents.memory.condense_history`; `ESCALATION` is
+    `EscalationAgent.run` (bounding a `SEMANTIC_CACHE_HIT` span on a cache
+    hit); `JUDGE` is one `JudgeModule` scoring call in `evals.runner`."""
 
     GATEWAY_CALL = "GATEWAY_CALL"
     MODEL_ATTEMPT = "MODEL_ATTEMPT"
@@ -521,6 +534,13 @@ class SpanKind(StrEnum):
     AI_TOOL_DOMAIN_EXEMPLARS = "AI_TOOL_DOMAIN_EXEMPLARS"
     AI_TOOL_EXEMPLARS = "AI_TOOL_EXEMPLARS"
     FEW_SHOT_EXEMPLARS = "FEW_SHOT_EXEMPLARS"
+    CHAT = "CHAT"
+    HINT = "HINT"
+    SOLUTION = "SOLUTION"
+    ROUTING = "ROUTING"
+    SUMMARY = "SUMMARY"
+    ESCALATION = "ESCALATION"
+    JUDGE = "JUDGE"
 
 
 class ScoreType(StrEnum):

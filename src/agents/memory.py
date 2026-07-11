@@ -20,8 +20,10 @@ from ai_gateway import AIGateway
 from ai_gateway.models import estimate_tokens
 from modules.base import ModuleConfig
 from modules.summary import DEFAULT_SUMMARY_PROMPT, SummaryInput, SummaryModule
+from observability.otel import observe
 from settings import get_settings as get_tutor_settings
 from status import StatusStage, emit_status
+from storages.postgres.models import SpanKind
 
 
 def _format_message(message: Any) -> str:
@@ -36,6 +38,7 @@ def _recent_tokens(messages: list[Any]) -> int:
     return estimate_tokens(sum(len(_format_message(m)) for m in messages))
 
 
+@observe(name="condense_history", kind=SpanKind.SUMMARY)
 async def condense_history(
     messages: list[Any],
     *,
