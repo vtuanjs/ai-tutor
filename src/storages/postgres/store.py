@@ -1378,6 +1378,27 @@ class PostgresEvalCatalogStore:
             self._session.add(case)
         await self._session.commit()
 
+    async def create_suite(self, suite: EvalSuite, cases: Sequence[EvalCaseRow]) -> None:
+        self._session.add(suite)
+        await self._session.flush()  # FK dependency — see upsert_suite's comment
+        for case in cases:
+            case.suite_id = suite.id
+            self._session.add(case)
+        await self._session.commit()
+
+    async def delete_suite(self, suite_id: str) -> bool:
+        suite = await self._session.get(EvalSuite, suite_id)
+        if suite is None:
+            return False
+        old_cases = (
+            await self._session.exec(select(EvalCaseRow).where(EvalCaseRow.suite_id == suite_id))
+        ).all()
+        for row in old_cases:
+            await self._session.delete(row)
+        await self._session.delete(suite)
+        await self._session.commit()
+        return True
+
     async def list_suites(self) -> Sequence[EvalSuite]:
         result = await self._session.exec(select(EvalSuite).order_by(EvalSuite.name))
         return list(result.all())

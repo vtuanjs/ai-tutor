@@ -17,7 +17,8 @@ translating the not-found / duplicate-name cases to HTTP.
 import json
 from datetime import datetime
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, status
+from fastapi.responses import Response
 from sqlalchemy.exc import IntegrityError
 
 from ai_gateway.gateway import get_gateway
@@ -25,6 +26,7 @@ from ai_gateway.settings import known_model_ids
 from api.schemas import (
     CircuitBreakerListResponse,
     CircuitBreakerSummary,
+    DatasetImportResponse,
     EscalationDetail,
     EscalationPage,
     EscalationSummary,
@@ -65,7 +67,8 @@ from api.schemas import (
     TriggerEvalRunRequest,
     UpdateEscalationRequest,
 )
-from evals.catalog import case_from_row
+from evals.catalog import GOLDEN_SET_SUITE_NAME, case_from_row, case_row
+from evals.dataset_io import DatasetFormat, DatasetParseError, export_dataset, parse_dataset
 from evals.runner import select_cases
 from evals.tasks import reconcile_eval_run, run_eval_case_task
 from auth import get_current_admin
@@ -77,6 +80,7 @@ from storages import (
     EvalCatalogStore,
     EvalRun,
     EvalRunStore,
+    EvalSuite,
     FewShotExampleStore,
     PromptCatalogStore,
     SemanticCacheEntry,
@@ -109,6 +113,9 @@ router = APIRouter(
 
 _NOT_FOUND = HTTPException(status.HTTP_404_NOT_FOUND, detail="Escalation not found")
 _SUITE_NOT_FOUND = HTTPException(status.HTTP_404_NOT_FOUND, detail="Eval suite not found")
+_GOLDEN_SET_PROTECTED = HTTPException(
+    status.HTTP_400_BAD_REQUEST, detail=f"{GOLDEN_SET_SUITE_NAME!r} is code-sourced and read-only"
+)
 _PROMPT_NOT_FOUND = HTTPException(status.HTTP_404_NOT_FOUND, detail="Prompt not found")
 _RUN_NOT_FOUND = HTTPException(status.HTTP_404_NOT_FOUND, detail="Eval run not found")
 _SESSION_NOT_FOUND = HTTPException(status.HTTP_404_NOT_FOUND, detail="Session not found")
@@ -207,6 +214,100 @@ async def list_eval_suite_cases(
         raise _SUITE_NOT_FOUND
     rows = await store.cases_for_suite(suite_id)
     return [EvalCaseSummary.model_validate(row, from_attributes=True) for row in rows]
+
+
+@router.post(
+    "/datasets/import", response_model=DatasetImportResponse, status_code=status.HTTP_201_CREATED
+)
+async def import_dataset(
+    name: str = Form(...),
+    description: str | None = Form(None),
+    dataset_format: DatasetFormat | None = Form(None, alias="format"),
+    file: UploadFile = File(...),
+    store: EvalCatalogStore = Depends(get_eval_catalog_store_dep),
+) -> DatasetImportResponse:
+    """Create a new, DB-only eval suite from an uploaded YAML/CSV/JSON file
+    of eval cases — the admin-facing counterpart of the code-sourced
+    `golden-set` suite (`just sync-evals`). `golden-set` is a reserved name:
+    an import can't collide with it, since that suite stays code/YAML-owned."""
+    if name == GOLDEN_SET_SUITE_NAME:
+        raise _GOLDEN_SET_PROTECTED
+    existing = next((s for s in await store.list_suites() if s.name == name), None)
+    if existing is not None:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, detail=f"A dataset named {name!r} already exists"
+        )
+    fmt = dataset_format or _format_from_filename(file.filename)
+    content = await file.read()
+    try:
+        cases = parse_dataset(content, fmt)
+    except DatasetParseError as exc:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, detail=exc.errors) from exc
+    suite = EvalSuite(
+        id=uuid7(),
+        name=name,
+        description=description,
+        content_hash=f"import:{uuid7()}",
+        synced_at=naive_utcnow(),
+    )
+    case_rows = [case_row(case) for case in cases]
+    await store.create_suite(suite, case_rows)
+    return DatasetImportResponse(
+        suite=EvalSuiteSummary.model_validate(suite, from_attributes=True),
+        imported_count=len(case_rows),
+    )
+
+
+@router.get("/datasets/{suite_id}/export")
+async def export_dataset_route(
+    suite_id: str,
+    dataset_format: DatasetFormat = Query(DatasetFormat.YAML, alias="format"),
+    store: EvalCatalogStore = Depends(get_eval_catalog_store_dep),
+) -> Response:
+    suite = await store.get_suite(suite_id)
+    if suite is None:
+        raise _SUITE_NOT_FOUND
+    rows = await store.cases_for_suite(suite_id)
+    cases = [case_from_row(row) for row in rows]
+    content = export_dataset(cases, dataset_format)
+    media_types = {
+        DatasetFormat.YAML: "application/yaml",
+        DatasetFormat.CSV: "text/csv",
+        DatasetFormat.JSON: "application/json",
+    }
+    filename = f"{suite.name}.{dataset_format.value}"
+    return Response(
+        content=content,
+        media_type=media_types[dataset_format],
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+@router.delete("/datasets/{suite_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_dataset(
+    suite_id: str,
+    store: EvalCatalogStore = Depends(get_eval_catalog_store_dep),
+) -> None:
+    suite = await store.get_suite(suite_id)
+    if suite is None:
+        raise _SUITE_NOT_FOUND
+    if suite.name == GOLDEN_SET_SUITE_NAME:
+        raise _GOLDEN_SET_PROTECTED
+    await store.delete_suite(suite_id)
+
+
+def _format_from_filename(filename: str | None) -> DatasetFormat:
+    suffix = (filename or "").rsplit(".", 1)[-1].lower()
+    if suffix in ("yaml", "yml"):
+        return DatasetFormat.YAML
+    if suffix == "csv":
+        return DatasetFormat.CSV
+    if suffix == "json":
+        return DatasetFormat.JSON
+    raise HTTPException(
+        status.HTTP_422_UNPROCESSABLE_ENTITY,
+        detail=f"Can't infer dataset format from filename {filename!r} — pass ?format= explicitly",
+    )
 
 
 @router.get("/prompts", response_model=list[PromptSummary])

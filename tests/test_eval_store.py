@@ -79,6 +79,42 @@ class TestCatalogUpsert:
         assert {c.case_id for c in cases} == {"b", "c"}  # old case 'a' gone
 
 
+class TestCreateAndDeleteSuite:
+    async def test_create_suite_inserts_new_row(self, catalog):
+        suite = EvalSuite(name="imported", description="from a file", content_hash="import:1")
+        await catalog.create_suite(suite, [_case("a"), _case("b")])
+
+        suites = await catalog.list_suites()
+        assert [s.name for s in suites] == ["imported"]
+        cases = await catalog.cases_for_suite(suites[0].id)
+        assert {c.case_id for c in cases} == {"a", "b"}
+
+    async def test_create_suite_does_not_touch_other_suites(self, catalog):
+        await catalog.upsert_suite(EvalSuite(name="golden", content_hash="v1"), [_case("a")])
+        await catalog.create_suite(
+            EvalSuite(name="imported", content_hash="import:1"), [_case("b")]
+        )
+
+        suites = {s.name: s for s in await catalog.list_suites()}
+        assert set(suites) == {"golden", "imported"}
+        assert {c.case_id for c in await catalog.cases_for_suite(suites["golden"].id)} == {"a"}
+        assert {c.case_id for c in await catalog.cases_for_suite(suites["imported"].id)} == {"b"}
+
+    async def test_delete_suite_removes_suite_and_cases(self, catalog):
+        await catalog.create_suite(
+            EvalSuite(name="imported", content_hash="import:1"), [_case("a")]
+        )
+        suite_id = (await catalog.list_suites())[0].id
+
+        deleted = await catalog.delete_suite(suite_id)
+        assert deleted is True
+        assert await catalog.list_suites() == []
+        assert await catalog.cases_for_suite(suite_id) == []
+
+    async def test_delete_missing_suite_returns_false(self, catalog):
+        assert await catalog.delete_suite("does-not-exist") is False
+
+
 class TestEvalRuns:
     async def test_run_lifecycle_and_results(self, runs):
         run = await runs.create_run(

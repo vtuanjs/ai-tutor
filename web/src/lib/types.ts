@@ -189,6 +189,14 @@ export interface EvalModelsResponse {
   models: string[];
 }
 
+// Mirrors ai_tutor.api.schemas.DatasetImportResponse — POST /admin/datasets/import.
+export interface DatasetImportResponse {
+  suite: EvalSuiteSummary;
+  imported_count: number;
+}
+
+export type DatasetFormat = "yaml" | "csv" | "json";
+
 // Admin prompts types (read-only) — mirror ai_tutor.api.schemas'
 // PromptSummary/PromptDetail. data/prompts/*.yaml stays the runtime source
 // of truth (ADR 0009); this is a browsable mirror only.

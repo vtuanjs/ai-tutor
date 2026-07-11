@@ -662,6 +662,23 @@ class EvalCatalogStore(Protocol):
 
     async def upsert_suite(self, suite: EvalSuite, cases: Sequence[EvalCaseRow]) -> None: ...
 
+    async def create_suite(self, suite: EvalSuite, cases: Sequence[EvalCaseRow]) -> None:
+        """Insert a brand-new, admin-named suite (`POST /admin/datasets/
+        import`) — unlike `upsert_suite`, this never matches/replaces an
+        existing suite by name; the caller (`api.admin`) is responsible for
+        rejecting a name collision before calling this. Kept separate from
+        `upsert_suite` because that method's contract is specifically the
+        content-hash-skip sync path (`just sync-evals`), which an import
+        doesn't participate in."""
+        ...
+
+    async def delete_suite(self, suite_id: str) -> bool:
+        """Delete a suite and its cases. Returns False if `suite_id` didn't
+        exist. Callers (`api.admin`) are responsible for blocking deletion of
+        the code-sourced `golden-set` suite — this layer has no opinion on
+        suite provenance."""
+        ...
+
     async def list_suites(self) -> Sequence[EvalSuite]: ...
 
     async def get_suite(self, suite_id: str) -> EvalSuite | None: ...

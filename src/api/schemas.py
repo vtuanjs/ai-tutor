@@ -212,6 +212,14 @@ class EvalCaseSummary(BaseModel):
     case_type: str
 
 
+class DatasetImportResponse(BaseModel):
+    """Result of `POST /admin/datasets/import` — the newly created suite plus
+    how many cases it now holds."""
+
+    suite: EvalSuiteSummary
+    imported_count: int
+
+
 class PromptSummary(BaseModel):
     """A synced prompt (`just sync-prompts`) — lets `/admin` list every
     prompt without importing Python. `data/prompts/*.yaml` stays the

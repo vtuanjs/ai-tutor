@@ -697,9 +697,13 @@ class EvalCaseRow(SQLModel, table=True):
     """One synced `evals.runner.EvalCase`. Columns mirror that model;
     `criteria` is a plain JSON list of criterion names. `case_type` is
     `evals.runner.CaseType`, derived (not authored) from `criteria` by
-    `evals.catalog._case_row`. `case_id` is the source case's own id (unique
+    `evals.catalog.case_row`. `case_id` is the source case's own id (unique
     within a suite), `content_hash` scopes incremental re-sync to the
-    individual case."""
+    individual case. `student_attempt`/`grade`/`school`/`expected_tool_args`
+    are only ever populated for admin-imported datasets (`evals.dataset_io`)
+    — the golden-set's `case_row` mapping leaves them `None`, since nothing
+    reads them back for that suite today; they exist so an imported suite
+    round-trips through export byte-for-byte."""
 
     __tablename__ = "eval_cases"
 
@@ -708,9 +712,13 @@ class EvalCaseRow(SQLModel, table=True):
     case_id: str = Field(index=True)
     task: str
     question: str
+    student_attempt: str | None = Field(default=None)
+    grade: str | None = Field(default=None)
+    school: str | None = Field(default=None)
     expected_answer: str | None = Field(default=None)
     expected_tool: str | None = Field(default=None)
     expected_tool_domain: str | None = Field(default=None)
+    expected_tool_args: dict | None = Field(default=None, sa_column=Column(JSON, nullable=True))
     criteria: list[str] = Field(sa_column=Column(JSON, nullable=False))
     case_type: str = Field(default="CODE_EVAL")
     content_hash: str = Field(default="")

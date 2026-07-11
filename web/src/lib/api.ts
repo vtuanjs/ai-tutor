@@ -117,6 +117,40 @@ export async function uploadFile(url: string, file: File): Promise<UploadRespons
   return res.json();
 }
 
+// Posts an arbitrary FormData body (e.g. a dataset import: file + name +
+// description fields) — same auth/401-retry/error-detail shape as
+// postJSON, but for multipart bodies uploadFile's fixed { file } shape
+// doesn't cover.
+export async function postFormData<T>(url: string, formData: FormData): Promise<T> {
+  const res = await authedFetch(url, { method: "POST", body: formData });
+  if (!res.ok) {
+    const detail = await res.json().catch(() => null);
+    throw new Error(detail?.detail || `HTTP ${res.status}`);
+  }
+  return res.json();
+}
+
+// Downloads an authenticated file response (e.g. dataset export) and
+// triggers a browser save, reading the filename off Content-Disposition
+// when present.
+export async function downloadFile(url: string, fallbackFilename: string): Promise<void> {
+  const res = await authedFetch(url);
+  if (!res.ok) {
+    const detail = await res.json().catch(() => null);
+    throw new Error(detail?.detail || `HTTP ${res.status}`);
+  }
+  const disposition = res.headers.get("Content-Disposition") || "";
+  const match = disposition.match(/filename="?([^"]+)"?/);
+  const filename = match ? match[1] : fallbackFilename;
+  const blob = await res.blob();
+  const objectUrl = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = objectUrl;
+  link.download = filename;
+  link.click();
+  URL.revokeObjectURL(objectUrl);
+}
+
 // Fetches an authenticated resource (e.g. /files/{key}) and returns a
 // local blob URL — plain <img src> can't carry our Bearer header, so
 // Markdown.tsx swaps attached-image tags to this instead of the raw path.

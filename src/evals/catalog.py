@@ -27,6 +27,7 @@ import logging
 from pydantic import BaseModel
 
 from evals.runner import GOLDEN_SET, EvalCase, case_type
+from examples.school import SchoolLevel
 from task_type import TaskType
 from tool_names import ToolDomain
 from pkg.utils import naive_utcnow, uuid7
@@ -68,16 +69,20 @@ def suite_content_hash(cases: list[EvalCase]) -> str:
     return _hash([case_content_hash(case) for case in cases])
 
 
-def _case_row(case: EvalCase) -> EvalCaseRow:
+def case_row(case: EvalCase) -> EvalCaseRow:
     return EvalCaseRow(
         id=uuid7(),
         suite_id="",  # set by PostgresEvalCatalogStore.upsert_suite before insert
         case_id=case.id,
         task=case.task.value,
         question=case.question,
+        student_attempt=case.student_attempt,
+        grade=case.grade,
+        school=case.school.value if case.school else None,
         expected_answer=case.expected_answer,
         expected_tool=case.expected_tool,
         expected_tool_domain=case.expected_tool_domain.value if case.expected_tool_domain else None,
+        expected_tool_args=case.expected_tool_args,
         criteria=list(case.criteria),
         case_type=case_type(case).value,
         content_hash=case_content_hash(case),
@@ -85,19 +90,24 @@ def _case_row(case: EvalCase) -> EvalCaseRow:
 
 
 def case_from_row(row: EvalCaseRow) -> EvalCase:
-    """Inverse of `_case_row` — reconstructs a runnable `EvalCase` from a
+    """Inverse of `case_row` — reconstructs a runnable `EvalCase` from a
     synced `EvalCaseRow`, used by `api.admin`'s admin-triggered run
-    (`POST /admin/evals/runs`) to turn a suite's stored cases back into
-    something `run_golden_set` can execute."""
+    (`POST /admin/evals/runs`) and dataset export (`GET /admin/datasets/
+    {suite_id}/export`) to turn a suite's stored cases back into an
+    `EvalCase`."""
     return EvalCase(
         id=row.case_id,
         task=TaskType(row.task),
         question=row.question,
+        student_attempt=row.student_attempt,
+        grade=row.grade,
+        school=SchoolLevel(row.school) if row.school else None,
         expected_answer=row.expected_answer,
         expected_tool=row.expected_tool,
         expected_tool_domain=ToolDomain(row.expected_tool_domain)
         if row.expected_tool_domain
         else None,
+        expected_tool_args=row.expected_tool_args,
         criteria=list(row.criteria),
     )
 
@@ -114,7 +124,7 @@ async def sync_evals(cases: list[EvalCase] = GOLDEN_SET, *, force: bool = False)
         content_hash=content_hash,
         synced_at=naive_utcnow(),
     )
-    case_rows = [_case_row(case) for case in cases]
+    case_rows = [case_row(case) for case in cases]
     async with get_eval_catalog_store() as store:
         existing = next(
             (s for s in await store.list_suites() if s.name == GOLDEN_SET_SUITE_NAME), None
