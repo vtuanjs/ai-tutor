@@ -13,6 +13,7 @@ import {
   RollbackOutlined,
   ToolOutlined,
 } from "@ant-design/icons";
+import { useEffect, useState } from "react";
 import { Button, Flex, Layout, Menu, Typography } from "antd";
 import type { MenuProps } from "antd";
 import { Outlet, useLocation, useNavigate } from "react-router-dom";
@@ -21,39 +22,87 @@ import { logout } from "../../../lib/auth";
 const { Sider, Content } = Layout;
 
 // Sidebar nav grouped the way Langfuse groups theirs (Observability /
-// Evaluation) — the admin dashboard's stated visual reference. One menu item
-// per top-level route; the active section is derived from the URL rather
-// than local state so a reload/deep link lands on the right item.
+// Evaluation) — the admin dashboard's stated visual reference. Each section is
+// a collapsible SubMenu (rather than a flat group divider) since several
+// sections now hold many items; the active section is derived from the URL
+// rather than local state so a reload/deep link lands on the right item.
 const NAV_ITEMS: MenuProps["items"] = [
-  { key: "observability", label: "Observability", type: "group" },
-  { key: "/admin/tracing", icon: <NodeIndexOutlined />, label: "Tracing" },
-  { key: "/admin/sessions", icon: <ClockCircleOutlined />, label: "Sessions" },
-  { key: "evaluation", label: "Evaluation", type: "group" },
-  { key: "/admin/evaluate", icon: <ExperimentOutlined />, label: "Evaluations" },
-  { key: "tools", label: "Tools", type: "group" },
-  { key: "/admin/escalations", icon: <AlertOutlined />, label: "Escalations" },
-  { key: "ai-gateway", label: "AI Gateway", type: "group" },
-  { key: "/admin/ai-gateway/circuit-breakers", icon: <ApiOutlined />, label: "Circuit Breakers" },
-  { key: "/admin/ai-gateway/kv-cache", icon: <DatabaseOutlined />, label: "KV Cache" },
-  { key: "/admin/ai-gateway/semantic-cache", icon: <ClusterOutlined />, label: "Semantic Cache" },
-  { key: "prompt-management", label: "Prompt management", type: "group" },
-  { key: "/admin/prompts", icon: <FileTextOutlined />, label: "Prompts" },
-  { key: "/admin/few-shot-examples", icon: <BulbOutlined />, label: "Few-shot examples" },
-  { key: "/admin/tools", icon: <ToolOutlined />, label: "Tools" },
-  { key: "/admin/tool-domains", icon: <ApartmentOutlined />, label: "Tool domains" },
+  {
+    key: "observability",
+    label: "Observability",
+    children: [
+      { key: "/admin/tracing", icon: <NodeIndexOutlined />, label: "Tracing" },
+      { key: "/admin/thread", icon: <ClockCircleOutlined />, label: "Thread" },
+    ],
+  },
+  {
+    key: "evaluation",
+    label: "Evaluation",
+    children: [
+      { key: "/admin/evaluate", icon: <ExperimentOutlined />, label: "Evaluations" },
+      { key: "/admin/datasets", icon: <DatabaseOutlined />, label: "Dataset" },
+    ],
+  },
+  {
+    key: "tools",
+    label: "Tools",
+    children: [
+      { key: "/admin/escalations", icon: <AlertOutlined />, label: "Escalations" },
+      { key: "/admin/tools", icon: <ToolOutlined />, label: "Tools" },
+      { key: "/admin/tool-domains", icon: <ApartmentOutlined />, label: "Tool domains" },
+    ],
+  },
+  {
+    key: "ai-gateway",
+    label: "AI Gateway",
+    children: [
+      { key: "/admin/ai-gateway/circuit-breakers", icon: <ApiOutlined />, label: "Circuit Breakers" },
+      { key: "/admin/ai-gateway/kv-cache", icon: <DatabaseOutlined />, label: "KV Cache" },
+      { key: "/admin/ai-gateway/semantic-cache", icon: <ClusterOutlined />, label: "Semantic Cache" },
+    ],
+  },
+  {
+    key: "prompt-management",
+    label: "Prompt management",
+    children: [
+      { key: "/admin/prompts", icon: <FileTextOutlined />, label: "Prompts" },
+      { key: "/admin/few-shot-examples", icon: <BulbOutlined />, label: "Few-shot examples" },
+    ],
+  },
 ];
 
+function leafKeys(items: MenuProps["items"]): string[] {
+  return (items ?? []).flatMap((item) => {
+    if (!item || !("key" in item)) return [];
+    if ("children" in item && item.children) return leafKeys(item.children as MenuProps["items"]);
+    return [item.key as string];
+  });
+}
+
 function selectedKeyFor(pathname: string): string {
-  const match = (NAV_ITEMS ?? [])
-    .filter((item): item is { key: string } => !!item && "key" in item && item.type !== "group")
-    .map((item) => item.key as string)
-    .find((key) => pathname === key || pathname.startsWith(`${key}/`));
+  const match = leafKeys(NAV_ITEMS).find((key) => pathname === key || pathname.startsWith(`${key}/`));
   return match ?? "/admin/tracing";
+}
+
+function openKeyFor(pathname: string): string[] {
+  const key = selectedKeyFor(pathname);
+  const parent = (NAV_ITEMS ?? []).find(
+    (item) =>
+      item &&
+      "children" in item &&
+      item.children?.some((child) => child && "key" in child && child.key === key),
+  );
+  return parent ? [parent.key as string] : [];
 }
 
 export default function AdminLayout() {
   const navigate = useNavigate();
   const location = useLocation();
+  const [openKeys, setOpenKeys] = useState<string[]>(() => openKeyFor(location.pathname));
+
+  useEffect(() => {
+    setOpenKeys((keys) => Array.from(new Set([...keys, ...openKeyFor(location.pathname)])));
+  }, [location.pathname]);
 
   return (
     <Layout style={{ minHeight: "100vh" }}>
@@ -79,6 +128,8 @@ export default function AdminLayout() {
                 mode="inline"
                 items={NAV_ITEMS}
                 selectedKeys={[selectedKeyFor(location.pathname)]}
+                openKeys={openKeys}
+                onOpenChange={(keys) => setOpenKeys(keys)}
                 onClick={({ key }) => navigate(key)}
                 style={{ borderInlineEnd: "none" }}
               />

@@ -35,7 +35,7 @@ export default function ThreadDetailPage() {
     return (
       <Flex vertical gap={16} style={{ maxWidth: 1100, margin: "0 auto" }}>
         <Alert type="error" message={error || "Session not found"} showIcon />
-        <Button onClick={() => navigate("/admin/sessions")}>Back to list</Button>
+        <Button onClick={() => navigate("/admin/thread")}>Back to list</Button>
       </Flex>
     );
   }
@@ -72,13 +72,13 @@ export default function ThreadDetailPage() {
     <Flex vertical gap={16} style={{ maxWidth: 1200, margin: "0 auto" }}>
       <Flex align="center" justify="space-between">
         <Typography.Title level={3} style={{ margin: 0 }}>
-          Session
+          Thread
         </Typography.Title>
         <Flex gap={8}>
           <Button icon={<ReloadOutlined />} onClick={reload} loading={loading}>
             Refresh
           </Button>
-          <Button onClick={() => navigate("/admin/sessions")}>Back to list</Button>
+          <Button onClick={() => navigate("/admin/thread")}>Back to list</Button>
         </Flex>
       </Flex>
 

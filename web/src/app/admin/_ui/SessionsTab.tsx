@@ -7,7 +7,7 @@ import { type ThreadGroup, useThreadSessions } from "../_logic/useThreadSessions
 
 // Conversation-level rollup (Langfuse's "Sessions", grouping multiple traces
 // together) — each row is one chat thread. Clicking through navigates to a
-// full page (/admin/sessions/:threadId) listing every trace in that thread;
+// full page (/admin/thread/:threadId) listing every trace in that thread;
 // clicking a trace there opens a Drawer (TraceDrawer), same as Langfuse.
 export default function SessionsTab() {
   const navigate = useNavigate();
@@ -57,7 +57,7 @@ export default function SessionsTab() {
     <>
       <Flex align="center" justify="space-between" style={{ marginBottom: 16 }}>
         <Typography.Title level={3} style={{ margin: 0 }}>
-          Sessions
+          Thread
         </Typography.Title>
         <Button icon={<ReloadOutlined />} onClick={reload} loading={loading}>
           Refresh
@@ -90,7 +90,7 @@ export default function SessionsTab() {
         dataSource={groups}
         pageSize={20}
         onRow={(group) => ({
-          onClick: () => navigate(`/admin/sessions/${group.threadId}`),
+          onClick: () => navigate(`/admin/thread/${group.threadId}`),
           style: { cursor: "pointer" },
         })}
       />

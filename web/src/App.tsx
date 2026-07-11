@@ -8,6 +8,7 @@ import AdminLayout from "./app/admin/_ui/AdminLayout";
 import TracingTab from "./app/admin/_ui/TracingTab";
 import SessionsTab from "./app/admin/_ui/SessionsTab";
 import EvaluateTab from "./app/admin/_ui/EvaluateTab";
+import DatasetsTab from "./app/admin/_ui/DatasetsTab";
 import EscalationsTab from "./app/admin/_ui/EscalationsTab";
 import PromptsTab from "./app/admin/_ui/PromptsTab";
 import FewShotExamplesTab from "./app/admin/_ui/FewShotExamplesTab";
@@ -41,9 +42,10 @@ export default function App() {
         >
           <Route index element={<Navigate to="tracing" replace />} />
           <Route path="tracing" element={<TracingTab />} />
-          <Route path="sessions" element={<SessionsTab />} />
-          <Route path="sessions/:threadId" element={<ThreadDetailPage />} />
+          <Route path="thread" element={<SessionsTab />} />
+          <Route path="thread/:threadId" element={<ThreadDetailPage />} />
           <Route path="evaluate" element={<EvaluateTab />} />
+          <Route path="datasets" element={<DatasetsTab />} />
           <Route path="escalations" element={<EscalationsTab />} />
           <Route path="escalations/:id" element={<EscalationDetailPage />} />
           <Route path="prompts" element={<PromptsTab />} />
