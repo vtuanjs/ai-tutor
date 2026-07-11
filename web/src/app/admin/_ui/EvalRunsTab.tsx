@@ -36,7 +36,9 @@ function ResultTag({ run }: { run: EvalRunSummary }) {
 // truncated via Typography's own `ellipsis` (a column-level `ellipsis: true`
 // doesn't apply to a custom `render`, and left the copy icon pushed past the
 // column's right edge) — full text still available via its tooltip + copy
-// icon; only the "+N more" overflow needs its own tooltip.
+// icon; only the "+N more" overflow needs its own tooltip. `width: 100%` (see
+// IdCell) keeps that ellipsis measurement tied to the column's actual,
+// resizable width instead of the last-rendered (possibly truncated) text.
 function CaseCell({ caseIds }: { caseIds: string[] | null }) {
   if (!caseIds || caseIds.length === 0) {
     return <Typography.Text type="secondary">Whole suite</Typography.Text>;
@@ -48,7 +50,7 @@ function CaseCell({ caseIds }: { caseIds: string[] | null }) {
         code
         copyable={{ text: first }}
         ellipsis={{ tooltip: first }}
-        style={{ maxWidth: 200 }}
+        style={{ width: "100%", display: "block" }}
       >
         {first}
       </Typography.Text>

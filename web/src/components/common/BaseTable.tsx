@@ -1,11 +1,14 @@
+import { useCallback, useMemo, useRef, useState } from "react";
 import { Flex, Pagination, Table } from "antd";
 import type { TableProps } from "antd";
-import type { ColumnsType } from "antd/es/table";
+import type { ColumnType, ColumnsType } from "antd/es/table";
 
 // A column with no explicit `width` still needs *some* share of the summed
 // scroll width below — this is only a sizing fallback, not a rendered
 // minimum, so it doesn't need to match any particular column's real content.
 const FALLBACK_COLUMN_WIDTH = 150;
+
+const MIN_COLUMN_WIDTH = 60;
 
 // AntD's `fixed` table layout (required below so `ellipsis` truncates
 // reliably — see the comment on `tableLayout`) only lays out correctly when
@@ -19,6 +22,89 @@ function computeScrollX<T>(columns: ColumnsType<T> | undefined): number | undefi
     const width = "width" in col ? col.width : undefined;
     return sum + (typeof width === "number" ? width : FALLBACK_COLUMN_WIDTH);
   }, 0);
+}
+
+// Stable per-column identity for the resize-width map — column objects are
+// frequently re-created (inline literals) on every parent render, so we key
+// off `key`/`dataIndex`/position rather than object identity.
+function columnKey<T>(col: ColumnType<T>, index: number): string {
+  if (col.key != null) return String(col.key);
+  if ("dataIndex" in col && col.dataIndex != null) return String(col.dataIndex);
+  return `col-${index}`;
+}
+
+interface ResizableTitleProps extends React.HTMLAttributes<HTMLTableCellElement> {
+  width?: number;
+  onResize?: (width: number) => void;
+}
+
+// Drag handle grafted onto the header `<th>` so any BaseTable column can be
+// resized by dragging its right edge. AntD's Table has no built-in column
+// resizing, and every column already carries a fixed pixel `width` (required
+// for `tableLayout="fixed"`'s `ellipsis` truncation, see computeScrollX) —
+// this just makes that width mutable from the header instead of only from
+// props.
+function ResizableTitle({ width, onResize, style, children, ...restProps }: ResizableTitleProps) {
+  const thRef = useRef<HTMLTableCellElement>(null);
+  const startXRef = useRef(0);
+  const startWidthRef = useRef(0);
+  const [resizing, setResizing] = useState(false);
+
+  const handleMouseMove = useCallback(
+    (e: MouseEvent) => {
+      const delta = e.clientX - startXRef.current;
+      onResize?.(Math.max(MIN_COLUMN_WIDTH, startWidthRef.current + delta));
+    },
+    [onResize],
+  );
+
+  const handleMouseUp = useCallback(() => {
+    setResizing(false);
+    document.removeEventListener("mousemove", handleMouseMove);
+    document.removeEventListener("mouseup", handleMouseUp);
+  }, [handleMouseMove]);
+
+  const handleMouseDown = useCallback(
+    (e: React.MouseEvent) => {
+      e.preventDefault();
+      e.stopPropagation();
+      startXRef.current = e.clientX;
+      startWidthRef.current = thRef.current?.offsetWidth ?? width ?? FALLBACK_COLUMN_WIDTH;
+      setResizing(true);
+      document.addEventListener("mousemove", handleMouseMove);
+      document.addEventListener("mouseup", handleMouseUp);
+    },
+    [handleMouseMove, handleMouseUp, width],
+  );
+
+  if (width === undefined || !onResize) {
+    return (
+      <th style={style} {...restProps}>
+        {children}
+      </th>
+    );
+  }
+
+  return (
+    <th ref={thRef} style={{ ...style, position: "relative" }} {...restProps}>
+      {children}
+      <span
+        onMouseDown={handleMouseDown}
+        style={{
+          position: "absolute",
+          right: -4,
+          top: 0,
+          bottom: 0,
+          width: 8,
+          cursor: "col-resize",
+          userSelect: "none",
+          touchAction: "none",
+          zIndex: 1,
+          background: resizing ? "rgba(5, 145, 255, 0.3)" : undefined,
+        }}
+      />
+    </th>
+  );
 }
 
 // Cursor pagination for endpoints that only return `{items, has_more}` with
@@ -66,16 +152,40 @@ export default function BaseTable<T extends object>({
       : paging.offset + paging.itemCount
     : undefined;
 
+  // Per-column resized widths, keyed by columnKey — seeded lazily from each
+  // column's own `width` (see ResizableTitle) rather than up front, so a
+  // caller changing `columns` doesn't require resetting this state.
+  const [widths, setWidths] = useState<Record<string, number>>({});
+
+  const resizableColumns = useMemo<ColumnsType<T> | undefined>(() => {
+    return tableProps.columns?.map((col, index) => {
+      const key = columnKey(col as ColumnType<T>, index);
+      const width = widths[key] ?? (typeof col.width === "number" ? col.width : FALLBACK_COLUMN_WIDTH);
+      return {
+        ...col,
+        width,
+        onHeaderCell: () => ({
+          width,
+          onResize: (newWidth: number) => setWidths((prev) => ({ ...prev, [key]: newWidth })),
+        }),
+      } as ColumnType<T>;
+    });
+  }, [tableProps.columns, widths]);
+
   return (
     <Flex vertical gap={8}>
       <Table<T>
         {...tableProps}
+        columns={resizableColumns}
+        components={{
+          header: { cell: ResizableTitle },
+        }}
         // Without an explicit `scroll.x`, AntD lets a wide table overflow its
         // container and the whole page (sidebar, header, Refresh button)
         // scrolls horizontally with it — summing the columns' own widths
         // makes the Table's own body the scroll container instead, so
         // everything outside it stays put. A caller-supplied `scroll` wins.
-        scroll={scroll ?? { x: computeScrollX(tableProps.columns) }}
+        scroll={scroll ?? { x: computeScrollX(resizableColumns) }}
         // AntD's default `table-layout: auto` sizes each column to fit its
         // content BEFORE `ellipsis`'s CSS truncation applies — an unbreakable
         // long string (base64, a URL, a token) just widens the column instead
