@@ -48,6 +48,12 @@ export default function BaseTable<T extends object>({
   return (
     <Flex vertical gap={8}>
       <Table<T>
+        // Without an explicit `scroll.x`, AntD lets a wide table overflow its
+        // container and the whole page (sidebar, header, Refresh button)
+        // scrolls horizontally with it. `x: "max-content"` makes the Table's
+        // own body the scroll container instead — everything outside it
+        // stays put. `tableProps` spread after can still override per-view.
+        scroll={{ x: "max-content" }}
         {...tableProps}
         loading={loading}
         pagination={
