@@ -420,6 +420,7 @@ class TutorFlow:
             messages.append(reply)
             produced.append(reply)
             for call in reply.tool_calls:
+                call = self._enrich_escalation_call(call, summary, recent)
                 observation = await self._run_tool_call(
                     call, tools_by_name, domain=selection.domain
                 )
@@ -639,6 +640,28 @@ class TutorFlow:
             f"{transcript}\n\nCurrent question (resolve any references using the "
             f"context above): {question}"
         )
+
+    def _enrich_escalation_call(
+        self, call: dict, summary: str | None, recent: list[BaseMessage]
+    ) -> dict:
+        """Apply `_escalation_query`'s context-prepending to a
+        model-initiated `escalation_tools_agent` call, not just the
+        `_force_escalation` fallback's own. Escalation's semantic-cache
+        namespace is derived from its `query` argument alone
+        (`tools.escalation.agent._numeric_signature`); a referential
+        follow-up like "explain" carries no operands of its own, so a
+        compliant model calling the tool directly with that raw text — no
+        enrichment applied — collides in the cache with any other
+        no-digits follow-up from a different question/thread, and (cache
+        aside) leaves `EscalationModule` with no idea what "explain" refers
+        to even on a miss. Non-escalation calls pass through unchanged."""
+        if call["name"] != DomainToolName.ESCALATION.value:
+            return call
+        query = call["args"].get("query", "")
+        enriched = self._escalation_query(query, summary, recent)
+        if enriched == query:
+            return call
+        return {**call, "args": {**call["args"], "query": enriched}}
 
     def _attach_image_for_this_call(self, messages: list) -> None:
         """Swap the newest human turn's content for a multimodal list

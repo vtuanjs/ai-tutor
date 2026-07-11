@@ -445,7 +445,12 @@ async def test_final_answer_after_escalation_this_turn_does_not_stream(monkeypat
 
     # The buffered final reply doesn't relay the escalation text verbatim,
     # so `_repair_if_escalation_dropped` substitutes the tool's raw text.
-    assert replies[-1].content == "ESCALATED[solve for x]"
+    # `_enrich_escalation_call` prepends the turn's own question ahead of
+    # the model's own escalation query, same as the forced-fallback path.
+    assert replies[-1].content == (
+        "ESCALATED[Student: What is sqrt(144) + 8?\n\n"
+        "Current question (resolve any references using the context above): solve for x]"
+    )
     assert emitted == []
     assert "stream" not in gateway.calls[-1]
 
@@ -492,6 +497,208 @@ def _escalation_tool_message(content):
     return ToolMessage(
         content=content, tool_call_id="call_esc", name=DomainToolName.ESCALATION.value
     )
+
+
+def test_enrich_escalation_call_prepends_prior_turn_context():
+    flow = make_flow(ScriptedGateway([]))
+    call = {"name": DomainToolName.ESCALATION.value, "args": {"query": "explain"}, "id": "call_1"}
+
+    enriched = flow._enrich_escalation_call(call, None, [HumanMessage(content="222 x 444 = ?")])
+
+    assert enriched["args"]["query"] == (
+        "Student: 222 x 444 = ?\n\n"
+        "Current question (resolve any references using the context above): explain"
+    )
+    # Only the args are replaced — name/id are untouched.
+    assert enriched["name"] == call["name"]
+    assert enriched["id"] == call["id"]
+
+
+def test_enrich_escalation_call_leaves_non_escalation_calls_untouched():
+    flow = make_flow(ScriptedGateway([]))
+    call = {"name": "calculate", "args": {"expression": "1+1"}, "id": "call_1"}
+
+    enriched = flow._enrich_escalation_call(call, None, [HumanMessage(content="222 x 444 = ?")])
+
+    assert enriched is call
+
+
+def test_enrich_escalation_call_is_a_noop_with_no_prior_context():
+    flow = make_flow(ScriptedGateway([]))
+    call = {
+        "name": DomainToolName.ESCALATION.value,
+        "args": {"query": "solve 2x + 3 = 7"},
+        "id": "call_1",
+    }
+
+    enriched = flow._enrich_escalation_call(call, None, [])
+
+    assert enriched["args"]["query"] == "solve 2x + 3 = 7"
+
+
+async def test_escalation_follow_up_does_not_leak_across_threads(monkeypatch):
+    # Regression test for a real cache-collision bug: a bare "explain"
+    # follow-up sent to escalation_tools_agent with no context of its own
+    # (a model calling the tool itself, ignoring chat.yaml rule 5 or
+    # compelled by tool_choice="required") reduces to the same
+    # context-free query in every thread. Without `_enrich_escalation_call`,
+    # two different threads' "explain" collide in the semantic cache and
+    # the second thread gets the first thread's cached answer. Exercises
+    # the real chat_reply loop -> _enrich_escalation_call -> EscalationAgent
+    # -> SemanticCache path, with a deterministic embedding stand-in (same
+    # technique as tests/test_escalation_agent.py) instead of a real model.
+    import re
+    from contextlib import asynccontextmanager
+
+    import ai_gateway.cache as cache_module
+    from modules.escalation import EscalationOutput
+    from tools import resolve_tools
+    from tools.domain_agent import make_domain_tool
+    from tools.escalation import agent as agent_module
+    from tools.escalation.agent import EscalationAgent
+    from tools.router import ToolSelection
+
+    vocab = ["explain", "student", "current", "question", "222", "444", "33", "34"]
+
+    def fake_embed(text):
+        tokens = re.findall(r"[a-z0-9]+", text.lower())
+        vec = [tokens.count(v) for v in vocab]
+        norm = sum(v * v for v in vec) ** 0.5
+        return [v / norm for v in vec] if norm else [0.0] * len(vocab)
+
+    async def _embed_text(text, model_chain=None):
+        return fake_embed(text)
+
+    monkeypatch.setattr(cache_module, "embed_text", _embed_text)
+
+    class SharedBackend:
+        """Stands in for the one Postgres table two different threads (or
+        students) share — a namespace collision here is a real cross-thread
+        leak, not just a same-thread repeat."""
+
+        def __init__(self):
+            self.rows = []
+
+        async def find_similar(self, *, namespace, embedding, threshold):
+            best, best_sim = None, -1.0
+            for row in self.rows:
+                if row["namespace"] != namespace:
+                    continue
+                sim = sum(a * b for a, b in zip(embedding, row["embedding"]))
+                if sim > best_sim:
+                    best_sim, best = sim, row
+            if best is not None and best_sim >= threshold:
+                return {
+                    "payload": best["payload"],
+                    "entry_id": "entry",
+                    "similarity": best_sim,
+                    "source_ref": best["source_ref"],
+                }
+            return None
+
+        async def save(self, *, namespace, embedding, payload, source_ref=None):
+            self.rows.append(
+                {
+                    "namespace": namespace,
+                    "embedding": embedding,
+                    "payload": payload,
+                    "source_ref": source_ref,
+                }
+            )
+
+    backend = SharedBackend()
+    monkeypatch.setattr(agent_module, "get_embedding_cache_store", lambda: backend)
+
+    class _EscalationRow:
+        def __init__(self, id):
+            self.id = id
+
+    class _FakeEscalationStore:
+        def __init__(self, next_id):
+            self.next_id = next_id
+
+        async def save(self, **kwargs):
+            return _EscalationRow(self.next_id)
+
+    def _patch_escalation_store(next_id):
+        @asynccontextmanager
+        async def _get():
+            yield _FakeEscalationStore(next_id)
+
+        monkeypatch.setattr(agent_module, "get_escalation_store", _get)
+
+    class _ModuleGateway:
+        def __init__(self, reply):
+            self.reply = reply
+            self.calls = 0
+
+        async def chat(self, messages, **kwargs):
+            self.calls += 1
+            return self.reply
+
+    async def run_thread(*, first_question, escalation_id, escalation_reply):
+        _patch_escalation_store(escalation_id)
+        module_gw = _ModuleGateway(escalation_reply)
+        escalation_tool = make_domain_tool(
+            DomainToolName.ESCALATION.value, "escalation", EscalationAgent(gateway=module_gw)
+        )
+        state = TutorState(
+            routing_command=RoutingCommand.CHAT,
+            messages=[
+                HumanMessage(content=first_question),
+                AIMessage(content="(earlier answer)"),
+                HumanMessage(content="explain"),
+            ],
+        )
+        chat_gw = ScriptedGateway(
+            [
+                # The model calls escalation_tools_agent itself with a bare
+                # "explain" — no context of its own.
+                AIMessage(
+                    content="",
+                    tool_calls=[
+                        {
+                            "name": DomainToolName.ESCALATION.value,
+                            "args": {"query": "explain"},
+                            "id": "c1",
+                        }
+                    ],
+                ),
+                AIMessage(content="Here's the explanation."),
+            ]
+        )
+        flow = TutorFlow(state, TutorContext(), gateway=chat_gw)
+        selection = ToolSelection(tools=[*resolve_tools([]), escalation_tool], domain_matched=True)
+
+        async def _select(**_kwargs):
+            return selection
+
+        flow.tool_router.select_tools = _select
+
+        replies = await flow.chat_reply()
+        tool_message = next(m for m in replies if isinstance(m, ToolMessage))
+        return tool_message.content, module_gw.calls
+
+    result1, calls1 = await run_thread(
+        first_question="222 x 444 = ?",
+        escalation_id="escalation-1",
+        escalation_reply=EscalationOutput(
+            steps=["222 x 444 = 98568 via long multiplication"], final_answer="98568"
+        ),
+    )
+    result2, calls2 = await run_thread(
+        first_question="33 x 34 = ?",
+        escalation_id="escalation-2",
+        escalation_reply=EscalationOutput(
+            steps=["33 x 34 = 1122 via long multiplication"], final_answer="1122"
+        ),
+    )
+
+    assert calls1 == 1
+    assert calls2 == 1  # thread 2 must not be served from thread 1's cache entry
+    assert result1 != result2
+    assert "98568" in result1
+    assert "1122" in result2
 
 
 def test_repair_keeps_reply_that_relays_escalation_verbatim():
