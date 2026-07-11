@@ -99,7 +99,12 @@ export default function EvalRunDrawer({
               <Typography.Text copyable={{ text: detail.id }}>{detail.id}</Typography.Text>
             </Descriptions.Item>
             <Descriptions.Item label="Suite" span={2}>
-              <Typography.Text copyable={{ text: detail.suite_id }}>{detail.suite_id}</Typography.Text>
+              <Flex align="center" gap={8}>
+                <Typography.Text strong>{detail.suite_name ?? "—"}</Typography.Text>
+                <Typography.Text type="secondary" code copyable={{ text: detail.suite_id }}>
+                  {detail.suite_id}
+                </Typography.Text>
+              </Flex>
             </Descriptions.Item>
             <Descriptions.Item label="Status">
               <Tag color={RUN_STATUS_COLORS[detail.status]}>{detail.status}</Tag>

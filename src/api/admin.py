@@ -371,7 +371,25 @@ async def trigger_eval_run(
         run_eval_case_task.delay(
             run.id, len(cases), case.model_dump_json(), body.model, body.judge_model
         )
-    return EvalRunSummary.model_validate(run, from_attributes=True)
+    return _to_run_summary(run, suite.name)
+
+
+def _to_run_summary(run: EvalRun, suite_name: str | None) -> EvalRunSummary:
+    return EvalRunSummary(
+        id=run.id,
+        suite_id=run.suite_id,
+        suite_name=suite_name,
+        triggered_by=run.triggered_by,
+        model=run.model,
+        judge_model=run.judge_model,
+        case_ids=run.case_ids,
+        status=run.status,
+        passed_count=run.passed_count,
+        total_count=run.total_count,
+        criterion_means=run.criterion_means,
+        started_at=run.started_at,
+        ended_at=run.ended_at,
+    )
 
 
 @router.get("/evals/runs", response_model=EvalRunPage)
@@ -381,8 +399,10 @@ async def list_eval_runs(
     offset: int = Query(0, ge=0),
     store: EvalRunStore = Depends(get_eval_run_store_dep),
 ) -> EvalRunPage:
-    rows, has_more = await store.list_runs(suite_id=suite_id, limit=limit, offset=offset)
-    items = [EvalRunSummary.model_validate(row, from_attributes=True) for row in rows]
+    rows, has_more = await store.list_runs_with_suite_name(
+        suite_id=suite_id, limit=limit, offset=offset
+    )
+    items = [_to_run_summary(run, suite_name) for run, suite_name in rows]
     return EvalRunPage(items=items, has_more=has_more)
 
 
@@ -391,12 +411,13 @@ async def get_eval_run(
     run_id: str,
     store: EvalRunStore = Depends(get_eval_run_store_dep),
 ) -> EvalRunDetail:
-    run = await store.get_run(run_id)
-    if run is None:
+    row = await store.get_run_with_suite_name(run_id)
+    if row is None:
         raise _RUN_NOT_FOUND
+    run, suite_name = row
     results = await store.results_for_run(run_id)
     return EvalRunDetail(
-        **EvalRunSummary.model_validate(run, from_attributes=True).model_dump(),
+        **_to_run_summary(run, suite_name).model_dump(),
         results=[EvalCaseResultSummary.model_validate(r, from_attributes=True) for r in results],
     )
 
@@ -415,8 +436,9 @@ async def reconcile_eval_run_endpoint(
     if run is None:
         raise _RUN_NOT_FOUND
     await reconcile_eval_run(run_id)
-    refreshed = await store.get_run(run_id)
-    return EvalRunSummary.model_validate(refreshed, from_attributes=True)
+    refreshed = await store.get_run_with_suite_name(run_id)
+    assert refreshed is not None
+    return _to_run_summary(*refreshed)
 
 
 @router.get("/evals/suites/{suite_id}/case-statuses", response_model=EvalCaseStatusPage)

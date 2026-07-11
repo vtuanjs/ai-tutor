@@ -701,6 +701,19 @@ class EvalRunStore(Protocol):
 
     async def get_run(self, run_id: str) -> EvalRun | None: ...
 
+    # Suite-name variants of the two methods above, each a single joined
+    # query (LEFT JOIN — a run outlives its suite being re-synced/renamed, so
+    # `None` covers a suite that's since been removed from the catalog)
+    # rather than a second round trip. Kept separate from `list_runs`/
+    # `get_run` because those two are also called from `evals.tasks`'
+    # reconcile/stale-run logic, which has no use for the suite's name —
+    # only the `/admin` display does.
+    async def list_runs_with_suite_name(
+        self, *, suite_id: str | None = None, limit: int, offset: int
+    ) -> tuple[Sequence[tuple[EvalRun, str | None]], bool]: ...
+
+    async def get_run_with_suite_name(self, run_id: str) -> tuple[EvalRun, str | None] | None: ...
+
     async def results_for_run(self, run_id: str) -> Sequence[EvalCaseResult]: ...
 
     async def case_statuses_for_suite(self, suite_id: str) -> SuiteCaseStatuses: ...

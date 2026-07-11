@@ -281,6 +281,7 @@ export type EvalRunStatus = "RUNNING" | "DONE" | "ERROR";
 export interface EvalRunSummary {
   id: string;
   suite_id: string;
+  suite_name: string | null;
   triggered_by: number | null;
   model: string | null;
   judge_model: string | null;

@@ -1471,6 +1471,28 @@ class PostgresEvalRunStore:
     async def get_run(self, run_id: str) -> EvalRun | None:
         return await self._session.get(EvalRun, run_id)
 
+    async def list_runs_with_suite_name(
+        self, *, suite_id: str | None = None, limit: int, offset: int
+    ) -> tuple[Sequence[tuple[EvalRun, str | None]], bool]:
+        stmt = select(EvalRun, EvalSuite.name).join(
+            EvalSuite, EvalRun.suite_id == EvalSuite.id, isouter=True
+        )
+        if suite_id is not None:
+            stmt = stmt.where(EvalRun.suite_id == suite_id)
+        result = await self._session.exec(
+            stmt.order_by(sa.desc(EvalRun.started_at)).limit(limit + 1).offset(offset)
+        )
+        rows = list(result.all())
+        return rows[:limit], len(rows) > limit
+
+    async def get_run_with_suite_name(self, run_id: str) -> tuple[EvalRun, str | None] | None:
+        result = await self._session.exec(
+            select(EvalRun, EvalSuite.name)
+            .join(EvalSuite, EvalRun.suite_id == EvalSuite.id, isouter=True)
+            .where(EvalRun.id == run_id)
+        )
+        return result.first()
+
     async def results_for_run(self, run_id: str) -> Sequence[EvalCaseResult]:
         result = await self._session.exec(
             select(EvalCaseResult)

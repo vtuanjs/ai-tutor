@@ -346,6 +346,10 @@ class EvalRunSummary(BaseModel):
 
     id: str
     suite_id: str
+    # Denormalized from `EvalSuite.name` at read time (not stored on `EvalRun`
+    # itself) so the `/admin` UI can show "golden-set" instead of the raw
+    # suite id; `None` only if the suite was deleted after the run happened.
+    suite_name: str | None
     triggered_by: int | None
     model: str | None
     judge_model: str | None
