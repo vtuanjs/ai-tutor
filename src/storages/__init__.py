@@ -1,6 +1,7 @@
 from storages.interface import (
     ChatCacheStore,
     ChatThreadStore,
+    DailyStatStore,
     JobCheckpointStore,
     CriteriaCatalogStore,
     EmbeddingCacheStore,
@@ -21,6 +22,7 @@ from storages.interface import (
 )
 from storages.postgres import (
     ChatThreadOwner,
+    DailyStat,
     JobCheckpoint,
     EscalationStatus,
     EvalCaseResult,
@@ -47,6 +49,8 @@ from storages.postgres import (
 from storages.providers import (
     get_chat_cache_store,
     get_chat_thread_store,
+    get_chat_thread_store_bg,
+    get_daily_stat_store,
     get_job_checkpoint_store,
     get_criteria_catalog_store_dep,
     get_embedding_cache_store,
@@ -76,6 +80,8 @@ __all__ = [
     "ChatCacheStore",
     "ChatThreadOwner",
     "ChatThreadStore",
+    "DailyStat",
+    "DailyStatStore",
     "JobCheckpoint",
     "JobCheckpointStore",
     "CriteriaCatalogStore",
@@ -115,6 +121,8 @@ __all__ = [
     "UserType",
     "get_chat_cache_store",
     "get_chat_thread_store",
+    "get_chat_thread_store_bg",
+    "get_daily_stat_store",
     "get_job_checkpoint_store",
     "get_criteria_catalog_store_dep",
     "get_embedding_cache_store",

@@ -15,6 +15,7 @@ from sqlmodel.ext.asyncio.session import AsyncSession
 from storages.interface import (
     ChatCacheStore,
     ChatThreadStore,
+    DailyStatStore,
     JobCheckpointStore,
     CircuitBreakerStore,
     CriteriaCatalogStore,
@@ -35,6 +36,7 @@ from storages.interface import (
 )
 from storages.postgres import (
     PostgresChatThreadStore,
+    PostgresDailyStatStore,
     PostgresJobCheckpointStore,
     PostgresCriteriaCatalogStore,
     PostgresEmbeddingCacheStore,
@@ -257,6 +259,29 @@ async def get_job_checkpoint_store() -> AsyncIterator[JobCheckpointStore]:
     request."""
     async with new_session_factory()() as session:
         yield PostgresJobCheckpointStore(session)
+
+
+@asynccontextmanager
+async def get_chat_thread_store_bg() -> AsyncIterator[ChatThreadStore]:
+    """`ChatThreadStore` for `observability.daily_stats`'s nightly rollup job
+    — same own-session reasoning as `get_session_store`: a background job
+    with no ambient request-scoped session to hang a `Depends(get_session)`
+    off of. `get_chat_thread_store` above stays the ordinary `Depends`
+    provider `/tutor/chat/*` uses — this is a second, differently-shaped
+    provider for the same `Protocol`, same relationship as `SessionStore`'s
+    `get_session_store_dep` (request-scoped) vs. `get_session_store`
+    (own-session) below, just named the other way around since the
+    request-scoped form got the bare name first."""
+    async with new_session_factory()() as session:
+        yield PostgresChatThreadStore(session)
+
+
+@asynccontextmanager
+async def get_daily_stat_store() -> AsyncIterator[DailyStatStore]:
+    """`DailyStatStore` for `observability.daily_stats`'s nightly rollup job
+    — same own-session reasoning as `get_session_store`."""
+    async with new_session_factory()() as session:
+        yield PostgresDailyStatStore(session)
 
 
 @asynccontextmanager

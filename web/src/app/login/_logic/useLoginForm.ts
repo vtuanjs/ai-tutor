@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { HttpError } from "../../../lib/http";
-import { login } from "../../../lib/auth";
+import { getAuthState, login } from "../../../lib/auth";
 
 interface LoginFormValues {
   email: string;
@@ -19,6 +19,12 @@ export function useLoginForm() {
     setError(null);
     try {
       await login(email, password);
+      // An admin always lands on / — never on whatever /admin/* page they
+      // were bounced from before authenticating.
+      if (getAuthState().user?.type === "ADMIN") {
+        navigate("/", { replace: true });
+        return;
+      }
       const state = location.state as { from?: { pathname?: string } } | null;
       const dest = state?.from?.pathname || "/";
       navigate(dest, { replace: true });

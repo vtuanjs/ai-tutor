@@ -342,3 +342,139 @@ class TestSpansAndScores:
 
     async def test_aggregate_for_sessions_empty_ids_returns_empty_dict(self, traces):
         assert await traces.aggregate_for_sessions([]) == {}
+
+
+class TestAggregateTokensForRange:
+    """`aggregate_tokens_for_range` — `observability.daily_stats`'s source
+    query for one UTC day's token/cost totals, overall and per model."""
+
+    async def test_sums_overall_and_breaks_down_by_model(self, sessions, traces):
+        session = await _new_session(sessions)
+        await traces.add_spans(
+            [
+                TraceSpan(
+                    id="span-a",
+                    session_id=session.id,
+                    name="openrouter:openai/gpt-4o",
+                    kind=SpanKind.MODEL_ATTEMPT,
+                    model_id="openrouter:openai/gpt-4o",
+                    provider="openrouter",
+                    input_tokens=100,
+                    output_tokens=20,
+                    cost_usd=0.002,
+                    started_at=datetime(2026, 6, 1, 5, 0, 0),
+                ),
+                TraceSpan(
+                    id="span-b",
+                    session_id=session.id,
+                    name="groq:llama-3.1-8b",
+                    kind=SpanKind.MODEL_ATTEMPT,
+                    model_id="groq:llama-3.1-8b",
+                    provider="groq",
+                    input_tokens=50,
+                    output_tokens=10,
+                    cost_usd=0.0,
+                    started_at=datetime(2026, 6, 1, 6, 0, 0),
+                ),
+                TraceSpan(
+                    id="span-c",
+                    session_id=session.id,
+                    name="chat_reply",
+                    kind=SpanKind.FLOW_METHOD,
+                    started_at=datetime(2026, 6, 1, 7, 0, 0),
+                ),
+            ]
+        )
+
+        result = await traces.aggregate_tokens_for_range(
+            started_after=datetime(2026, 6, 1, 0, 0, 0),
+            started_before=datetime(2026, 6, 2, 0, 0, 0),
+        )
+
+        assert result["total_input_tokens"] == 150
+        assert result["total_output_tokens"] == 30
+        assert result["total_cost_usd"] == pytest.approx(0.002)
+        models = {m["id"]: m for m in result["models"]}
+        assert models["openrouter:openai/gpt-4o"] == {
+            "id": "openrouter:openai/gpt-4o",
+            "provider": "openrouter",
+            "model": "openai/gpt-4o",
+            "input_tokens": 100,
+            "output_tokens": 20,
+            "cost_usd": pytest.approx(0.002),
+        }
+        assert models["groq:llama-3.1-8b"]["input_tokens"] == 50
+
+    async def test_excludes_spans_outside_range(self, sessions, traces):
+        session = await _new_session(sessions)
+        await traces.add_spans(
+            [
+                TraceSpan(
+                    id="span-in",
+                    session_id=session.id,
+                    name="openrouter:openai/gpt-4o",
+                    kind=SpanKind.MODEL_ATTEMPT,
+                    model_id="openrouter:openai/gpt-4o",
+                    provider="openrouter",
+                    input_tokens=10,
+                    output_tokens=5,
+                    cost_usd=0.001,
+                    started_at=datetime(2026, 6, 1, 12, 0, 0),
+                ),
+                TraceSpan(
+                    id="span-out",
+                    session_id=session.id,
+                    name="openrouter:openai/gpt-4o",
+                    kind=SpanKind.MODEL_ATTEMPT,
+                    model_id="openrouter:openai/gpt-4o",
+                    provider="openrouter",
+                    input_tokens=999,
+                    output_tokens=999,
+                    cost_usd=9.0,
+                    started_at=datetime(2026, 6, 2, 0, 0, 1),
+                ),
+            ]
+        )
+
+        result = await traces.aggregate_tokens_for_range(
+            started_after=datetime(2026, 6, 1, 0, 0, 0),
+            started_before=datetime(2026, 6, 2, 0, 0, 0),
+        )
+
+        assert result["total_input_tokens"] == 10
+        assert len(result["models"]) == 1
+
+    async def test_no_spans_in_range_returns_zeros(self, traces):
+        result = await traces.aggregate_tokens_for_range(
+            started_after=datetime(2099, 1, 1),
+            started_before=datetime(2099, 1, 2),
+        )
+        assert result == {
+            "total_input_tokens": 0,
+            "total_output_tokens": 0,
+            "total_cost_usd": 0,
+            "models": [],
+        }
+
+
+class TestSessionCountCreatedBetween:
+    async def test_counts_only_sessions_within_range(self, sessions):
+        await sessions.create(
+            TraceSession(kind=TraceSessionKind.CHAT, started_at=datetime(2026, 6, 1, 12, 0, 0))
+        )
+        await sessions.create(
+            TraceSession(kind=TraceSessionKind.CHAT, started_at=datetime(2026, 6, 2, 0, 0, 1))
+        )
+
+        count = await sessions.count_created_between(
+            started_after=datetime(2026, 6, 1, 0, 0, 0),
+            started_before=datetime(2026, 6, 2, 0, 0, 0),
+        )
+        assert count == 1
+
+    async def test_no_sessions_in_range_returns_zero(self, sessions):
+        count = await sessions.count_created_between(
+            started_after=datetime(2099, 1, 1),
+            started_before=datetime(2099, 1, 2),
+        )
+        assert count == 0

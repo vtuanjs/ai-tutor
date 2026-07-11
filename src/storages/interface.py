@@ -18,6 +18,7 @@ from storages.postgres.models import (
     AiToolDomainExemplar,
     AiToolExemplar,
     ChatThreadOwner,
+    DailyStat,
     EscalationStatus,
     EvalCaseResult,
     EvalCaseRow,
@@ -70,6 +71,14 @@ class ChatThreadStore(Protocol):
     async def list_owners_for_user(
         self, user_id: int, *, limit: int, offset: int
     ) -> tuple[Sequence[ChatThreadOwner], bool]: ...
+
+    async def count_created_between(
+        self, *, created_after: datetime, created_before: datetime
+    ) -> int:
+        """Count of `chat_thread_owners` rows with `created_at` in
+        `[created_after, created_before)` — `observability.daily_stats`'s
+        "threads created" figure for one UTC day."""
+        ...
 
 
 class RefreshTokenStore(Protocol):
@@ -635,6 +644,14 @@ class SessionStore(Protocol):
         stamped."""
         ...
 
+    async def count_created_between(
+        self, *, started_after: datetime, started_before: datetime
+    ) -> int:
+        """Count of `trace_sessions` rows with `started_at` in
+        `[started_after, started_before)` — `observability.daily_stats`'s
+        "sessions created" figure for one UTC day."""
+        ...
+
 
 class JobCheckpointStore(Protocol):
     """Contract for `job_checkpoints` — a durable, two-phase claim/complete
@@ -705,6 +722,33 @@ class TraceStore(Protocol):
         "not applicable to this span kind" convention. A session id with no
         spans yet is simply absent from the returned dict."""
         ...
+
+    async def aggregate_tokens_for_range(
+        self, *, started_after: datetime, started_before: datetime
+    ) -> dict[str, Any]:
+        """Aggregates `MODEL_ATTEMPT` `trace_spans` (the only kind carrying
+        `model_id`/tokens/cost) started in `[started_after, started_before)`,
+        both overall and broken down per `"provider:model"` —
+        `observability.daily_stats`'s source query for one UTC day. Returns
+        `{"total_input_tokens": int, "total_output_tokens": int,
+        "total_cost_usd": float, "models": [{"model_id": str,
+        "provider": str | None, "input_tokens": int, "output_tokens": int,
+        "cost_usd": float}, ...]}` — zeros/empty list when no span in range
+        carries a `model_id`."""
+        ...
+
+
+class DailyStatStore(Protocol):
+    """Contract for `daily_stats` — one rollup row per UTC day, computed by
+    `observability.daily_stats` (the nightly job, self-scheduled via
+    `observability.scheduler.run_daily_stats_if_due`, same two-phase-claim
+    shape as the trace-archive job, ADR 0010). `upsert` is idempotent on
+    `date` so a re-run (backfill, or a stolen stale claim) overwrites rather
+    than duplicates."""
+
+    async def upsert(self, stat: DailyStat) -> None: ...
+
+    async def get(self, day: str) -> DailyStat | None: ...
 
 
 class EvalCatalogStore(Protocol):

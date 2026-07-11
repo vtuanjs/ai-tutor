@@ -78,6 +78,15 @@ db-makemigration message:
 archive-traces:
     uv run python -m observability.archive
 
+# Computes yesterday's `daily_stats` rollup (input/output tokens, cost,
+# threads/sessions created, per-model breakdown) plus any backfillable day
+# in the trailing window that's missing a completed job_checkpoints row —
+# same claim/catch-up mechanism as archive-traces. `just up-app`'s worker
+# service already runs this daily at 00:00 UTC; this recipe is a manual
+# one-off, same reasoning as archive-traces. Needs Postgres (`just up`).
+daily-stats:
+    uv run python -m observability.daily_stats_cli
+
 # Apply pending seed data (db/seed/*.sql) via goose, tracked in its own
 # goose_seed_revisions table — independent from Alembic's schema migrations,
 # same split as apps/*/sql/seed in the bazel monorepo.

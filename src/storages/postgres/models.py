@@ -686,6 +686,33 @@ class JobCheckpoint(SQLModel, table=True):
     completed_at: datetime | None = Field(default=None)
 
 
+class DailyStat(SQLModel, table=True):
+    """One denormalized rollup row per UTC day, computed by
+    `observability.daily_stats` (mirrors the trace-archive job's
+    two-phase-claim shape, ADR 0010) from `trace_spans`/`trace_sessions`/
+    `chat_thread_owners` once that day is fully over — so a dashboard reads
+    one row instead of re-aggregating potentially-archived trace partitions.
+    `date` is `YYYYMMDD` (not a native `date` column) since nothing here
+    ever needs range comparisons on it — every query is by exact day, and
+    the archiver's own partition-day encoding (`trace_spans_p<YYYYMMDD>`)
+    uses the same string shape. `models` is a JSON list of per-
+    `"provider:model"` breakdowns (`{"id", "provider", "model",
+    "input_tokens", "output_tokens", "cost_usd"}`) — no separate table since
+    it's small and always read as a unit with its parent day."""
+
+    __tablename__ = "daily_stats"
+
+    date: str = Field(primary_key=True)
+    total_input_tokens: int = Field(default=0)
+    total_output_tokens: int = Field(default=0)
+    total_cost_usd: float = Field(default=0.0)
+    total_threads_created: int = Field(default=0)
+    total_sessions_created: int = Field(default=0)
+    models: list[dict] = Field(default_factory=list, sa_column=Column(JSON, nullable=False))
+    created_at: datetime = Field(default_factory=naive_utcnow)
+    updated_at: datetime = Field(default_factory=naive_utcnow)
+
+
 class SyncedPrompt(SQLModel, table=True):
     """A named system prompt, synced from source (`data/prompts/*.yaml`,
     via `prompts.loader.all_prompts`) by `just sync-prompts`. The YAML file

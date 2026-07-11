@@ -31,7 +31,7 @@ from ai_gateway.embeddings import prewarm_embeddings
 from ai_gateway.settings import get_settings as get_gateway_settings
 from agents.graph import graph, graph_builder
 from evals.tasks import reconcile_stale_eval_runs
-from observability.scheduler import run_if_due
+from observability.scheduler import run_daily_stats_if_due, run_if_due
 from modules.hint import HintOutput
 from modules.solution import SolutionOutput
 from settings import get_settings as get_tutor_settings
@@ -123,6 +123,15 @@ async def lifespan(app: FastAPI):
         await run_if_due()
     except Exception:  # noqa: BLE001 — best-effort, must not block startup
         logger.exception("trace archive catch-up check failed at startup")
+    # Same catch-up reasoning as trace archival above, for the daily-stats
+    # rollup job (`observability.daily_stats`) — Celery Beat owns the
+    # recurring schedule, this covers a missed 00:00 fire, and
+    # `run_daily_stats_if_due` itself backfills every missed day in its
+    # window, not just the most recent one.
+    try:
+        await run_daily_stats_if_due()
+    except Exception:  # noqa: BLE001 — best-effort, must not block startup
+        logger.exception("daily stats catch-up check failed at startup")
     try:
         yield
     finally:

@@ -39,9 +39,10 @@ is the only thing that could ever trigger a run. The claim is two-phase
 """
 
 import logging
-from datetime import timedelta
+from datetime import date, timedelta
 
 from observability.archive import archive_old_traces
+from observability.daily_stats import compute_and_store_daily_stats
 from pkg.utils import naive_utcnow
 from storages.providers import get_job_checkpoint_store
 
@@ -69,3 +70,40 @@ async def run_if_due() -> bool:
     async with get_job_checkpoint_store() as store:
         await store.mark_completed(_CHECKPOINT_NAME, today)
     return True
+
+
+_DAILY_STATS_CHECKPOINT_NAME = "daily_stats"
+_DAILY_STATS_STALE_AFTER = timedelta(hours=1)
+# Each run re-checks this many trailing UTC days (via `JobCheckpointStore`,
+# same `(name, run_date)` claim as `run_if_due` above) rather than only
+# "yesterday" — an already-completed day's claim is rejected immediately
+# (cheap no-op), so this is what lets a run recover every day missed during
+# an outage (Beat down, worker down, ...) up to this window, not just the
+# most recent one. A day older than this window that was never computed
+# stays permanently missing — same bounded-backfill trade-off
+# `TRACE_ARCHIVE_RETENTION_DAYS` makes elsewhere in this package.
+_DAILY_STATS_BACKFILL_DAYS = 14
+
+
+async def run_daily_stats_if_due() -> list[date]:
+    """Computes `daily_stats` for every UTC day up to and including
+    yesterday, within the last `_DAILY_STATS_BACKFILL_DAYS`, that isn't
+    already claimed-and-in-progress or completed. Iterates oldest-to-newest
+    so a multi-day outage backfills in order. Returns the list of days
+    actually computed by this call (empty if everything in the window was
+    already done)."""
+    yesterday = naive_utcnow().date() - timedelta(days=1)
+    computed: list[date] = []
+    for offset in range(_DAILY_STATS_BACKFILL_DAYS - 1, -1, -1):
+        day = yesterday - timedelta(days=offset)
+        async with get_job_checkpoint_store() as store:
+            claimed = await store.claim_daily_run(
+                _DAILY_STATS_CHECKPOINT_NAME, day, stale_after=_DAILY_STATS_STALE_AFTER
+            )
+        if not claimed:
+            continue
+        await compute_and_store_daily_stats(day)
+        async with get_job_checkpoint_store() as store:
+            await store.mark_completed(_DAILY_STATS_CHECKPOINT_NAME, day)
+        computed.append(day)
+    return computed

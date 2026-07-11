@@ -135,3 +135,88 @@ async def test_concurrent_fresh_claims_for_the_same_day_only_one_wins():
 
     assert first is True
     assert second is False
+
+
+def _fake_daily_stats_computer(monkeypatch, calls: list, *, raises: bool = False):
+    async def _fake_compute(day):
+        calls.append(day)
+        if raises:
+            raise RuntimeError("boom")
+
+    monkeypatch.setattr(scheduler, "compute_and_store_daily_stats", _fake_compute)
+
+
+class TestRunDailyStatsIfDue:
+    """`run_daily_stats_if_due` — same two-phase claim as `run_if_due`, plus
+    its own backfill: each run re-checks the trailing
+    `_DAILY_STATS_BACKFILL_DAYS` window so a multi-day outage self-heals in
+    one call instead of only ever computing "yesterday"."""
+
+    async def test_computes_yesterday_when_never_claimed(self, monkeypatch):
+        store = _FakeCheckpointStore()
+        _patch_checkpoint_store(monkeypatch, store)
+        calls = []
+        _fake_daily_stats_computer(monkeypatch, calls)
+
+        computed = await scheduler.run_daily_stats_if_due()
+
+        yesterday = naive_utcnow().date() - timedelta(days=1)
+        assert computed[-1] == yesterday
+        assert calls[-1] == yesterday
+        assert ("daily_stats", yesterday) in store._completed
+
+    async def test_skips_days_already_completed(self, monkeypatch):
+        store = _FakeCheckpointStore()
+        yesterday = naive_utcnow().date() - timedelta(days=1)
+        await store.claim_daily_run("daily_stats", yesterday, stale_after=timedelta(hours=1))
+        await store.mark_completed("daily_stats", yesterday)
+        _patch_checkpoint_store(monkeypatch, store)
+        calls = []
+        _fake_daily_stats_computer(monkeypatch, calls)
+
+        computed = await scheduler.run_daily_stats_if_due()
+
+        assert yesterday not in computed
+        assert yesterday not in calls
+
+    async def test_backfills_a_gap_left_by_a_missed_run(self, monkeypatch):
+        store = _FakeCheckpointStore()
+        yesterday = naive_utcnow().date() - timedelta(days=1)
+        three_days_ago = yesterday - timedelta(days=2)
+        # Simulate day-before-yesterday and two-days-ago already done, but a
+        # gap at three_days_ago (e.g. Beat was down that day) never ran.
+        for day in (yesterday - timedelta(days=1), yesterday):
+            await store.claim_daily_run("daily_stats", day, stale_after=timedelta(hours=1))
+            await store.mark_completed("daily_stats", day)
+        _patch_checkpoint_store(monkeypatch, store)
+        calls = []
+        _fake_daily_stats_computer(monkeypatch, calls)
+
+        computed = await scheduler.run_daily_stats_if_due()
+
+        assert three_days_ago in computed
+        assert three_days_ago in calls
+        assert yesterday not in computed  # already completed, skipped
+
+    async def test_failed_computation_leaves_that_day_incomplete(self, monkeypatch):
+        # The loop runs oldest-to-newest across the backfill window, so a
+        # computer that always raises fails on the very first (oldest) day
+        # it tries — the exception propagates immediately rather than
+        # continuing to later days.
+        store = _FakeCheckpointStore()
+        _patch_checkpoint_store(monkeypatch, store)
+        calls = []
+        _fake_daily_stats_computer(monkeypatch, calls, raises=True)
+
+        try:
+            await scheduler.run_daily_stats_if_due()
+        except RuntimeError:
+            pass
+
+        oldest_day = (
+            naive_utcnow().date()
+            - timedelta(days=1)
+            - timedelta(days=scheduler._DAILY_STATS_BACKFILL_DAYS - 1)
+        )
+        assert calls == [oldest_day]
+        assert ("daily_stats", oldest_day) not in store._completed

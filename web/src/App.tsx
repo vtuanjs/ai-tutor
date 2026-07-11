@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import RequireAuth from "./components/common/RequireAuth";
 import RequireAdmin from "./components/common/RequireAdmin";
+import RedirectIfAuthed from "./components/common/RedirectIfAuthed";
 import LoginPage from "./app/login/page";
 import TutorPage from "./app/tutor/page";
 import AdminLayout from "./app/admin/_ui/AdminLayout";
@@ -32,7 +33,14 @@ export default function App() {
   return (
     <BrowserRouter>
       <Routes>
-        <Route path="/login" element={<LoginPage />} />
+        <Route
+          path="/login"
+          element={
+            <RedirectIfAuthed>
+              <LoginPage />
+            </RedirectIfAuthed>
+          }
+        />
         <Route
           path="/admin"
           element={

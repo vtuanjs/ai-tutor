@@ -25,6 +25,7 @@ from storages.postgres.models import (
     AiToolDomain,
     AiToolDomainExemplar,
     ChatThreadOwner,
+    DailyStat,
     JobCheckpoint,
     EscalationStatus,
     EvalCaseResult,
@@ -155,6 +156,17 @@ class PostgresChatThreadStore:
         )
         owners = result.all()
         return owners[:limit], len(owners) > limit
+
+    async def count_created_between(
+        self, *, created_after: datetime, created_before: datetime
+    ) -> int:
+        result = await self._session.exec(
+            select(sa.func.count(ChatThreadOwner.thread_id)).where(
+                ChatThreadOwner.created_at >= created_after,
+                ChatThreadOwner.created_at < created_before,
+            )
+        )
+        return result.one()
 
 
 class PostgresRefreshTokenStore:
@@ -1191,6 +1203,17 @@ class PostgresSessionStore:
         await self._session.commit()
         return result.rowcount
 
+    async def count_created_between(
+        self, *, started_after: datetime, started_before: datetime
+    ) -> int:
+        result = await self._session.exec(
+            select(sa.func.count(TraceSession.id)).where(
+                TraceSession.started_at >= started_after,
+                TraceSession.started_at < started_before,
+            )
+        )
+        return result.one()
+
 
 class PostgresJobCheckpointStore:
     """`job_checkpoints` persistence — see `storages.interface.JobCheckpointStore`.
@@ -1338,6 +1361,66 @@ class PostgresTraceStore:
             }
             for session_id, span_count, total_cost, total_tokens in result.all()
         }
+
+    async def aggregate_tokens_for_range(
+        self, *, started_after: datetime, started_before: datetime
+    ) -> dict[str, Any]:
+        base = select(
+            TraceSpan.model_id,
+            TraceSpan.provider,
+            sa.func.coalesce(sa.func.sum(TraceSpan.input_tokens), 0),
+            sa.func.coalesce(sa.func.sum(TraceSpan.output_tokens), 0),
+            sa.func.coalesce(sa.func.sum(TraceSpan.cost_usd), 0.0),
+        ).where(
+            TraceSpan.started_at >= started_after,
+            TraceSpan.started_at < started_before,
+            TraceSpan.model_id.is_not(None),
+        )
+        result = await self._session.exec(base.group_by(TraceSpan.model_id, TraceSpan.provider))
+        rows = result.all()
+
+        models = [
+            {
+                "id": model_id,
+                "provider": provider,
+                "model": model_id.split(":", 1)[1] if ":" in model_id else model_id,
+                "input_tokens": input_tokens,
+                "output_tokens": output_tokens,
+                "cost_usd": cost_usd,
+            }
+            for model_id, provider, input_tokens, output_tokens, cost_usd in rows
+        ]
+        return {
+            "total_input_tokens": sum(m["input_tokens"] for m in models),
+            "total_output_tokens": sum(m["output_tokens"] for m in models),
+            "total_cost_usd": sum(m["cost_usd"] for m in models),
+            "models": models,
+        }
+
+
+class PostgresDailyStatStore:
+    """`daily_stats` persistence — see `storages.interface.DailyStatStore`."""
+
+    def __init__(self, session: AsyncSession) -> None:
+        self._session = session
+
+    async def upsert(self, stat: DailyStat) -> None:
+        existing = await self._session.get(DailyStat, stat.date)
+        if existing is None:
+            self._session.add(stat)
+        else:
+            existing.total_input_tokens = stat.total_input_tokens
+            existing.total_output_tokens = stat.total_output_tokens
+            existing.total_cost_usd = stat.total_cost_usd
+            existing.total_threads_created = stat.total_threads_created
+            existing.total_sessions_created = stat.total_sessions_created
+            existing.models = stat.models
+            existing.updated_at = naive_utcnow()
+            self._session.add(existing)
+        await self._session.commit()
+
+    async def get(self, day: str) -> DailyStat | None:
+        return await self._session.get(DailyStat, day)
 
 
 class PostgresPromptCatalogStore:
