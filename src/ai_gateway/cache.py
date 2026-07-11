@@ -86,12 +86,12 @@ class EmbeddingCacheStore(Protocol):
     async def find_similar(
         self, *, namespace: str, embedding: list[float], threshold: float
     ) -> dict[str, Any] | None:
-        """Return `{"payload", "entry_id", "similarity", "source_ref"}` for
-        the closest match at/above `threshold`, or None on a miss. A plain
-        dict, not a typed model, since this is the one Protocol boundary
-        `ai_gateway` and `storages` share without either importing the
-        other — `SemanticCache.get` is where it gets validated into
-        `SemanticCacheMatch`."""
+        """Return `{"payload", "entry_id", "similarity", "source_ref",
+        "question"}` for the closest match at/above `threshold`, or None on
+        a miss. A plain dict, not a typed model, since this is the one
+        Protocol boundary `ai_gateway` and `storages` share without either
+        importing the other — `SemanticCache.get` is where it gets
+        validated into `SemanticCacheMatch`."""
         ...
 
     async def save(
@@ -101,10 +101,14 @@ class EmbeddingCacheStore(Protocol):
         embedding: list[float],
         payload: dict[str, Any],
         source_ref: str | None = None,
+        question: str | None = None,
     ) -> None:
         """`source_ref` is an opaque id the caller may attach (e.g. so it
         can later invalidate this entry via a backend-specific
-        `delete_by_ref`) — this Protocol doesn't interpret it itself."""
+        `delete_by_ref`) — this Protocol doesn't interpret it itself.
+        `question` is the original query stored alongside the payload so a
+        cache hit can tell the model *which* prior question it's reusing an
+        answer for — more context than the bare cached reply gives it."""
         ...
 
 
@@ -120,6 +124,7 @@ class SemanticCacheMatch(BaseModel):
     entry_id: str
     similarity: float
     source_ref: str | None = None
+    question: str | None = None
 
 
 class SemanticCache:
@@ -177,6 +182,7 @@ class SemanticCache:
             entry_id=found["entry_id"],
             similarity=found["similarity"],
             source_ref=found.get("source_ref"),
+            question=found.get("question"),
         )
         return schema.model_validate(found["payload"])
 
@@ -190,6 +196,7 @@ class SemanticCache:
         schema: type[BaseModel] | None = None,
         namespace: str | None = None,
         source_ref: str | None = None,
+        question: str | None = None,
     ) -> None:
         # isinstance(reply, BaseModel) alone isn't enough: langchain_core's
         # AIMessage is itself a pydantic BaseModel, so a plain-text reply
@@ -204,4 +211,5 @@ class SemanticCache:
             embedding=embedding,
             payload=reply.model_dump(mode="json"),
             source_ref=source_ref,
+            question=question,
         )

@@ -32,6 +32,9 @@ export default function SemanticCacheEntryDrawer({
         <Flex vertical gap={16}>
           <Descriptions column={1} size="small" bordered>
             <Descriptions.Item label="Namespace">{detail.namespace}</Descriptions.Item>
+            <Descriptions.Item label="Question">
+              {detail.question || <Typography.Text type="secondary">—</Typography.Text>}
+            </Descriptions.Item>
             <Descriptions.Item label="Source ref">
               {detail.source_ref ? (
                 <Typography.Link

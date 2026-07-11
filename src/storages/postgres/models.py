@@ -236,6 +236,12 @@ class SemanticCacheEntry(SQLModel, table=True):
     embedding: list[float] | None = Field(
         default=None, sa_column=Column(EmbeddingType, nullable=True)
     )
+    # The turn-scoped question this entry was embedded/matched against (see
+    # `pkg.utils.current_turn_question`) — stored so a cache hit can tell the
+    # caller *which* prior question it's reusing an answer for, and so
+    # `/admin`'s Semantic Cache browser doesn't have to decode `payload` to
+    # show what was asked.
+    question: str | None = Field(default=None)
     source_ref: str | None = Field(default=None, index=True)
     created_at: datetime = Field(default_factory=naive_utcnow, index=True)
 

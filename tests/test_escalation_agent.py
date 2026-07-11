@@ -40,13 +40,14 @@ class FakeEmbeddingCacheStore:
         self.find_calls.append({"namespace": namespace, "embedding": embedding})
         return self.hit
 
-    async def save(self, *, namespace, embedding, payload, source_ref=None):
+    async def save(self, *, namespace, embedding, payload, source_ref=None, question=None):
         self.save_calls.append(
             {
                 "namespace": namespace,
                 "embedding": embedding,
                 "payload": payload,
                 "source_ref": source_ref,
+                "question": question,
             }
         )
 
@@ -94,12 +95,20 @@ def _patch_embed(monkeypatch, vector):
     monkeypatch.setattr(cache_module, "embed_text", _embed)
 
 
-def _found(payload: dict, *, entry_id: str = "entry-1", similarity: float = 0.99, source_ref=None):
+def _found(
+    payload: dict,
+    *,
+    entry_id: str = "entry-1",
+    similarity: float = 0.99,
+    source_ref=None,
+    question=None,
+):
     return {
         "payload": payload,
         "entry_id": entry_id,
         "similarity": similarity,
         "source_ref": source_ref,
+        "question": question,
     }
 
 
@@ -133,6 +142,7 @@ async def test_escalates_and_persists_when_no_similar_match(monkeypatch):
     assert backend.save_calls[0]["payload"] == {"steps": ["do X", "do Y"], "final_answer": "42"}
     assert backend.save_calls[0]["embedding"] == [1.0, 0.0, 0.0]
     assert backend.save_calls[0]["source_ref"] == "escalation-42"
+    assert backend.save_calls[0]["question"] == "integrate x^2 sin x"
 
 
 async def test_reuses_a_similar_prior_answer_without_calling_the_model(monkeypatch):
@@ -219,7 +229,7 @@ async def test_audit_persistence_failure_does_not_block_the_reply(monkeypatch):
     monkeypatch.setattr(agent_module, "get_escalation_store", _broken_escalation_store)
     gateway = ScriptedModuleGateway(EscalationOutput(steps=["step"], final_answer="7"))
 
-    result = await EscalationAgent(gateway=gateway).run("q")
+    result = await EscalationAgent(gateway=gateway).run("explain this thoroughly please")
 
     assert result == "Step 1: step\n\nFinal answer: 7"
     # source_ref is None when the audit write failed — cache still gets populated.
@@ -260,6 +270,78 @@ async def test_no_status_emitted_on_a_cache_hit(monkeypatch):
     )
     gateway = ScriptedModuleGateway(EscalationOutput(steps=["should not run"], final_answer="x"))
 
-    await EscalationAgent(gateway=gateway).run("q")
+    await EscalationAgent(gateway=gateway).run("a cacheable question with no digits at all")
 
     assert emitted == []
+
+
+async def test_short_number_less_question_is_never_cached(monkeypatch):
+    # "explain" carries no operands and too little content for embedding
+    # similarity to safely match on — never even attempted against the
+    # backend, whether looking up or saving.
+    _patch_embed(monkeypatch, [1.0, 0.0])
+    backend = FakeEmbeddingCacheStore(hit=_found({"steps": ["cached"], "final_answer": "x"}))
+    _patch_backend(monkeypatch, backend)
+    _patch_escalation_store(monkeypatch)
+    gateway = ScriptedModuleGateway(EscalationOutput(steps=["fresh"], final_answer="7"))
+
+    result = await EscalationAgent(gateway=gateway).run("explain")
+
+    assert result == "Step 1: fresh\n\nFinal answer: 7"
+    assert backend.find_calls == []
+    assert backend.save_calls == []
+
+
+async def test_short_numeric_question_is_still_cached(monkeypatch):
+    # A digit always qualifies regardless of length — the numeric-signature
+    # namespace already guarantees an exact-operand match.
+    _patch_embed(monkeypatch, [1.0, 0.0])
+    backend = FakeEmbeddingCacheStore(hit=None)
+    _patch_backend(monkeypatch, backend)
+    _patch_escalation_store(monkeypatch)
+    gateway = ScriptedModuleGateway(EscalationOutput(steps=["step"], final_answer="4"))
+
+    await EscalationAgent(gateway=gateway).run("2+2")
+
+    assert len(backend.save_calls) == 1
+
+
+async def test_cache_key_ignores_the_prepended_conversation_transcript(monkeypatch):
+    # `agents.flows.tutor_flow._escalation_query` prepends prior turns ahead
+    # of `pkg.utils.ESCALATION_CURRENT_QUESTION_MARKER` for reference
+    # resolution — the cache namespace/embedding must key on just this
+    # turn's question, or every follow-up becomes cache-unique and never hits.
+    _patch_embed(monkeypatch, [1.0, 0.0, 0.0])
+    backend = FakeEmbeddingCacheStore(hit=None)
+    _patch_backend(monkeypatch, backend)
+    _patch_escalation_store(monkeypatch)
+    gateway = ScriptedModuleGateway(EscalationOutput(steps=["step"], final_answer="4"))
+    enriched = (
+        "Student: what is 3 x 4?\n\n"
+        "Current question (resolve any references using the context above): "
+        "and what about 5 x 6?"
+    )
+
+    await EscalationAgent(gateway=gateway).run(enriched)
+
+    assert backend.find_calls[0]["namespace"] == "EscalationOutput:5,6"
+    assert backend.save_calls[0]["question"] == "and what about 5 x 6?"
+
+
+async def test_cache_hit_answer_includes_the_matched_question_for_context(monkeypatch):
+    _patch_embed(monkeypatch, [1.0, 0.0, 0.0])
+    backend = FakeEmbeddingCacheStore(
+        hit=_found(
+            {"steps": ["cached step"], "final_answer": "cached answer"},
+            question="a similar question with 3 and 5",
+        )
+    )
+    _patch_backend(monkeypatch, backend)
+    gateway = ScriptedModuleGateway(EscalationOutput(steps=["should not run"], final_answer="x"))
+
+    result = await EscalationAgent(gateway=gateway).run("a similar question with 3 and 5")
+
+    assert result == (
+        '(Reused from a similar earlier question: "a similar question with 3 and 5")\n\n'
+        "Step 1: cached step\n\nFinal answer: cached answer"
+    )

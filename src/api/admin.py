@@ -693,6 +693,7 @@ def _semantic_entry_summary(row: SemanticCacheEntry) -> SemanticCacheEntrySummar
     return SemanticCacheEntrySummary(
         id=row.id,
         namespace=row.namespace,
+        question=row.question,
         source_ref=row.source_ref,
         created_at=row.created_at,
         payload_preview=preview,

@@ -25,7 +25,7 @@ from agents.state import TutorState
 from status import StatusStage, emit_status, emit_token
 from ai_gateway import AIGateway, GatewayError, get_gateway
 from ai_gateway.guardrails import resolve_guardrails
-from pkg.utils import short_hash, uuid7
+from pkg.utils import ESCALATION_CURRENT_QUESTION_MARKER, short_hash, uuid7
 from modules.base import ModuleConfig
 from modules.hint import HintInput, HintModule, HintOutput
 from modules.solution import SolutionInput, SolutionModule, SolutionOutput
@@ -636,10 +636,7 @@ class TutorFlow:
         if not context:
             return question
         transcript = "\n".join(context)
-        return (
-            f"{transcript}\n\nCurrent question (resolve any references using the "
-            f"context above): {question}"
-        )
+        return f"{transcript}\n\n{ESCALATION_CURRENT_QUESTION_MARKER}{question}"
 
     def _enrich_escalation_call(
         self, call: dict, summary: str | None, recent: list[BaseMessage]

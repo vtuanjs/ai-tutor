@@ -25,6 +25,13 @@ export default function SemanticCacheTab() {
   const columns: ColumnsType<SemanticCacheEntrySummary> = [
     { title: "Namespace", dataIndex: "namespace", width: 200, ellipsis: true },
     {
+      title: "Question",
+      dataIndex: "question",
+      ellipsis: true,
+      render: (value: string | null) =>
+        value || <Typography.Text type="secondary">—</Typography.Text>,
+    },
+    {
       title: "Source ref",
       dataIndex: "source_ref",
       width: 200,

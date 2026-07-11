@@ -387,6 +387,7 @@ export interface KVCachePage {
 export interface SemanticCacheEntrySummary {
   id: string;
   namespace: string;
+  question: string | null;
   source_ref: string | null;
   created_at: string;
   payload_preview: string;

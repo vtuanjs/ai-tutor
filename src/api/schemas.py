@@ -171,6 +171,7 @@ class SemanticCacheEntrySummary(BaseModel):
 
     id: str
     namespace: str
+    question: str | None
     source_ref: str | None
     created_at: datetime
     payload_preview: str

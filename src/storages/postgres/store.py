@@ -371,6 +371,7 @@ class PostgresSemanticCacheStore:
                 "entry_id": best.id,
                 "similarity": 1 - best_distance,
                 "source_ref": best.source_ref,
+                "question": best.question,
             }
         return None
 
@@ -401,6 +402,7 @@ class PostgresSemanticCacheStore:
                 "entry_id": best.id,
                 "similarity": best_score,
                 "source_ref": best.source_ref,
+                "question": best.question,
             }
         return None
 
@@ -411,9 +413,14 @@ class PostgresSemanticCacheStore:
         embedding: list[float] | None,
         payload: dict[str, Any],
         source_ref: str | None = None,
+        question: str | None = None,
     ) -> None:
         entry = SemanticCacheEntry(
-            namespace=namespace, embedding=embedding, payload=payload, source_ref=source_ref
+            namespace=namespace,
+            embedding=embedding,
+            payload=payload,
+            source_ref=source_ref,
+            question=question,
         )
         self._session.add(entry)
         await self._session.commit()
@@ -491,6 +498,7 @@ class PostgresEmbeddingCacheStore:
         embedding: list[float] | None,
         payload: dict[str, Any],
         source_ref: str | None = None,
+        question: str | None = None,
     ) -> None:
         try:
             async with new_session_factory()() as session:
@@ -499,6 +507,7 @@ class PostgresEmbeddingCacheStore:
                     embedding=embedding,
                     payload=payload,
                     source_ref=source_ref,
+                    question=question,
                 )
         except Exception as exc:  # noqa: BLE001 — persistence is best-effort, never blocks the reply
             logger.warning("PostgresEmbeddingCacheStore: persistence failed: %s", exc)

@@ -87,6 +87,29 @@ def format_number(value: float) -> str:
     return str(int(value)) if value.is_integer() else f"{value:.10g}"
 
 
+ESCALATION_CURRENT_QUESTION_MARKER = (
+    "Current question (resolve any references using the context above): "
+)
+"""Shared with `agents.flows.tutor_flow._escalation_query` (which prepends a
+transcript ahead of this marker so the escalation model can resolve
+references) and `tools.escalation.agent` (which needs the turn-scoped
+question back out — see `current_turn_question` below) — lives in `pkg` so
+neither side has to import the other."""
+
+
+def current_turn_question(query: str) -> str:
+    """Strip any conversation transcript `_escalation_query` prepended ahead
+    of `ESCALATION_CURRENT_QUESTION_MARKER`, returning just this turn's
+    question. A cache-matching key (embedding + numeric-signature namespace)
+    must stay turn-scoped: embedding the whole enriched transcript makes
+    every follow-up unique and the cache can never hit. Text with no marker
+    (the common first-turn case) is returned unchanged."""
+    idx = query.rfind(ESCALATION_CURRENT_QUESTION_MARKER)
+    if idx == -1:
+        return query
+    return query[idx + len(ESCALATION_CURRENT_QUESTION_MARKER) :]
+
+
 def cosine_similarity(a: list[float], b: list[float]) -> float:
     """Cosine similarity of two equal-length vectors, in [-1.0, 1.0]. Pure
     stdlib (no numpy) — for the small vectors and low row counts this is

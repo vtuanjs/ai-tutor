@@ -27,6 +27,23 @@ similarity then only has to tell apart same-number reformulations, which
 it's good at. This is on top of, not instead of,
 `escalation_similarity_threshold`.
 
+Both the namespace and the embedded text are keyed on `query` *after*
+`pkg.utils.current_turn_question` strips any conversation transcript
+`agents.flows.tutor_flow._escalation_query`/`_enrich_escalation_call`
+prepended for reference resolution — embedding the whole enriched
+transcript made every follow-up turn's cache key unique and the cache could
+never hit a prior entry. The full (possibly enriched) `query` still goes to
+`EscalationModule` unchanged, since it needs the transcript to resolve
+references; only the cache key is turn-scoped.
+
+Short, number-less queries ("explain", "why not?") are never cached at all
+(`_is_cacheable`): too little content for embedding similarity to
+meaningfully match on, so caching them either risks a hit resolving to an
+unrelated prior question or never matching anything, and either way just
+churns the cache table with low-value rows. A query with any digit is
+always cacheable regardless of length, since `_numeric_signature` already
+guarantees an exact-operand match.
+
 This module records
 *every* run (hit or miss) in the audit trail via `storages.providers.
 get_escalation_store` (already allowed to import `storages`, unlike
@@ -62,6 +79,7 @@ from tool_names import DomainToolName
 from tools.domain_agent import make_domain_tool
 from middlewares.request_id import request_id_var, thread_id_var, user_id_var
 from observability.otel import observe, update_current_observation, update_current_span
+from pkg.utils import current_turn_question
 from storages.postgres.models import SpanKind
 from storages.providers import get_embedding_cache_store, get_escalation_store
 
@@ -75,6 +93,10 @@ _UNSET = "-"  # middlewares.request_id.*_var's sentinel default when unset.
 
 _NUMBER_RE = re.compile(r"-?\d+(?:\.\d+)?")
 
+# Below this length, a number-less question is too little content for
+# embedding similarity to safely match on — see the module docstring.
+_MIN_CACHEABLE_QUESTION_CHARS = 20
+
 
 def _numeric_signature(query: str) -> str:
     """Cache-namespace suffix so `SemanticCache` can never bridge two
@@ -82,6 +104,15 @@ def _numeric_signature(query: str) -> str:
     are — see the module docstring."""
     numbers = _NUMBER_RE.findall(query)
     return ",".join(numbers) if numbers else "_none_"
+
+
+def _is_cacheable(question: str) -> bool:
+    """Any digit present always qualifies (numeric-signature sharding
+    already guarantees an exact-operand match); otherwise the question must
+    clear a minimum length — see the module docstring."""
+    if _NUMBER_RE.search(question):
+        return True
+    return len(question.strip()) >= _MIN_CACHEABLE_QUESTION_CHARS
 
 
 def _optional_str(value: str) -> str | None:
@@ -97,12 +128,19 @@ def _optional_user_id(value: str) -> int | None:
         return None
 
 
-def _format_answer(steps: list[str], final_answer: str) -> str:
+def _format_answer(steps: list[str], final_answer: str, *, reused_from: str | None = None) -> str:
     # Double newlines, not single — markdown collapses a single "\n" into a
     # space, which ran every "Step N:" together as one unreadable paragraph
     # instead of one line per step.
     numbered = "\n\n".join(f"Step {i + 1}: {step}" for i, step in enumerate(steps))
-    return f"{numbered}\n\nFinal answer: {final_answer}"
+    answer = f"{numbered}\n\nFinal answer: {final_answer}"
+    if reused_from:
+        # Told to the model, not just logged: it's what decides whether the
+        # reused answer actually fits this turn's (possibly rephrased)
+        # question, and it can only do that if it knows which prior
+        # question the answer was cached for.
+        answer = f'(Reused from a similar earlier question: "{reused_from}")\n\n{answer}'
+    return answer
 
 
 class EscalationAgent:
@@ -118,17 +156,23 @@ class EscalationAgent:
     async def run(self, query: str) -> str:
         settings = get_tutor_settings()
         model_chain = settings.model_chain_for(TaskType.ESCALATION, input_chars=len(query))
+        turn_question = current_turn_question(query)
+        cacheable = _is_cacheable(turn_question)
         cache = SemanticCache(
             backend=get_embedding_cache_store(), threshold=settings.escalation_similarity_threshold
         )
-        namespace = f"{EscalationOutput.__name__}:{_numeric_signature(query)}"
+        namespace = f"{EscalationOutput.__name__}:{_numeric_signature(turn_question)}"
 
-        cached = await cache.get(
-            query,
-            model_chain=model_chain or [],
-            temperature=0.0,
-            schema=EscalationOutput,
-            namespace=namespace,
+        cached = (
+            await cache.get(
+                turn_question,
+                model_chain=model_chain or [],
+                temperature=0.0,
+                schema=EscalationOutput,
+                namespace=namespace,
+            )
+            if cacheable
+            else None
         )
         if cached is not None:
             return await self._semantic_cache_hit(query, cached, cache.last_match)
@@ -150,15 +194,17 @@ class EscalationAgent:
             return f"Error: escalation tool domain is unavailable: {exc}"
 
         escalation_id = await self._record_escalation(query, model_chain, output)
-        await cache.set(
-            query,
-            output,
-            model_chain=model_chain or [],
-            temperature=0.0,
-            schema=EscalationOutput,
-            namespace=namespace,
-            source_ref=escalation_id,
-        )
+        if cacheable:
+            await cache.set(
+                turn_question,
+                output,
+                model_chain=model_chain or [],
+                temperature=0.0,
+                schema=EscalationOutput,
+                namespace=namespace,
+                source_ref=escalation_id,
+                question=turn_question,
+            )
         return _format_answer(output.steps, output.final_answer)
 
     @observe(name="semantic_cache_hit", kind=SpanKind.SEMANTIC_CACHE_HIT)
@@ -174,7 +220,8 @@ class EscalationAgent:
         plus the matched entry's id/similarity/source_ref onto the span so a
         hit is inspectable from `/admin`'s session view, not just a
         `SEMANTIC_CACHE_HIT`-kind span with no attributes."""
-        answer = _format_answer(cached.steps, cached.final_answer)
+        reused_from = match.question if match else None
+        answer = _format_answer(cached.steps, cached.final_answer, reused_from=reused_from)
         update_current_observation(input=query, output=answer)
         metadata = (
             {"matched_entry_id": match.entry_id, "similarity": match.similarity} if match else {}

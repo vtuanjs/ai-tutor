@@ -13,12 +13,20 @@ class _Reply(BaseModel):
     answer: str
 
 
-def _found(payload: dict, *, entry_id: str = "entry-1", similarity: float = 0.99, source_ref=None):
+def _found(
+    payload: dict,
+    *,
+    entry_id: str = "entry-1",
+    similarity: float = 0.99,
+    source_ref=None,
+    question=None,
+):
     return {
         "payload": payload,
         "entry_id": entry_id,
         "similarity": similarity,
         "source_ref": source_ref,
+        "question": question,
     }
 
 
@@ -34,13 +42,14 @@ class FakeBackend:
         )
         return self.hit
 
-    async def save(self, *, namespace, embedding, payload, source_ref=None):
+    async def save(self, *, namespace, embedding, payload, source_ref=None, question=None):
         self.save_calls.append(
             {
                 "namespace": namespace,
                 "embedding": embedding,
                 "payload": payload,
                 "source_ref": source_ref,
+                "question": question,
             }
         )
 
@@ -79,7 +88,13 @@ async def test_get_returns_none_when_embedding_unavailable(monkeypatch):
 async def test_get_validates_backend_payload_into_schema(monkeypatch):
     _patch_embed(monkeypatch, [1.0, 0.0])
     backend = FakeBackend(
-        hit=_found({"answer": "42"}, entry_id="entry-7", similarity=0.97, source_ref="ref-1")
+        hit=_found(
+            {"answer": "42"},
+            entry_id="entry-7",
+            similarity=0.97,
+            source_ref="ref-1",
+            question="what is 2+2?",
+        )
     )
     cache = SemanticCache(backend=backend, threshold=0.9)
 
@@ -93,6 +108,7 @@ async def test_get_validates_backend_payload_into_schema(monkeypatch):
     assert cache.last_match.entry_id == "entry-7"
     assert cache.last_match.similarity == 0.97
     assert cache.last_match.source_ref == "ref-1"
+    assert cache.last_match.question == "what is 2+2?"
 
 
 async def test_get_resets_last_match_on_a_miss(monkeypatch):
@@ -125,6 +141,7 @@ async def test_set_stores_reply_dump_under_schema_namespace(monkeypatch):
             "embedding": [1.0, 0.0],
             "payload": {"answer": "42"},
             "source_ref": "escalation-1",
+            "question": None,
         }
     ]
 
