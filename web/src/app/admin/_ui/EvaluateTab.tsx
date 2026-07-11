@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { ReloadOutlined } from "@ant-design/icons";
 import { Alert, Button, Flex, Select, Tag, Typography } from "antd";
 import type { ColumnsType } from "antd/es/table";
@@ -35,18 +36,47 @@ const CASE_TYPE_LABELS: Record<EvalCaseType, string> = {
   CODE_EVAL: "Code eval",
 };
 
+// The selected dataset (suite) lives in the URL (?dataset=<suiteId>) so a
+// link to /admin/evaluate?dataset=... reopens the same suite — shareable,
+// and survives a page reload (including the auto-reload after a run).
+const DATASET_PARAM = "dataset";
+
+// After triggering a run, the run button is disabled for this many seconds
+// (with a countdown) to discourage double-triggering the same suite/cases
+// before the first run has had a chance to register — the page then does a
+// full reload so every panel (case statuses, run history) reflects it.
+const RUN_COOLDOWN_SECONDS = 5;
+
 // Test-case-first Evaluate view: pick a suite, see every test case with its
 // latest status, select one or many (or none = all) and run them against a
 // chosen model/judge, then drill into one case's full run history via
 // EvalCaseDrawer (ADR 0008's "Evaluate" tab).
 export default function EvaluateTab() {
   const { suites, models, loading: suitesLoading, error: suitesError } = useEvalSuites();
-  const [suiteId, setSuiteId] = useState<string | null>(null);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const suiteId = searchParams.get(DATASET_PARAM);
+  const setSuiteId = useCallback(
+    (id: string | null) => {
+      setSearchParams(
+        (prev) => {
+          const next = new URLSearchParams(prev);
+          if (id) next.set(DATASET_PARAM, id);
+          else next.delete(DATASET_PARAM);
+          return next;
+        },
+        { replace: true }
+      );
+    },
+    [setSearchParams]
+  );
   const [model, setModel] = useState<string | null>(null);
   const [judgeModel, setJudgeModel] = useState<string | null>(null);
   const [selectedCaseIds, setSelectedCaseIds] = useState<string[]>([]);
   const [openCaseId, setOpenCaseId] = useState<string | null>(null);
   const [traceSessionId, setTraceSessionId] = useState<string | null>(null);
+  // null = no cooldown in progress; otherwise seconds remaining until the
+  // page reloads (see RUN_COOLDOWN_SECONDS).
+  const [cooldown, setCooldown] = useState<number | null>(null);
 
   const {
     items: cases,
@@ -61,16 +91,31 @@ export default function EvaluateTab() {
   } = useEvalCaseStatuses(suiteId);
   const { triggering, error: triggerError, trigger } = useEvalTrigger();
 
-  // Default to the first suite once loaded, so the case list isn't blank on
-  // first render — an admin shouldn't have to pick a suite just to see it.
+  // Default to the first suite once loaded when the URL doesn't already
+  // name one (or names one that no longer exists — e.g. a deleted
+  // dataset) — so the case list isn't blank on first render, and a stale
+  // ?dataset= link still resolves to something usable.
   useEffect(() => {
-    if (suiteId === null && suites.length > 0) {
-      setSuiteId(suites[0].id);
+    if (suites.length === 0) return;
+    if (suiteId && suites.some((s) => s.id === suiteId)) return;
+    setSuiteId(suites[0].id);
+  }, [suiteId, suites, setSuiteId]);
+
+  // Ticks the cooldown down every second, then reloads the whole page once
+  // it hits zero — a plain `reload()` of the case list wouldn't also refresh
+  // the run-history views elsewhere on the page.
+  useEffect(() => {
+    if (cooldown === null) return;
+    if (cooldown <= 0) {
+      window.location.reload();
+      return;
     }
-  }, [suiteId, suites]);
+    const timer = setTimeout(() => setCooldown((c) => (c ?? 0) - 1), 1000);
+    return () => clearTimeout(timer);
+  }, [cooldown]);
 
   async function handleRun() {
-    if (!suiteId) return;
+    if (!suiteId || cooldown !== null) return;
     const ok = await trigger({
       suite_id: suiteId,
       model: model || null,
@@ -80,6 +125,7 @@ export default function EvaluateTab() {
     if (ok) {
       setSelectedCaseIds([]);
       await reload();
+      setCooldown(RUN_COOLDOWN_SECONDS);
     }
   }
 
@@ -167,8 +213,17 @@ export default function EvaluateTab() {
           options={models.map((m) => ({ value: m, label: m }))}
           onChange={(value) => setJudgeModel((value as string) ?? null)}
         />
-        <Button type="primary" disabled={!suiteId} loading={triggering} onClick={handleRun}>
-          {selectedCaseIds.length ? `Run selected (${selectedCaseIds.length})` : "Run all"}
+        <Button
+          type="primary"
+          disabled={!suiteId || cooldown !== null}
+          loading={triggering}
+          onClick={handleRun}
+        >
+          {cooldown !== null
+            ? `Refreshing in ${cooldown}s…`
+            : selectedCaseIds.length
+              ? `Run selected (${selectedCaseIds.length})`
+              : "Run all"}
         </Button>
         <Button icon={<ReloadOutlined />} disabled={!suiteId} loading={casesLoading} onClick={() => reload()}>
           Refresh
