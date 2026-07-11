@@ -359,7 +359,7 @@ export default function TraceDrawer({
               {detail.ended_at ? new Date(detail.ended_at).toLocaleString() : "—"}
             </Descriptions.Item>
             <Descriptions.Item label="Thread">{detail.thread_id || "—"}</Descriptions.Item>
-            <Descriptions.Item label="User">{detail.user_email ?? "—"}</Descriptions.Item>
+            <Descriptions.Item label="User">{detail.user_id ?? "—"}</Descriptions.Item>
             <Descriptions.Item label="Request">{detail.request_id || "—"}</Descriptions.Item>
             <Descriptions.Item label="Spans">{detail.span_count}</Descriptions.Item>
             <Descriptions.Item label="Cost">

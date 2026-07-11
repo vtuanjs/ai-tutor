@@ -53,6 +53,16 @@ export default function SpanDrawer({
     >
       <Flex vertical gap={16}>
         <Descriptions bordered column={1} size="small">
+          <Descriptions.Item label="Session ID">
+            <Typography.Text code>{span.session_id}</Typography.Text>
+          </Descriptions.Item>
+          <Descriptions.Item label="Thread ID">
+            {span.thread_id ? (
+              <Typography.Text code>{span.thread_id}</Typography.Text>
+            ) : (
+              "—"
+            )}
+          </Descriptions.Item>
           <Descriptions.Item label="Started">
             {new Date(span.started_at).toLocaleString()}
           </Descriptions.Item>

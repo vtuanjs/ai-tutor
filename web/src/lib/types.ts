@@ -98,7 +98,6 @@ export interface SessionSummary {
   id: string;
   kind: TraceSessionKind;
   user_id: number | null;
-  user_email: string | null;
   thread_id: string | null;
   request_id: string | null;
   eval_run_id: string | null;
@@ -112,6 +111,7 @@ export interface SessionSummary {
 export interface SpanSummary {
   id: string;
   session_id: string;
+  thread_id: string | null;
   parent_id: string | null;
   name: string;
   kind: string;

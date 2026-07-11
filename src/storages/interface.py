@@ -564,9 +564,8 @@ class SessionStore(Protocol):
     TraceSession` for field meanings. A root session is opened by
     `api.service` (chat/hint/solution) or the eval runner; the OTel
     Postgres exporter updates roll-ups on end. `list`/`get` back the `/admin`
-    sessions view; `list`'s `user_email` filter joins against `users` (a
-    `TraceSession` only stores `user_id`) — the caller resolves ids back to
-    emails for display via `UserStore.get_by_ids`."""
+    sessions view; `list`'s `user_id` filter is a plain column match — no
+    join against `users` needed."""
 
     async def create(self, session: TraceSession) -> TraceSession: ...
 
@@ -586,7 +585,6 @@ class SessionStore(Protocol):
         kind: TraceSessionKind | None = None,
         user_id: int | None = None,
         thread_id: str | None = None,
-        user_email: str | None = None,
         limit: int,
         offset: int,
     ) -> tuple[Sequence[TraceSession], bool]: ...
@@ -633,6 +631,12 @@ class TraceStore(Protocol):
         limit: int,
         offset: int,
     ) -> tuple[Sequence[TraceSpan], bool]: ...
+
+    async def thread_ids_for_sessions(self, session_ids: Sequence[str]) -> dict[str, str | None]:
+        """`{session_id: thread_id}` for each id in `session_ids` — batched
+        lookup so the flat span list (`list_spans`) can show a span's owning
+        thread without an N+1 query per row."""
+        ...
 
     async def aggregate_for_sessions(self, session_ids: Sequence[str]) -> dict[str, dict[str, Any]]:
         """`{session_id: {"span_count": int, "total_cost_usd": float | None,

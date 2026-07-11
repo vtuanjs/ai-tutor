@@ -86,11 +86,23 @@ export default function TracingTab() {
       render: (_: unknown, span: SpanSummary) => preview(span.attributes.output),
     },
     {
-      title: "Level",
-      key: "level",
-      width: 90,
-      render: (_: unknown, span: SpanSummary) =>
-        span.error ? <Tag color="red">ERROR</Tag> : <Tag>DEFAULT</Tag>,
+      title: "Thread ID",
+      dataIndex: "thread_id",
+      width: 130,
+      ellipsis: true,
+      render: (value: string | null) =>
+        value ? (
+          <Typography.Text code>{value}</Typography.Text>
+        ) : (
+          <Typography.Text type="secondary">—</Typography.Text>
+        ),
+    },
+    {
+      title: "Session ID",
+      dataIndex: "session_id",
+      width: 130,
+      ellipsis: true,
+      render: (value: string) => <Typography.Text code>{value}</Typography.Text>,
     },
     {
       title: "Latency",

@@ -209,6 +209,28 @@ async def test_list_spans_returns_rows_flat_across_sessions(
     assert body["items"][0]["session_id"] == session_id
 
 
+async def test_list_spans_includes_thread_id_from_owning_session(
+    client, admin_headers, db_session_factory
+):
+    session_id = await _seed_session(db_session_factory, thread_id="thread-abc")
+    await _seed_span(db_session_factory, session_id=session_id, name="chat_reply")
+
+    response = await client.get("/admin/spans", headers=admin_headers)
+    body = response.json()
+    assert body["items"][0]["thread_id"] == "thread-abc"
+
+
+async def test_get_session_detail_stamps_thread_id_onto_each_span(
+    client, admin_headers, db_session_factory
+):
+    session_id = await _seed_session(db_session_factory, thread_id="thread-xyz")
+    await _seed_span(db_session_factory, session_id=session_id, name="chat_reply")
+
+    response = await client.get(f"/admin/sessions/{session_id}", headers=admin_headers)
+    body = response.json()
+    assert body["spans"][0]["thread_id"] == "thread-xyz"
+
+
 async def test_list_spans_filters_by_kind(client, admin_headers, db_session_factory):
     session_id = await _seed_session(db_session_factory)
     await _seed_span(

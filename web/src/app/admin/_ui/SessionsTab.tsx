@@ -39,11 +39,10 @@ export default function SessionsTab() {
       render: (value: number | null) => value ?? "—",
     },
     {
-      title: "User",
-      dataIndex: "userEmail",
-      width: 200,
-      ellipsis: true,
-      render: (value: string | null) => value ?? "—",
+      title: "User ID",
+      dataIndex: "userId",
+      width: 120,
+      render: (value: number | null) => value ?? "—",
     },
     {
       title: "Last activity",
@@ -73,10 +72,10 @@ export default function SessionsTab() {
           style={{ maxWidth: 320 }}
         />
         <Input
-          placeholder="Filter by user email"
+          placeholder="Filter by user ID"
           allowClear
-          value={filters.userEmail}
-          onChange={(e) => setFilters((f) => ({ ...f, userEmail: e.target.value }))}
+          value={filters.userId}
+          onChange={(e) => setFilters((f) => ({ ...f, userId: e.target.value }))}
           style={{ maxWidth: 320 }}
         />
       </Flex>

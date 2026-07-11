@@ -240,6 +240,16 @@ class TestSpansAndScores:
         assert len(rows) == 2
         assert has_more is True
 
+    async def test_thread_ids_for_sessions_maps_each_session_to_its_thread(self, sessions, traces):
+        a = await _new_session(sessions)
+        b = await _new_session(sessions, kind=TraceSessionKind.EVAL)
+
+        result = await traces.thread_ids_for_sessions([a.id, b.id])
+        assert result == {a.id: "t-1", b.id: "t-1"}
+
+    async def test_thread_ids_for_sessions_empty_input_returns_empty_dict(self, traces):
+        assert await traces.thread_ids_for_sessions([]) == {}
+
     async def test_scores_scoped_to_session(self, sessions, traces):
         a = await _new_session(sessions)
         b = await _new_session(sessions)

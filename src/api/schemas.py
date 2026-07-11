@@ -457,7 +457,6 @@ class SessionSummary(BaseModel):
     id: str
     kind: str
     user_id: int | None
-    user_email: str | None = None
     thread_id: str | None
     request_id: str | None
     eval_run_id: str | None
@@ -481,6 +480,7 @@ class SpanSummary(BaseModel):
 
     id: str
     session_id: str
+    thread_id: str | None = None
     parent_id: str | None
     name: str
     kind: str

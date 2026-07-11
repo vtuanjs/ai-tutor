@@ -625,7 +625,7 @@ class PostgresToolCatalogStore:
     ) -> tuple[Sequence[AiTool], bool]:
         # Same limit+1 pagination trick as `PostgresEscalationStore.list_all`.
         # `.ilike` is dialect-agnostic (compiles to `lower(...) LIKE lower(...)`
-        # on SQLite), same as `PostgresSessionStore.list`'s `user_email` filter.
+        # on SQLite).
         stmt = select(AiTool)
         if domain_id is not None:
             stmt = stmt.where(AiTool.domain_id == domain_id)
@@ -1147,7 +1147,6 @@ class PostgresSessionStore:
         kind: TraceSessionKind | None = None,
         user_id: int | None = None,
         thread_id: str | None = None,
-        user_email: str | None = None,
         limit: int,
         offset: int,
     ) -> tuple[Sequence[TraceSession], bool]:
@@ -1160,11 +1159,6 @@ class PostgresSessionStore:
             stmt = stmt.where(TraceSession.user_id == user_id)
         if thread_id is not None:
             stmt = stmt.where(TraceSession.thread_id == thread_id)
-        if user_email is not None:
-            # `TraceSession` only stores `user_id` — join to filter by email.
-            stmt = stmt.join(User, TraceSession.user_id == User.id).where(
-                User.email.ilike(f"%{user_email}%")
-            )
         result = await self._session.exec(
             stmt.order_by(sa.desc(TraceSession.started_at)).limit(limit + 1).offset(offset)
         )
@@ -1249,6 +1243,14 @@ class PostgresTraceStore:
         )
         rows = result.all()
         return rows[:limit], len(rows) > limit
+
+    async def thread_ids_for_sessions(self, session_ids: Sequence[str]) -> dict[str, str | None]:
+        if not session_ids:
+            return {}
+        result = await self._session.exec(
+            select(TraceSession.id, TraceSession.thread_id).where(TraceSession.id.in_(session_ids))
+        )
+        return dict(result.all())
 
     async def aggregate_for_sessions(self, session_ids: Sequence[str]) -> dict[str, dict[str, Any]]:
         if not session_ids:

@@ -16,7 +16,6 @@ translating the not-found / duplicate-name cases to HTTP.
 
 import json
 from datetime import datetime
-from typing import Sequence
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.exc import IntegrityError
@@ -86,11 +85,9 @@ from storages import (
     ToolCatalogStore,
     ToolDomainCatalogStore,
     ToolEscalation,
-    TraceSession,
     TraceSessionKind,
     TraceStore,
     User,
-    UserStore,
     get_chat_cache_store,
     get_embedding_cache_store_dep,
     get_escalation_store_dep,
@@ -102,7 +99,6 @@ from storages import (
     get_tool_catalog_store_dep,
     get_tool_domain_catalog_store_dep,
     get_trace_store_dep,
-    get_user_store,
 )
 
 router = APIRouter(
@@ -537,45 +533,27 @@ def _with_aggregate(summary: SessionSummary, aggregate: dict | None) -> SessionS
     return summary.model_copy(update=aggregate)
 
 
-async def _emails_by_user_id(
-    user_store: UserStore, rows: Sequence[TraceSession], /
-) -> dict[int, str]:
-    """Resolve `TraceSession.user_id` -> email for a page of rows —
-    `TraceSession` only stores the id, so the `/admin` list/detail views
-    join it against `users` themselves rather than the store returning a
-    denormalized email column."""
-    user_ids = {row.user_id for row in rows if row.user_id is not None}
-    users = await user_store.get_by_ids(list(user_ids))
-    return {user.id: user.email for user in users}
-
-
 @router.get("/sessions", response_model=SessionPage)
 async def list_sessions(
     kind: TraceSessionKind | None = Query(None),
     user_id: int | None = Query(None),
     thread_id: str | None = Query(None),
-    user_email: str | None = Query(None),
     limit: int = Query(DEFAULT_SESSION_LIST_LIMIT, ge=1, le=100),
     offset: int = Query(0, ge=0),
     session_store: SessionStore = Depends(get_session_store_dep),
     trace_store: TraceStore = Depends(get_trace_store_dep),
-    user_store: UserStore = Depends(get_user_store),
 ) -> SessionPage:
     rows, has_more = await session_store.list(
         kind=kind,
         user_id=user_id,
         thread_id=thread_id,
-        user_email=user_email,
         limit=limit,
         offset=offset,
     )
     aggregates = await trace_store.aggregate_for_sessions([row.id for row in rows])
-    emails = await _emails_by_user_id(user_store, rows)
     items = [
         _with_aggregate(
-            SessionSummary.model_validate(row, from_attributes=True).model_copy(
-                update={"user_email": emails.get(row.user_id)}
-            ),
+            SessionSummary.model_validate(row, from_attributes=True),
             aggregates.get(row.id),
         )
         for row in rows
@@ -588,15 +566,11 @@ async def get_session_detail(
     session_id: str,
     session_store: SessionStore = Depends(get_session_store_dep),
     trace_store: TraceStore = Depends(get_trace_store_dep),
-    user_store: UserStore = Depends(get_user_store),
 ) -> SessionDetail:
     session = await session_store.get(session_id)
     if session is None:
         raise _SESSION_NOT_FOUND
-    emails = await _emails_by_user_id(user_store, [session])
-    base_summary = SessionSummary.model_validate(session, from_attributes=True).model_copy(
-        update={"user_email": emails.get(session.user_id)}
-    )
+    base_summary = SessionSummary.model_validate(session, from_attributes=True)
 
     if session.archived_at is not None:
         # Its trace_spans/trace_scores partition was already exported+
@@ -609,7 +583,12 @@ async def get_session_detail(
     summary = _with_aggregate(base_summary, aggregates.get(session_id))
     return SessionDetail(
         **summary.model_dump(),
-        spans=[SpanSummary.model_validate(row, from_attributes=True) for row in spans],
+        spans=[
+            SpanSummary.model_validate(row, from_attributes=True).model_copy(
+                update={"thread_id": session.thread_id}
+            )
+            for row in spans
+        ],
         scores=[ScoreSummary.model_validate(row, from_attributes=True) for row in scores],
     )
 
@@ -626,7 +605,13 @@ async def list_spans(
     trace/session; `SpanSummary.session_id` links a row back to its trace
     (`GET /admin/sessions/{id}`)."""
     rows, has_more = await trace_store.list_spans(kind=kind, limit=limit, offset=offset)
-    items = [SpanSummary.model_validate(row, from_attributes=True) for row in rows]
+    thread_ids = await trace_store.thread_ids_for_sessions([row.session_id for row in rows])
+    items = [
+        SpanSummary.model_validate(row, from_attributes=True).model_copy(
+            update={"thread_id": thread_ids.get(row.session_id)}
+        )
+        for row in rows
+    ]
     return SpanPage(items=items, has_more=has_more)
 
 
