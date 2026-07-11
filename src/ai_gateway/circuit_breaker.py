@@ -49,6 +49,14 @@ class BreakerDetail:
     failure_count: int
     opened_at: float | None
     recovery_seconds: float
+    retry_after_seconds: float | None
+    """Seconds remaining until this breaker is eligible to move OPEN ->
+    HALF_OPEN, i.e. `recovery_seconds - (now - opened_at)` clamped to >= 0.
+    None when not OPEN. Computed fresh on every read (not stored/cached),
+    so it counts down across repeated admin-panel polls instead of showing
+    the static configured `recovery_seconds` forever — there's no Redis TTL
+    to read this off of, since `RedisCircuitBreakerStore` deliberately sets
+    no expiry on its keys (see that class's docstring)."""
 
 
 class CircuitOpenError(GatewayError):
@@ -113,6 +121,15 @@ class CircuitBreaker:
             self._opened_at = float(snapshot.get("opened_at", 0.0))
         except (KeyError, ValueError):
             pass  # corrupt/unrecognized snapshot: fall back to a fresh CLOSED breaker
+
+    async def refresh(self) -> None:
+        """Hydrate from the store if this breaker hasn't been hydrated yet
+        in this process. Used by admin/observability reads
+        (`AIGateway.breaker_details`) so a model this process has never
+        `acquire()`d — e.g. it only ever tripped in another replica or the
+        eval worker — still reflects that persisted state instead of
+        silently defaulting to CLOSED."""
+        await self._hydrate()
 
     async def _persist(self) -> None:
         if self.store is None:

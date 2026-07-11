@@ -144,6 +144,7 @@ class CircuitBreakerSummary(BaseModel):
     failure_count: int
     opened_at: datetime | None
     recovery_seconds: float
+    retry_after_seconds: float | None
 
 
 class CircuitBreakerListResponse(BaseModel):

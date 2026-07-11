@@ -239,12 +239,17 @@ async def test_breaker_details_reports_failure_count_and_opened_at():
     await gateway.chat("hi", model_chain=chain)
     await gateway.chat("hi", model_chain=chain)
 
-    details = {d.model_id: d for d in gateway.breaker_details()}
+    details = {d.model_id: d for d in await gateway.breaker_details()}
     detail = details["openai:gpt-4o-mini"]
     assert detail.state == "open"
     assert detail.failure_count == 0  # reset to 0 on trip
     assert detail.opened_at is not None and detail.opened_at > 0
     assert detail.recovery_seconds > 0
+    assert detail.retry_after_seconds is not None
+    assert 0 <= detail.retry_after_seconds <= detail.recovery_seconds
+
+    healthy_detail = details["anthropic:claude-haiku-4-5"]
+    assert healthy_detail.retry_after_seconds is None
 
 
 async def test_breaker_details_backfills_default_closed_for_unattempted_models():
@@ -260,7 +265,9 @@ async def test_breaker_details_backfills_default_closed_for_unattempted_models()
 
     details = {
         d.model_id: d
-        for d in gateway.breaker_details(["openai:gpt-4o-mini", "groq:llama-3.3-70b-versatile"])
+        for d in await gateway.breaker_details(
+            ["openai:gpt-4o-mini", "groq:llama-3.3-70b-versatile"]
+        )
     }
 
     assert details["openai:gpt-4o-mini"].state == "open"  # real state preserved
@@ -273,8 +280,45 @@ async def test_breaker_details_backfills_default_closed_for_unattempted_models()
 
 async def test_breaker_details_results_are_sorted_by_model_id():
     gateway = make_gateway({})
-    details = gateway.breaker_details(["zzz:model", "aaa:model"])
+    details = await gateway.breaker_details(["zzz:model", "aaa:model"])
     assert [d.model_id for d in details] == ["aaa:model", "zzz:model"]
+
+
+class FakeCircuitBreakerStore:
+    """In-memory stand-in for `storages.redis.RedisCircuitBreakerStore`."""
+
+    def __init__(self):
+        self.snapshots: dict[str, dict] = {}
+
+    async def get(self, name: str) -> dict | None:
+        return self.snapshots.get(name)
+
+    async def set(self, name: str, snapshot: dict) -> None:
+        self.snapshots[name] = snapshot
+
+
+async def test_breaker_details_reflects_store_state_for_unattempted_model():
+    """A model this process has never called (e.g. it only tripped in
+    another replica / the eval worker) must still show its real persisted
+    state, not silently default to closed."""
+    store = FakeCircuitBreakerStore()
+    store.snapshots["openai:gpt-4o-mini"] = {
+        "state": "open",
+        "failure_count": 0,
+        "opened_at": 123.0,
+    }
+    settings = Settings(
+        _env_file=None,
+        openai_api_key="sk-test",
+        anthropic_api_key="sk-ant-test",
+        google_api_key="",
+        OLLAMA_API_KEY="ollama-test",
+    )
+    gateway = AIGateway(settings, circuit_breaker_store=store)
+
+    details = {d.model_id: d for d in await gateway.breaker_details(["openai:gpt-4o-mini"])}
+
+    assert details["openai:gpt-4o-mini"].state == "open"
 
 
 async def test_models_without_credentials_are_skipped():

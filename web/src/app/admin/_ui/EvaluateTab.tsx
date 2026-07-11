@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { ReloadOutlined } from "@ant-design/icons";
 import { Alert, Button, Flex, Select, Tag, Typography } from "antd";
 import type { ColumnsType } from "antd/es/table";
 import BaseTable from "../../../components/common/BaseTable";
 import IdCell from "../../../components/common/IdCell";
+import RefreshControl from "../../../components/common/RefreshControl";
 import type { EvalCaseStatusSummary, EvalCaseStatusValue, EvalCaseType } from "../../../lib/types";
 import { useEvalSuites } from "../_logic/useEvalSuites";
 import { useEvalCaseStatuses } from "../_logic/useEvalCaseStatuses";
@@ -225,9 +225,7 @@ export default function EvaluateTab() {
               ? `Run selected (${selectedCaseIds.length})`
               : "Run all"}
         </Button>
-        <Button icon={<ReloadOutlined />} disabled={!suiteId} loading={casesLoading} onClick={() => reload()}>
-          Refresh
-        </Button>
+        <RefreshControl onRefresh={reload} loading={casesLoading} disabled={!suiteId} />
       </Flex>
 
       {(casesError || triggerError) && (

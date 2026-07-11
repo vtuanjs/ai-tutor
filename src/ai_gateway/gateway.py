@@ -437,17 +437,19 @@ class AIGateway:
         """
         return {name: breaker.state.value for name, breaker in self._breakers.items()}
 
-    def breaker_details(self, model_ids: Sequence[str] | None = None) -> list[BreakerDetail]:
+    async def breaker_details(self, model_ids: Sequence[str] | None = None) -> list[BreakerDetail]:
         """Per-model breaker detail (state, failure_count, opened_at,
         recovery_seconds) for the `/admin` AI Gateway panel — `breaker_states`
         stays the minimal shape `/health` already relies on.
 
         `model_ids` (e.g. `ai_gateway.settings.known_model_ids()`), when
-        given, backfills a default CLOSED entry for every id with no
-        `CircuitBreaker` yet — one hasn't been constructed until a model's
-        first call (`_breaker`) — so the panel lists every model this app's
-        chains can use, not just the ones this process happened to attempt.
-        Ids already in `self._breakers` use their real state instead."""
+        given, ensures every id has a `CircuitBreaker` — one hasn't been
+        constructed until a model's first call (`_breaker`) — and refreshes
+        it from the persistent store (`CircuitBreaker.refresh`), so a model
+        that only ever tripped in another replica or the eval worker still
+        shows its real state here instead of defaulting to CLOSED."""
+        for model_id in model_ids or ():
+            await self._breaker(model_id).refresh()
         details = {
             name: BreakerDetail(
                 model_id=name,
@@ -455,20 +457,14 @@ class AIGateway:
                 failure_count=breaker.failure_count,
                 opened_at=breaker.opened_at or None,
                 recovery_seconds=breaker.recovery_seconds,
+                retry_after_seconds=(
+                    max(0.0, breaker.recovery_seconds - (time.time() - breaker.opened_at))
+                    if breaker.state is CircuitState.OPEN
+                    else None
+                ),
             )
             for name, breaker in self._breakers.items()
         }
-        for model_id in model_ids or ():
-            details.setdefault(
-                model_id,
-                BreakerDetail(
-                    model_id=model_id,
-                    state=CircuitState.CLOSED.value,
-                    failure_count=0,
-                    opened_at=None,
-                    recovery_seconds=self._settings.circuit_recovery_seconds,
-                ),
-            )
         return sorted(details.values(), key=lambda d: d.model_id)
 
     async def reset_breaker(self, model_id: str) -> bool:

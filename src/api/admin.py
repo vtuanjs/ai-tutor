@@ -747,8 +747,9 @@ async def list_circuit_breakers() -> CircuitBreakerListResponse:
             failure_count=detail.failure_count,
             opened_at=datetime.fromtimestamp(detail.opened_at) if detail.opened_at else None,
             recovery_seconds=detail.recovery_seconds,
+            retry_after_seconds=detail.retry_after_seconds,
         )
-        for detail in get_gateway().breaker_details(known_model_ids())
+        for detail in await get_gateway().breaker_details(known_model_ids())
     ]
     return CircuitBreakerListResponse(items=items)
 

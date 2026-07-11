@@ -1,7 +1,7 @@
-import { ReloadOutlined } from "@ant-design/icons";
 import { Alert, Button, Flex, Popconfirm, Tag, Typography } from "antd";
 import type { ColumnsType } from "antd/es/table";
 import BaseTable from "../../../components/common/BaseTable";
+import RefreshControl from "../../../components/common/RefreshControl";
 import type { CircuitBreakerSummary } from "../../../lib/types";
 import { useCircuitBreakers } from "../_logic/useCircuitBreakers";
 
@@ -31,15 +31,18 @@ export default function CircuitBreakersTab() {
         value ? new Date(value).toLocaleString() : <Typography.Text type="secondary">—</Typography.Text>,
     },
     {
-      title: "Recovery (s)",
-      dataIndex: "recovery_seconds",
+      title: "Retry in (s)",
+      dataIndex: "retry_after_seconds",
       width: 120,
-      render: (value: number, record) =>
-        record.state === "closed" ? (
-          <Typography.Text type="secondary">—</Typography.Text>
-        ) : (
-          value
-        ),
+      render: (value: number | null, record) => {
+        if (record.state === "closed") {
+          return <Typography.Text type="secondary">—</Typography.Text>;
+        }
+        if (record.state === "half_open") {
+          return <Typography.Text type="secondary">probing</Typography.Text>;
+        }
+        return value !== null ? Math.ceil(value) : <Typography.Text type="secondary">—</Typography.Text>;
+      },
     },
     {
       title: "Action",
@@ -70,9 +73,7 @@ export default function CircuitBreakersTab() {
         <Typography.Title level={3} style={{ margin: 0 }}>
           Circuit Breakers
         </Typography.Title>
-        <Button icon={<ReloadOutlined />} onClick={reload} loading={loading}>
-          Refresh
-        </Button>
+        <RefreshControl onRefresh={reload} loading={loading} />
       </Flex>
       <Typography.Text type="secondary">
         Per-model provider health across every model this app's fallback chains can use.

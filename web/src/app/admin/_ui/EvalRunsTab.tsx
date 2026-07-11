@@ -1,9 +1,9 @@
 import { useState } from "react";
-import { ReloadOutlined } from "@ant-design/icons";
-import { Alert, Button, Flex, Tag, Tooltip, Typography } from "antd";
+import { Alert, Flex, Tag, Tooltip, Typography } from "antd";
 import type { ColumnsType } from "antd/es/table";
 import BaseTable from "../../../components/common/BaseTable";
 import IdCell from "../../../components/common/IdCell";
+import RefreshControl from "../../../components/common/RefreshControl";
 import type { EvalRunStatus, EvalRunSummary } from "../../../lib/types";
 import { useEvalRuns } from "../_logic/useEvalRuns";
 import EvalRunDrawer from "./EvalRunDrawer";
@@ -150,9 +150,7 @@ export default function EvalRunsTab() {
         <Typography.Title level={3} style={{ margin: 0 }}>
           Runs
         </Typography.Title>
-        <Button icon={<ReloadOutlined />} onClick={reload} loading={loading}>
-          Refresh
-        </Button>
+        <RefreshControl onRefresh={reload} loading={loading} />
       </Flex>
 
       {error && <Alert type="error" message={error} showIcon />}

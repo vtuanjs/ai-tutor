@@ -1,7 +1,7 @@
-import { ReloadOutlined } from "@ant-design/icons";
 import { Alert, Button, Flex, Popconfirm, Typography } from "antd";
 import type { ColumnsType } from "antd/es/table";
 import BaseTable from "../../../components/common/BaseTable";
+import RefreshControl from "../../../components/common/RefreshControl";
 import type { KVCacheEntrySummary } from "../../../lib/types";
 import { useKvCache } from "../_logic/useKvCache";
 
@@ -63,9 +63,7 @@ export default function KvCacheTab() {
           KV Cache
         </Typography.Title>
         <Flex gap={8}>
-          <Button icon={<ReloadOutlined />} onClick={reload} loading={loading}>
-            Refresh
-          </Button>
+          <RefreshControl onRefresh={reload} loading={loading} />
           <Popconfirm title="Revoke every cached reply?" onConfirm={clearAll}>
             <Button danger disabled={unavailable}>
               Revoke All

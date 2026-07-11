@@ -1,0 +1,76 @@
+import { useEffect, useState } from "react";
+import { ReloadOutlined, DownOutlined, CheckOutlined } from "@ant-design/icons";
+import { Button, Dropdown, Space } from "antd";
+import type { MenuProps } from "antd";
+
+type IntervalOption = { label: string; seconds: number };
+
+const INTERVAL_OPTIONS: IntervalOption[] = [
+  { label: "5 seconds", seconds: 5 },
+  { label: "10 seconds", seconds: 10 },
+  { label: "30 seconds", seconds: 30 },
+  { label: "1 minute", seconds: 60 },
+  { label: "5 minutes", seconds: 300 },
+];
+
+// Groups a Refresh button with a caret that opens an auto-refresh menu — one
+// component so every admin tab wires the same interaction instead of each
+// re-implementing its own polling timer.
+export default function RefreshControl({
+  onRefresh,
+  loading,
+  disabled,
+}: {
+  onRefresh: () => void | Promise<void>;
+  loading?: boolean;
+  disabled?: boolean;
+}) {
+  // null = auto-refresh off; otherwise the selected interval in seconds.
+  const [intervalSeconds, setIntervalSeconds] = useState<number | null>(null);
+
+  useEffect(() => {
+    if (intervalSeconds === null || disabled) return;
+    const timer = setInterval(() => {
+      onRefresh();
+    }, intervalSeconds * 1000);
+    return () => clearInterval(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [intervalSeconds, disabled]);
+
+  const items: MenuProps["items"] = [
+    {
+      key: "off",
+      label: "Off",
+      icon: intervalSeconds === null ? <CheckOutlined /> : undefined,
+    },
+    { type: "divider" },
+    ...INTERVAL_OPTIONS.map((opt) => ({
+      key: String(opt.seconds),
+      label: opt.label,
+      icon: intervalSeconds === opt.seconds ? <CheckOutlined /> : undefined,
+    })),
+  ];
+
+  return (
+    <Space.Compact>
+      <Button
+        icon={<ReloadOutlined spin={intervalSeconds !== null} />}
+        onClick={onRefresh}
+        loading={loading}
+        disabled={disabled}
+      >
+        Refresh{intervalSeconds !== null ? ` (${intervalSeconds}s)` : ""}
+      </Button>
+      <Dropdown
+        trigger={["click"]}
+        disabled={disabled}
+        menu={{
+          items,
+          onClick: ({ key }) => setIntervalSeconds(key === "off" ? null : Number(key)),
+        }}
+      >
+        <Button icon={<DownOutlined />} disabled={disabled} />
+      </Dropdown>
+    </Space.Compact>
+  );
+}

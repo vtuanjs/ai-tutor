@@ -1,9 +1,9 @@
-import { ReloadOutlined } from "@ant-design/icons";
-import { Alert, Button, Flex, Input, Typography } from "antd";
+import { Alert, Flex, Input, Typography } from "antd";
 import type { ColumnsType } from "antd/es/table";
 import { useNavigate } from "react-router-dom";
 import BaseTable from "../../../components/common/BaseTable";
 import IdCell from "../../../components/common/IdCell";
+import RefreshControl from "../../../components/common/RefreshControl";
 import { type ThreadGroup, useThreadSessions } from "../_logic/useThreadSessions";
 
 // Conversation-level rollup (Langfuse's "Sessions", grouping multiple traces
@@ -59,9 +59,7 @@ export default function SessionsTab() {
         <Typography.Title level={3} style={{ margin: 0 }}>
           Thread
         </Typography.Title>
-        <Button icon={<ReloadOutlined />} onClick={reload} loading={loading}>
-          Refresh
-        </Button>
+        <RefreshControl onRefresh={reload} loading={loading} />
       </Flex>
 
       <Flex gap={12} style={{ marginBottom: 16 }}>

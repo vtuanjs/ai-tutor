@@ -19,7 +19,7 @@ class FakeGateway:
         self._details = {d.model_id: d for d in details}
         self.reset_calls: list[str] = []
 
-    def breaker_details(self, model_ids: list[str] | None = None) -> list[BreakerDetail]:
+    async def breaker_details(self, model_ids: list[str] | None = None) -> list[BreakerDetail]:
         return list(self._details.values())
 
     async def reset_breaker(self, model_id: str) -> bool:
@@ -54,6 +54,7 @@ def fake_gateway(monkeypatch):
                 failure_count=0,
                 opened_at=123.0,
                 recovery_seconds=30.0,
+                retry_after_seconds=12.0,
             ),
             BreakerDetail(
                 model_id="anthropic:claude-haiku-4-5",
@@ -61,6 +62,7 @@ def fake_gateway(monkeypatch):
                 failure_count=0,
                 opened_at=None,
                 recovery_seconds=30.0,
+                retry_after_seconds=None,
             ),
         ]
     )

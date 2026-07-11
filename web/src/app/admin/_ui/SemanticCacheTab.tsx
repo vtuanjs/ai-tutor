@@ -1,8 +1,8 @@
 import { useState } from "react";
-import { ReloadOutlined } from "@ant-design/icons";
 import { Alert, Button, Flex, Popconfirm, Typography } from "antd";
 import type { ColumnsType } from "antd/es/table";
 import BaseTable from "../../../components/common/BaseTable";
+import RefreshControl from "../../../components/common/RefreshControl";
 import type { SemanticCacheEntrySummary } from "../../../lib/types";
 import { useSemanticCache } from "../_logic/useSemanticCache";
 import SemanticCacheEntryDrawer from "./SemanticCacheEntryDrawer";
@@ -69,9 +69,7 @@ export default function SemanticCacheTab() {
           Semantic Cache
         </Typography.Title>
         <Flex gap={8}>
-          <Button icon={<ReloadOutlined />} onClick={reload} loading={loading}>
-            Refresh
-          </Button>
+          <RefreshControl onRefresh={reload} loading={loading} />
           <Popconfirm title="Revoke every entry?" onConfirm={clearAll}>
             <Button danger>Revoke All</Button>
           </Popconfirm>

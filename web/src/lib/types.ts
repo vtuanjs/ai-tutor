@@ -377,6 +377,7 @@ export interface CircuitBreakerSummary {
   failure_count: number;
   opened_at: string | null;
   recovery_seconds: number;
+  retry_after_seconds: number | null;
 }
 
 export interface CircuitBreakerListResponse {
