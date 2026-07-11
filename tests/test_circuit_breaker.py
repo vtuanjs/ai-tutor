@@ -158,3 +158,22 @@ async def test_force_close_on_already_closed_breaker_is_a_no_op():
     breaker = make_breaker()
     await breaker.force_close()
     assert breaker.state is CircuitState.CLOSED
+
+
+async def test_refresh_reflects_half_open_after_recovery_with_no_traffic():
+    """Admin reads (`breaker_details` -> `refresh`) must not show a breaker
+    stuck OPEN with retry_after clamped to 0 forever just because nothing
+    happened to call `acquire()` after the recovery window elapsed."""
+    import asyncio
+
+    breaker = make_breaker()
+    for _ in range(3):
+        await breaker.record_failure()
+    await asyncio.sleep(0.06)
+
+    await breaker.refresh()
+    assert breaker.state is CircuitState.HALF_OPEN
+    # refresh() must not itself consume the single probe slot.
+    await breaker.acquire()
+    with pytest.raises(CircuitOpenError):
+        await breaker.acquire()

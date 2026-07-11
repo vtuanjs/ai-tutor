@@ -128,8 +128,26 @@ class CircuitBreaker:
         (`AIGateway.breaker_details`) so a model this process has never
         `acquire()`d — e.g. it only ever tripped in another replica or the
         eval worker — still reflects that persisted state instead of
-        silently defaulting to CLOSED."""
+        silently defaulting to CLOSED. Also applies `_maybe_expire()` so a
+        breaker nothing has called since its recovery window elapsed still
+        shows as HALF_OPEN here instead of OPEN with a stuck `retry_after=0`."""
         await self._hydrate()
+        await self._maybe_expire()
+
+    async def _maybe_expire(self) -> None:
+        """If OPEN and the recovery window has elapsed, transition to
+        HALF_OPEN. Split out of `acquire()` so admin reads (`refresh`) can
+        apply the same timer-based transition without going through the
+        call-admission path — otherwise a breaker nothing has called since
+        expiry sits reporting OPEN with `retry_after_seconds` clamped to 0
+        indefinitely."""
+        async with self._lock:
+            if self._state is CircuitState.OPEN:
+                elapsed = time.time() - self._opened_at
+                if elapsed >= self.recovery_seconds:
+                    self._state = CircuitState.HALF_OPEN
+                    self._half_open_in_flight = 0
+                    await self._persist()
 
     async def _persist(self) -> None:
         if self.store is None:
@@ -146,14 +164,11 @@ class CircuitBreaker:
     async def acquire(self) -> None:
         """Check whether a call may proceed. Raises CircuitOpenError if not."""
         await self._hydrate()
+        await self._maybe_expire()
         async with self._lock:
             if self._state is CircuitState.OPEN:
                 elapsed = time.time() - self._opened_at
-                if elapsed < self.recovery_seconds:
-                    raise CircuitOpenError(self.name, self.recovery_seconds - elapsed)
-                self._state = CircuitState.HALF_OPEN
-                self._half_open_in_flight = 0
-                await self._persist()
+                raise CircuitOpenError(self.name, self.recovery_seconds - elapsed)
 
             if self._state is CircuitState.HALF_OPEN:
                 if self._half_open_in_flight >= self.half_open_max_calls:

@@ -1,3 +1,5 @@
+import time
+
 import pytest
 from langchain_core.messages import (
     AIMessage,
@@ -305,7 +307,9 @@ async def test_breaker_details_reflects_store_state_for_unattempted_model():
     store.snapshots["openai:gpt-4o-mini"] = {
         "state": "open",
         "failure_count": 0,
-        "opened_at": 123.0,
+        # Recent, not expired — this test asserts the persisted OPEN state
+        # is picked up at all, not the separate recovery-timeout behavior.
+        "opened_at": time.time() - 5.0,
     }
     settings = Settings(
         _env_file=None,

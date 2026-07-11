@@ -64,6 +64,14 @@ def fake_gateway(monkeypatch):
                 recovery_seconds=30.0,
                 retry_after_seconds=None,
             ),
+            BreakerDetail(
+                model_id="openrouter:openai/gpt-4o",
+                state="half_open",
+                failure_count=0,
+                opened_at=456.0,
+                recovery_seconds=1800.0,
+                retry_after_seconds=None,
+            ),
         ]
     )
     monkeypatch.setattr("api.admin.get_gateway", lambda: gateway)
@@ -117,6 +125,19 @@ class TestCircuitBreakers:
             "/admin/ai-gateway/circuit-breakers/no-such-model/reset", headers=admin_headers
         )
         assert response.status_code == 404
+
+    async def test_reset_model_id_containing_slash_returns_204(
+        self, client, admin_headers, fake_gateway
+    ):
+        """Model ids embed the provider's own model name (e.g. OpenRouter's
+        `openai/gpt-4o`), so the reset route must accept a `/` inside the
+        path segment — matching the frontend's `encodeURIComponent`."""
+        response = await client.post(
+            "/admin/ai-gateway/circuit-breakers/openrouter%3Aopenai%2Fgpt-4o/reset",
+            headers=admin_headers,
+        )
+        assert response.status_code == 204
+        assert fake_gateway.reset_calls == ["openrouter:openai/gpt-4o"]
 
 
 class TestKVCache:

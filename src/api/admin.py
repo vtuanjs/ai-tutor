@@ -755,7 +755,7 @@ async def list_circuit_breakers() -> CircuitBreakerListResponse:
 
 
 @router.post(
-    "/ai-gateway/circuit-breakers/{model_id}/reset", status_code=status.HTTP_204_NO_CONTENT
+    "/ai-gateway/circuit-breakers/{model_id:path}/reset", status_code=status.HTTP_204_NO_CONTENT
 )
 async def reset_circuit_breaker(model_id: str) -> None:
     reset = await get_gateway().reset_breaker(model_id)
