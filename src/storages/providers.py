@@ -15,7 +15,7 @@ from sqlmodel.ext.asyncio.session import AsyncSession
 from storages.interface import (
     ChatCacheStore,
     ChatThreadStore,
-    CheckpointStore,
+    JobCheckpointStore,
     CircuitBreakerStore,
     EmbeddingCacheStore,
     EscalationStore,
@@ -34,7 +34,7 @@ from storages.interface import (
 )
 from storages.postgres import (
     PostgresChatThreadStore,
-    PostgresCheckpointStore,
+    PostgresJobCheckpointStore,
     PostgresEmbeddingCacheStore,
     PostgresEscalationStore,
     PostgresEvalCatalogStore,
@@ -237,13 +237,13 @@ async def get_trace_store() -> AsyncIterator[TraceStore]:
 
 
 @asynccontextmanager
-async def get_checkpoint_store() -> AsyncIterator[CheckpointStore]:
-    """`CheckpointStore` for `observability.scheduler`'s self-scheduled
+async def get_job_checkpoint_store() -> AsyncIterator[JobCheckpointStore]:
+    """`JobCheckpointStore` for `observability.scheduler`'s self-scheduled
     trace-archive job — same own-session reasoning as `get_session_store`:
     a background `asyncio` task started from `lifespan`, not a FastAPI
     request."""
     async with new_session_factory()() as session:
-        yield PostgresCheckpointStore(session)
+        yield PostgresJobCheckpointStore(session)
 
 
 @asynccontextmanager

@@ -9,7 +9,7 @@ session to inject.
 """
 
 import logging
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from typing import Any, Sequence
 
 import sqlalchemy as sa
@@ -25,7 +25,7 @@ from storages.postgres.models import (
     AiToolDomain,
     AiToolDomainExemplar,
     ChatThreadOwner,
-    Checkpoint,
+    JobCheckpoint,
     EscalationStatus,
     EvalCaseResult,
     EvalCaseRow,
@@ -1191,24 +1191,52 @@ class PostgresSessionStore:
         return result.rowcount
 
 
-class PostgresCheckpointStore:
-    """`checkpoints` persistence — see `storages.interface.CheckpointStore`.
-    `claim_daily_run` relies on `Checkpoint`'s composite `(name, run_date)`
-    primary key: the `INSERT` itself is the atomic claim, so a concurrent
-    caller racing for the same day gets an `IntegrityError` (unique
-    violation) instead of silently succeeding twice."""
+class PostgresJobCheckpointStore:
+    """`job_checkpoints` persistence — see `storages.interface.JobCheckpointStore`.
+    `claim_daily_run` tries the fresh-claim `INSERT` first (the common case:
+    nobody has attempted `run_date` yet) — `JobCheckpoint`'s composite
+    `(name, run_date)` primary key makes that insert the atomic claim, a
+    concurrent racing insert failing with `IntegrityError` instead of
+    silently succeeding twice. Only on that conflict does it fall through
+    to the steal path: an `UPDATE ... WHERE completed_at IS NULL AND
+    claimed_at < stale_cutoff` is itself atomic the same way (one row
+    matches at most one committer), so a stale/orphaned claim can be
+    re-claimed without a second unprotected read-then-write."""
 
     def __init__(self, session: AsyncSession) -> None:
         self._session = session
 
-    async def claim_daily_run(self, name: str, run_date: date) -> bool:
-        self._session.add(Checkpoint(name=name, run_date=run_date))
+    async def claim_daily_run(self, name: str, run_date: date, *, stale_after: timedelta) -> bool:
+        now = naive_utcnow()
+        self._session.add(JobCheckpoint(name=name, run_date=run_date, claimed_at=now))
         try:
             await self._session.commit()
+            return True
         except IntegrityError:
             await self._session.rollback()
-            return False
-        return True
+
+        stmt = (
+            sa.update(JobCheckpoint)
+            .where(
+                JobCheckpoint.name == name,
+                JobCheckpoint.run_date == run_date,
+                JobCheckpoint.completed_at.is_(None),
+                JobCheckpoint.claimed_at < now - stale_after,
+            )
+            .values(claimed_at=now)
+        )
+        result = await self._session.exec(stmt)
+        await self._session.commit()
+        return result.rowcount > 0
+
+    async def mark_completed(self, name: str, run_date: date) -> None:
+        stmt = (
+            sa.update(JobCheckpoint)
+            .where(JobCheckpoint.name == name, JobCheckpoint.run_date == run_date)
+            .values(completed_at=naive_utcnow())
+        )
+        await self._session.exec(stmt)
+        await self._session.commit()
 
 
 class PostgresTraceStore:

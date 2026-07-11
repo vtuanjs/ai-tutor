@@ -656,23 +656,34 @@ class TraceScore(SQLModel, table=True):
     created_at: datetime = Field(default_factory=naive_utcnow, primary_key=True, index=True)
 
 
-class Checkpoint(SQLModel, table=True):
-    """One row per `(name, run_date)` — a durable, queryable "did this
-    self-scheduled job already run today" marker, so a background task
-    (e.g. `observability.scheduler`'s trace-archive job, `name="archive_trace"`,
-    ADR 0010) doesn't need its own bespoke persistence and multiple
-    processes/replicas racing to run the same day's job can't both succeed:
-    inserting the row *is* the atomic claim — a unique-constraint violation
-    on a concurrent insert for the same `(name, run_date)` means someone
-    else already claimed it (`storages.postgres.store.PostgresCheckpointStore
-    .claim_daily_run`). The composite PK also means every past run stays as
-    a row, a free audit trail of when a job actually ran."""
+class JobCheckpoint(SQLModel, table=True):
+    """One row per `(name, run_date)` — a durable, queryable claim +
+    completion marker for a self-scheduled job's daily run (e.g.
+    `observability.scheduler`'s trace-archive job, `name="archive_trace"`,
+    ADR 0010), so it doesn't need its own bespoke persistence and multiple
+    processes/replicas racing to run the same day's job can't both succeed
+    at once: inserting the row *is* the atomic claim — a unique-constraint
+    violation on a concurrent insert for the same `(name, run_date)` means
+    someone else already claimed it
+    (`storages.postgres.store.PostgresJobCheckpointStore.claim_daily_run`).
 
-    __tablename__ = "checkpoints"
+    Two-phase (`claimed_at` set immediately, `completed_at` only once the
+    job actually finishes) rather than one timestamp so a crash mid-run
+    doesn't strand the day unretried until tomorrow: a claim whose
+    `completed_at` is still `NULL` after `claim_daily_run`'s staleness
+    window is treated as orphaned and can be re-claimed (stolen) by the
+    next caller to check, self-instance or otherwise. The composite PK also
+    means every past run stays as a row, a free audit trail."""
+
+    # Not "checkpoints" — LangGraph's own `AsyncPostgresSaver` already owns
+    # a table by that name in this DB (chat_graph's thread state), and this
+    # is a distinct, unrelated concept.
+    __tablename__ = "job_checkpoints"
 
     name: str = Field(primary_key=True)
     run_date: date = Field(primary_key=True)
-    ran_at: datetime = Field(default_factory=naive_utcnow)
+    claimed_at: datetime = Field(default_factory=naive_utcnow)
+    completed_at: datetime | None = Field(default=None)
 
 
 class SyncedPrompt(SQLModel, table=True):
