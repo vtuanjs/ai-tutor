@@ -6,8 +6,14 @@ day* to open (stamped by the archiver) — this module never scans more than
 that one day's two files, each filtered by `session_id` via DuckDB.
 
 DuckDB runs entirely against bytes already fetched through the injected
-`ObjectStore` (staged to a temp file); it never talks to RustFS/S3 directly,
-so `ObjectStore` stays the only configured object-storage access point.
+`ObjectStore`; it never talks to RustFS/S3 directly, so `ObjectStore` stays
+the only configured object-storage access point. Downloaded files are kept
+in a local on-disk cache (`_CACHE_DIR`) keyed by `(table, day)` instead of
+being re-fetched per call — an archived day's Parquet file is write-once
+(the archiver never rewrites a day once exported), so there's no
+invalidation to reason about, just an existence check. `_MAX_CACHED_FILES`
+bounds how much of that ever accumulates on disk over a long-running
+container's lifetime (oldest-by-mtime evicted first).
 
 Standalone, same rule as `observability.archive`/`observability.otel`: no
 tutor-domain import, depends only on `storages` (`ObjectStore`). Returns
@@ -17,6 +23,7 @@ package allowed to depend on both this and the wire schemas) does the
 reshaping into `SpanSummary`/`ScoreSummary`.
 """
 
+import os
 import tempfile
 from datetime import date
 from pathlib import Path
@@ -27,23 +34,58 @@ import duckdb
 from observability.archive import _ARCHIVE_PREFIX, archive_object_key
 from storages.interface import ObjectStore
 
+_CACHE_DIR = Path(tempfile.gettempdir()) / "ai_tutor_trace_archive_cache"
+_MAX_CACHED_FILES = 20
+
+
+def _cache_path(table: str, day: date) -> Path:
+    return _CACHE_DIR / f"{table}_{day.isoformat()}.parquet"
+
+
+def _write_cache_atomic(path: Path, data: bytes) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(dir=path.parent, suffix=".tmp")
+    try:
+        with os.fdopen(fd, "wb") as f:
+            f.write(data)
+        os.replace(tmp_name, path)
+    except BaseException:
+        Path(tmp_name).unlink(missing_ok=True)
+        raise
+
+
+def _evict_oldest_if_over_capacity() -> None:
+    cached = sorted(_CACHE_DIR.glob("*.parquet"), key=lambda p: p.stat().st_mtime)
+    for stale in cached[: max(0, len(cached) - _MAX_CACHED_FILES)]:
+        stale.unlink(missing_ok=True)
+
+
+async def _local_copy(object_store: ObjectStore, table: str, day: date) -> Path | None:
+    """Local path to this day's archived Parquet file, downloading it once
+    and caching it thereafter. `None` if the object doesn't exist (e.g. the
+    day isn't archived, or a bad key)."""
+    path = _cache_path(table, day)
+    if path.exists():
+        return path
+    try:
+        data, _ = await object_store.get(archive_object_key(table, day))
+    except Exception:
+        return None
+    _write_cache_atomic(path, data)
+    _evict_oldest_if_over_capacity()
+    return path
+
 
 async def _query_table(
     object_store: ObjectStore, table: str, day: date, session_id: str
 ) -> list[dict[str, Any]]:
-    try:
-        data, _ = await object_store.get(archive_object_key(table, day))
-    except Exception:
+    path = await _local_copy(object_store, table, day)
+    if path is None:
         return []
-    with tempfile.TemporaryDirectory() as tmpdir:
-        parquet_path = Path(tmpdir) / "archive.parquet"
-        parquet_path.write_bytes(data)
-        con = duckdb.connect()
-        result = con.execute(
-            f"SELECT * FROM read_parquet('{parquet_path}') WHERE session_id = ?", [session_id]
-        )
-        columns = [d[0] for d in result.description]
-        return [dict(zip(columns, row, strict=True)) for row in result.fetchall()]
+    con = duckdb.connect()
+    result = con.execute(f"SELECT * FROM read_parquet('{path}') WHERE session_id = ?", [session_id])
+    columns = [d[0] for d in result.description]
+    return [dict(zip(columns, row, strict=True)) for row in result.fetchall()]
 
 
 def _day_from_archive_key(archive_key: str) -> date:
