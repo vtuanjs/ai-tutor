@@ -85,7 +85,7 @@ export default function EvaluateTab() {
   const columns: ColumnsType<EvalCaseStatusSummary> = [
     { title: "Case", dataIndex: "case_id", width: 160, ellipsis: true },
     { title: "Task", dataIndex: "task", width: 100 },
-    { title: "Question", dataIndex: "question", ellipsis: true },
+    { title: "Question", dataIndex: "question", width: 400, ellipsis: true },
     {
       title: "Criteria",
       dataIndex: "criteria",

@@ -1,5 +1,25 @@
 import { Flex, Pagination, Table } from "antd";
 import type { TableProps } from "antd";
+import type { ColumnsType } from "antd/es/table";
+
+// A column with no explicit `width` still needs *some* share of the summed
+// scroll width below — this is only a sizing fallback, not a rendered
+// minimum, so it doesn't need to match any particular column's real content.
+const FALLBACK_COLUMN_WIDTH = 150;
+
+// AntD's `fixed` table layout (required below so `ellipsis` truncates
+// reliably — see the comment on `tableLayout`) only lays out correctly when
+// `scroll.x` is a concrete pixel number; pairing it with the "max-content"
+// keyword silently drops every column but one. Summing each column's own
+// `width` gives exactly the number that makes the two agree, with no needed
+// input from the caller.
+function computeScrollX<T>(columns: ColumnsType<T> | undefined): number | undefined {
+  if (!columns || columns.length === 0) return undefined;
+  return columns.reduce((sum: number, col) => {
+    const width = "width" in col ? col.width : undefined;
+    return sum + (typeof width === "number" ? width : FALLBACK_COLUMN_WIDTH);
+  }, 0);
+}
 
 // Cursor pagination for endpoints that only return `{items, has_more}` with
 // no total count (every admin list endpoint in ai_tutor.api.admin). AntD's
@@ -36,6 +56,7 @@ export default function BaseTable<T extends object>({
   paging,
   pageSize,
   loading,
+  scroll,
   ...tableProps
 }: BaseTableProps<T>) {
   const currentPage = paging ? Math.floor(paging.offset / paging.pageSize) + 1 : undefined;
@@ -48,13 +69,21 @@ export default function BaseTable<T extends object>({
   return (
     <Flex vertical gap={8}>
       <Table<T>
+        {...tableProps}
         // Without an explicit `scroll.x`, AntD lets a wide table overflow its
         // container and the whole page (sidebar, header, Refresh button)
-        // scrolls horizontally with it. `x: "max-content"` makes the Table's
-        // own body the scroll container instead — everything outside it
-        // stays put. `tableProps` spread after can still override per-view.
-        scroll={{ x: "max-content" }}
-        {...tableProps}
+        // scrolls horizontally with it — summing the columns' own widths
+        // makes the Table's own body the scroll container instead, so
+        // everything outside it stays put. A caller-supplied `scroll` wins.
+        scroll={scroll ?? { x: computeScrollX(tableProps.columns) }}
+        // AntD's default `table-layout: auto` sizes each column to fit its
+        // content BEFORE `ellipsis`'s CSS truncation applies — an unbreakable
+        // long string (base64, a URL, a token) just widens the column instead
+        // of being clipped, so a column's `width` was only ever a hint. Fixed
+        // layout makes `width` authoritative, so `ellipsis` columns actually
+        // truncate regardless of content shape. (Needs a numeric `scroll.x`,
+        // not "max-content", to lay out correctly — see computeScrollX.)
+        tableLayout="fixed"
         loading={loading}
         pagination={
           paging
