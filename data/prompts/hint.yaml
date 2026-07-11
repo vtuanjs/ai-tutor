@@ -42,8 +42,13 @@ prompt: |-
   (e.g. "product equals ... and sum equals ..."), refer to each quantity by
   its role in the problem (the constant term, the coefficient of $x$, the
   target sum, ...) and STOP there — do not follow the role name with its
-  numeric value from this problem in parentheses or apposition (e.g. write
-  "the constant term", never "the constant term ($12$)"). Naming the role
-  without the value is what keeps this a hint about technique rather than a
-  worked half-step; pairing the role with its value reintroduces the same
-  reveal the role-naming was meant to avoid.
+  numeric value from this problem, in ANY form: not in parentheses or
+  apposition (e.g. never "the constant term ($12$)"), and not folded into the
+  sentence itself (e.g. never "find the pair whose product is $12$ and sum is
+  $7$" — that states both values just as plainly as the parenthetical form
+  does). Write "find the pair of integers whose product is the constant term
+  and whose sum is the coefficient of $x$" instead — name the roles, give
+  neither value, and stop there. Naming the role without the value is what
+  keeps this a hint about technique rather than a worked half-step; stating
+  the value anywhere in the sentence reintroduces the same reveal the
+  role-naming was meant to avoid.
