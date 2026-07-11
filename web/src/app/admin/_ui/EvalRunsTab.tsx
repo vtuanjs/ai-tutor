@@ -3,6 +3,7 @@ import { ReloadOutlined } from "@ant-design/icons";
 import { Alert, Button, Flex, Tag, Tooltip, Typography } from "antd";
 import type { ColumnsType } from "antd/es/table";
 import BaseTable from "../../../components/common/BaseTable";
+import IdCell from "../../../components/common/IdCell";
 import type { EvalRunStatus, EvalRunSummary } from "../../../lib/types";
 import { useEvalRuns } from "../_logic/useEvalRuns";
 import EvalRunDrawer from "./EvalRunDrawer";
@@ -28,34 +29,27 @@ function ResultTag({ run }: { run: EvalRunSummary }) {
   return <Tag color="gold">PARTIAL</Tag>;
 }
 
-// Truncated monospace id with the full value on hover + a copy icon — plain
-// `ellipsis: true` only shows a native title tooltip on raw-text columns, and
-// a bare `code` tag left the full 26-char ULID crowding out every other
-// column (see the original unstyled table). Mirrors TraceDrawer's
-// EllipsisCell, scoped to id-shaped values.
-function IdCell({ value }: { value: string }) {
-  return (
-    <Tooltip title={value} placement="topLeft">
-      <Typography.Text code copyable={{ text: value }} style={{ whiteSpace: "nowrap" }}>
-        {value.length > 12 ? `${value.slice(0, 12)}…` : value}
-      </Typography.Text>
-    </Tooltip>
-  );
-}
-
 // `case_ids` is `null` for a whole-suite run, one id for a single-case run
 // (e.g. "solution-grade8-quadratic-factoring-only" — the common case, since
-// most triggers narrow to one case) or several for a hand-picked subset.
-// Case ids are human-readable slugs, not ULIDs, so they're shown in full
-// rather than truncated; only the "+N more" overflow needs a tooltip.
+// most triggers narrow to one case) or several for a hand-picked subset. Case
+// ids are human-readable slugs, not ULIDs, and can run long, so `first` is
+// truncated via Typography's own `ellipsis` (a column-level `ellipsis: true`
+// doesn't apply to a custom `render`, and left the copy icon pushed past the
+// column's right edge) — full text still available via its tooltip + copy
+// icon; only the "+N more" overflow needs its own tooltip.
 function CaseCell({ caseIds }: { caseIds: string[] | null }) {
   if (!caseIds || caseIds.length === 0) {
     return <Typography.Text type="secondary">Whole suite</Typography.Text>;
   }
   const [first, ...rest] = caseIds;
   return (
-    <Flex vertical gap={0}>
-      <Typography.Text code copyable={{ text: first }}>
+    <Flex vertical gap={0} style={{ minWidth: 0 }}>
+      <Typography.Text
+        code
+        copyable={{ text: first }}
+        ellipsis={{ tooltip: first }}
+        style={{ maxWidth: 200 }}
+      >
         {first}
       </Typography.Text>
       {rest.length > 0 && (
@@ -83,14 +77,13 @@ export default function EvalRunsTab() {
     {
       title: "ID",
       dataIndex: "id",
-      width: 140,
+      width: 270,
       render: (value: string) => <IdCell value={value} />,
     },
     {
       title: "Case",
       dataIndex: "case_ids",
       width: 260,
-      ellipsis: true,
       render: (value: string[] | null) => <CaseCell caseIds={value} />,
     },
     {

@@ -3,6 +3,7 @@ import { ReloadOutlined } from "@ant-design/icons";
 import { Alert, Button, Flex, Select, Tag, Typography } from "antd";
 import type { ColumnsType } from "antd/es/table";
 import BaseTable from "../../../components/common/BaseTable";
+import IdCell from "../../../components/common/IdCell";
 import type { EvalCaseStatusSummary, EvalCaseStatusValue, EvalCaseType } from "../../../lib/types";
 import { useEvalSuites } from "../_logic/useEvalSuites";
 import { useEvalCaseStatuses } from "../_logic/useEvalCaseStatuses";
@@ -83,13 +84,27 @@ export default function EvaluateTab() {
   }
 
   const columns: ColumnsType<EvalCaseStatusSummary> = [
-    { title: "Case", dataIndex: "case_id", width: 160, ellipsis: true },
+    {
+      title: "Case",
+      dataIndex: "case_id",
+      width: 320,
+      render: (value: string) => <IdCell value={value} />,
+    },
     { title: "Task", dataIndex: "task", width: 100 },
     { title: "Question", dataIndex: "question", width: 400, ellipsis: true },
     {
       title: "Criteria",
       dataIndex: "criteria",
-      render: (criteria: string[]) => criteria.map((c) => <Tag key={c}>{c}</Tag>),
+      width: 260,
+      render: (criteria: string[]) => (
+        <Flex wrap="wrap" gap={4}>
+          {criteria.map((c) => (
+            <Tag key={c} style={{ marginInlineEnd: 0 }}>
+              {c}
+            </Tag>
+          ))}
+        </Flex>
+      ),
     },
     {
       title: "Type",

@@ -3,6 +3,7 @@ import { Alert, Button, Flex, Input, Typography } from "antd";
 import type { ColumnsType } from "antd/es/table";
 import { useNavigate } from "react-router-dom";
 import BaseTable from "../../../components/common/BaseTable";
+import IdCell from "../../../components/common/IdCell";
 import { type ThreadGroup, useThreadSessions } from "../_logic/useThreadSessions";
 
 // Conversation-level rollup (Langfuse's "Sessions", grouping multiple traces
@@ -17,8 +18,8 @@ export default function SessionsTab() {
     {
       title: "Thread",
       dataIndex: "threadId",
-      ellipsis: true,
-      render: (value: string) => <Typography.Text code>{value}</Typography.Text>,
+      width: 270,
+      render: (value: string) => <IdCell value={value} />,
     },
     {
       title: "Traces",

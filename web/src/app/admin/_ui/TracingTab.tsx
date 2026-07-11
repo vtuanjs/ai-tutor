@@ -3,6 +3,7 @@ import { ReloadOutlined } from "@ant-design/icons";
 import { Alert, Button, Flex, Select, Tag, Typography } from "antd";
 import type { ColumnsType } from "antd/es/table";
 import BaseTable from "../../../components/common/BaseTable";
+import IdCell from "../../../components/common/IdCell";
 import type { SpanSummary } from "../../../lib/types";
 import { type SpanKindFilter, useSpans } from "../_logic/useSpans";
 import SpanDrawer from "./SpanDrawer";
@@ -57,9 +58,8 @@ export default function TracingTab() {
     {
       title: "ID",
       dataIndex: "id",
-      width: 130,
-      ellipsis: true,
-      render: (value: string) => <Typography.Text code>{value}</Typography.Text>,
+      width: 270,
+      render: (value: string) => <IdCell value={value} />,
     },
     {
       title: "Type",
@@ -77,21 +77,15 @@ export default function TracingTab() {
     {
       title: "Thread ID",
       dataIndex: "thread_id",
-      width: 130,
-      ellipsis: true,
+      width: 270,
       render: (value: string | null) =>
-        value ? (
-          <Typography.Text code>{value}</Typography.Text>
-        ) : (
-          <Typography.Text type="secondary">—</Typography.Text>
-        ),
+        value ? <IdCell value={value} /> : <Typography.Text type="secondary">—</Typography.Text>,
     },
     {
       title: "Session ID",
       dataIndex: "session_id",
-      width: 130,
-      ellipsis: true,
-      render: (value: string) => <Typography.Text code>{value}</Typography.Text>,
+      width: 270,
+      render: (value: string) => <IdCell value={value} />,
     },
     {
       title: "Latency",
