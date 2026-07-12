@@ -1,6 +1,6 @@
 import type { UIEvent } from "react";
 import { useState } from "react";
-import { Badge, Button, Flex, Input, List, Menu, Popconfirm, Typography } from "antd";
+import { Button, Flex, Input, List, Menu, Popconfirm, Typography } from "antd";
 import {
   BulbOutlined,
   DeleteOutlined,
@@ -18,7 +18,6 @@ import {
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "../../../hooks/useAuth";
 import { logout } from "../../../lib/auth";
-import { useHealth } from "../_logic/useHealth";
 import type { ChatThreadSummary } from "../../../lib/types";
 
 const NAV_ITEMS = [
@@ -62,7 +61,6 @@ export default function Sidebar({
 }: SidebarProps) {
   const { user } = useAuth();
   const navigate = useNavigate();
-  const { circuits, unreachable } = useHealth();
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingValue, setEditingValue] = useState("");
 
@@ -76,15 +74,6 @@ export default function Sidebar({
     const title = editingValue.trim();
     if (title) onRenameThread(id, title);
   }
-
-  const entries = Object.entries(circuits || {});
-  const open = entries.filter(([, state]) => state !== "closed");
-  const status = unreachable ? "error" : open.length ? "warning" : "success";
-  const healthText = unreachable
-    ? "backend unreachable"
-    : entries.length
-      ? entries.map(([provider, state]) => `${provider}: ${state}`).join(" · ")
-      : "gateway ready";
 
   function handleSidebarScroll(e: UIEvent<HTMLDivElement>) {
     const el = e.currentTarget;
@@ -213,7 +202,6 @@ export default function Sidebar({
       </Flex>
 
       <Flex vertical gap={8} className="app-sidebar-footer">
-        {!collapsed && <Badge status={status} text={<span className="muted">{healthText}</span>} />}
         {!collapsed && user && (
           <Typography.Text ellipsis className="muted">
             {user.email}
