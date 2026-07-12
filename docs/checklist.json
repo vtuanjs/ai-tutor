@@ -2,6 +2,8 @@
   "source": "ai.md — AI Engineering Mastery reference",
   "project": "ai-tutor",
   "generated": "2026-07-04",
+  "last_refreshed": "2026-07-12",
+  "refresh_note": "2026-07-12: audited against current repo state. The `ai_tutor` package no longer exists (flattened into top-level src/agents, src/modules, src/tools, src/evals, etc. — ADR 0004); Langfuse was fully replaced by in-app OpenTelemetry tracing into Postgres (ADR 0008) plus day-partitioned archival (ADR 0010). Every item below with a Langfuse/`ai_tutor.*` evidence path has been rewritten to its current equivalent; items unaffected by that migration were left as-is except for path corrections. `just langfuse-bootstrap` no longer exists in the Justfile.",
   "legend": {
     "status": {
       "have": "implemented and tested in this repo",
@@ -92,7 +94,8 @@
           "status": "have",
           "action": "done",
           "completed": "2026-07-08",
-          "evidence": "DEFAULT_HINT_PROMPT/DEFAULT_SOLUTION_PROMPT (ai_tutor/modules/hint.py, solution.py) now include worked examples."
+          "evidence": "Grown well past the original 'two prompt constants with inline examples' shape. Prompt text itself now lives in data/prompts/*.yaml (src/prompts/loader.py, ADR 0009), read into DEFAULT_HINT_PROMPT/DEFAULT_SOLUTION_PROMPT (src/modules/hint.py, solution.py). The examples are no longer inline at all: a dedicated few-shot example bank (src/examples/ + data/few_shot_examples/<domain>/<grade>/*.yaml, 7 domains — chemistry/datetime/math/measurement/physics/quant/text, each with an `any/` grade plus real grade subdirs) is embedded+synced via `just sync-examples` and retrieved per-call, scoped by domain/grade/school (src/examples/grades.py, school.py, retriever.py) before being injected into HintInput.few_shot_examples/SolutionInput.few_shot_examples. Worth tracking as its own subsystem, not just 'has examples'.",
+          "refreshed": "2026-07-12"
         },
         {
           "topic": "chain-of-thought (CoT)",
@@ -123,9 +126,10 @@
           "status": "partial",
           "action": "implement_now",
           "completed": "2026-07-08",
-          "evidence": "Prompts in git, code-reviewed; regression suite (`just eval`) now runs in CI post-merge/nightly (.github/workflows/ci.yml), gated on per-criterion thresholds — a prompt-quality regression on main is caught automatically, not just when someone remembers to run `just eval` by hand. 2026-07-08: each generate_hints/generate_solution/chat_reply call now emits a 'prompt_version' Langfuse score (CATEGORICAL, pkg.utils.short_hash of the resolved TutorContext.<task>_system_prompt actually used, ai_tutor.agents.ai_tutor.flows.tutor_flow) — same keyless-gated, judge-free pattern as tool_compliance/cost_usd. Registered in ai_tutor.observability.langfuse_monitoring (score config + a 'Prompt versions active' dashboard widget, just langfuse-bootstrap); name drift-guarded in tests/test_langfuse_monitoring.py. A live quality dip can now be filtered/split by which prompt-text hash was active.",
-          "gap": "CI eval only exercises local Ollama, not the cloud models most users actually get — the prompt-version score has no CI signal to attach to yet, only live traffic. The hash also only covers the task's system prompt, not tool-context/notice text injected into the same call.",
-          "reason": "Wiring a cloud-provider secret into the CI eval job is the natural next step — the prompt-version score alone can't replace exercising the actual cloud-first path pre-merge."
+          "evidence": "Prompts in git (data/prompts/*.yaml, ADR 0009), code-reviewed. Each generate_hints/generate_solution/chat_reply call still emits a 'prompt_version' score (CATEGORICAL, pkg.utils.short_hash of the resolved TutorContext.<task>_system_prompt actually used, src/agents/flows/tutor_flow.py:73 _PROMPT_VERSION_SCORE) — this survived the Langfuse→OTel migration intact and now lands as a trace_scores row via the same observability.otel.score_current_trace path as tool_compliance/router_degraded/cost_usd, browsable per-session in /admin's Sessions tab. Tested in tests/test_admin_traces.py and tests/test_otel_tracing.py.",
+          "gap": "The CI `eval` job this item originally relied on for automated regression protection was removed 2026-07-09 (commit 51c0e14) — .github/workflows/ci.yml now only runs the `test` job (pytest+ruff), no cloud- or Ollama-model eval gate runs on any push/PR/merge/nightly anymore. `just eval` and the admin-triggered Celery eval-run path (POST /admin/evals/runs) both still work but are manual/ad hoc, not a merge gate. The prompt_version score hash also only covers the task's system prompt, not tool-context/notice text injected into the same call.",
+          "reason": "Re-adding some form of automated eval gate (even Ollama-only, as it was before) is the actual next step now — 'prompt_version' scoring alone doesn't provide regression protection without something running the golden set on a schedule/merge.",
+          "refreshed": "2026-07-12"
         }
       ]
     },
@@ -255,8 +259,9 @@
           "status": "have",
           "action": "done",
           "completed": "2026-07-04",
-          "evidence": "21-case seed set in evals/__main__.py (grown from the original 15: hint leakage, solution correctness, tool selection, injection, pedagogy, plus later additions like the base64 tool-output-injection case); EvalCase carries expected_answer ground truth; runnable via `just eval`.",
-          "reason": "Next growth: mine real usage once there is any; add a case per incident; version and slice-tag as it grows past ~50."
+          "evidence": "28 cases as of 2026-07-12 (grown from 21, originally 15). Case data moved to one file per case (data/evals/<case_id>.yaml, filename = case id), loaded by evals.loader.load_eval_cases() into GOLDEN_SET — same file-is-source-of-truth pattern as prompts/examples, superseding the old inline evals/__main__.py list. EvalCase carries expected_answer ground truth; runnable via `just eval` or via the admin-triggered Celery path (POST /admin/evals/runs).",
+          "reason": "Next growth: mine real usage once there is any; add a case per incident; version and slice-tag as it grows past ~50.",
+          "refreshed": "2026-07-12"
         },
         {
           "topic": "LLM-as-a-Judge (and its biases)",
@@ -268,12 +273,13 @@
         },
         {
           "topic": "regression suites in CI",
-          "status": "have",
-          "action": "done",
+          "status": "partial",
+          "action": "implement_now",
           "completed": "2026-07-04",
-          "evidence": ".github/workflows/ci.yml: a `test` job (pytest/ruff check/ruff format --check, no keys/network) runs on every push+PR; a separate `eval` job (`just ollama-up` then `just eval`) runs post-merge to main, nightly (cron), and on manual dispatch. `ai_tutor/evals/runner.py`'s new `check_thresholds()` compares `summarize()`'s per-criterion means against `evals/__main__.py`'s `CRITERION_THRESHOLDS`; `main()` now exits non-zero on a threshold violation as well as a failed case. Tests in test_evals.py.",
-          "gap": "Eval job only ever runs against local Ollama (qwen3:4b) — no cloud-provider key configured as a CI secret, so it never exercises the cloud-first path in CI; thresholds are seeded conservatively from the current golden set, not yet validated against a longer run history.",
-          "reason": "Add a cloud-provider secret to the eval job once budget for CI-triggered API spend is decided; tighten thresholds as `just eval` accumulates a real history."
+          "evidence": "The check_thresholds() gate itself is intact: evals/runner.py compares summarize()'s per-criterion means against CRITERION_THRESHOLDS and `just eval`'s main() still exits non-zero on a threshold or case failure. But the CI wiring described here (a separate `eval` job running post-merge/nightly/on-dispatch) was removed 2026-07-09 (commit 51c0e14, 'remove eval job from CI workflow'). .github/workflows/ci.yml is now 24 lines — only the `test` job (pytest+ruff+format, no keys/network) on push/PR.",
+          "gap": "No automated regression gate runs the golden set against any model — cloud or Ollama — on any cadence anymore. The only way the golden set runs today is manually (`just eval`) or via the newer admin-triggered Celery path (POST /admin/evals/runs, one task per case via evals/tasks.py + `just eval-worker`, idempotent per (run_id, case_id), self-finalizing, with startup reconciliation for stale runs) — but that's operator-initiated against a model an admin picks, not a merge gate.",
+          "reason": "Re-adding at least an Ollama-only scheduled/post-merge eval job (as existed 2026-07-04 through 2026-07-08) is the natural first step; a cloud-provider secret for CI spend is the next lever after that.",
+          "refreshed": "2026-07-12"
         },
         {
           "topic": "RAGAS (faithfulness, relevancy, context precision/recall)",
@@ -303,12 +309,13 @@
         },
         {
           "topic": "the 4 pillars of LLM metrics",
-          "status": "partial",
-          "action": "implement_now",
+          "status": "have",
+          "action": "done",
           "completed": "2026-07-08",
-          "evidence": "Pillar-1 grown: CallEvent now carries latency, outcome, input/output tokens, cost_usd, and ttft_ms (streaming) per model attempt; /health exposes circuit state. Quality pillar exists separately via JudgeModule/just eval. LoggingTracer (2026-07-04) now persists every event as structured logs, so this data is visible in logs/app.log.",
-          "gap": "2026-07-08: added a failure taxonomy — FailureCategory (guardrail/tool_use/correctness/pedagogy/run_error/unknown) and failure_taxonomy() in ai_tutor/evals/runner.py, bucketing every failed criterion (and outright run errors) so `just eval` prints a 'Failures by category' breakdown, not just a flat per-criterion mean. Agentic-metrics pillar also grown same day (see 'agentic metrics' item: tool_args_correct, steps_distribution). Still no queryable metrics store or dashboard — this taxonomy only runs inside `just eval`, it isn't wired into live-traffic Langfuse scores.",
-          "reason": "A metrics store/dashboard for live traffic is still the next lever once there's real traffic to aggregate; log-grep plus the eval-time taxonomy is sufficient at current volume."
+          "evidence": "Pillar-1 (operational) now has a real queryable store, not just logs: CallEvent-derived spans land in Postgres trace_spans/trace_scores (ADR 0008) with latency, outcome, tokens, cost_usd, ttft_ms; a daily_stats rollup (observability/daily_stats.py, `just daily-stats`) precomputes per-day totals + per-'provider:model' breakdown; /admin's Dashboard tab (GET /admin/stats, DashboardStatsResponse) renders this as charts, including success/error call metrics per model. Quality pillar: JudgeModule/`just eval` plus a failure taxonomy — FailureCategory (guardrail/tool_use/correctness/pedagogy/run_error/unknown) and failure_taxonomy() in evals/runner.py, bucketing every failed criterion so `just eval` prints a 'Failures by category' breakdown. Agentic-metrics pillar: see 'agentic metrics' item (tool_args_correct, steps_distribution).",
+          "gap": "The failure taxonomy still only runs inside `just eval`/admin-triggered runs, not against live traffic (no judge-scoring of production replies). No alerting on top of the dashboard data yet (see section 8 'dashboards & alerting').",
+          "reason": "Alerting on the now-existing dashboard data is the next lever; live-traffic quality scoring (not just eval-time) is a bigger lift with no current driver.",
+          "refreshed": "2026-07-12"
         },
         {
           "topic": "agentic metrics (task completion, tool-call accuracy, trajectory eval)",
@@ -318,6 +325,14 @@
           "evidence": "Tool loop logs every round; golden set scores tool usage per case. New 'expected_tool_called' criterion (ai_tutor/evals/runner.py: EvalCase.expected_tool, _RunOutput.tools_called from ToolMessage.name) checks WHICH tool ran, not just that some tool did — the 4 chat cases in evals/__main__.py now assert their specific group tool (math/datetime/measurement/quant_tools_agent) alongside 'tool_was_called'; both gated in CRITERION_THRESHOLDS. Tests in test_evals.py.",
           "gap": "2026-07-08: added tool_args_correct criterion (EvalCase.expected_tool_args, evals/runner.py) checking the actual tool-call arguments, not just the tool name/domain. 2026-07-08: added a steps-per-task metric — EvalResult.steps (number of distinct tool-call rounds in a chat trajectory, from _run_case/_RunOutput) and steps_distribution() (mean/median/max over cases that used at least one tool round, zero-step cases excluded since a hint/solution case or a no-tool chat answer isn't a 1-round trajectory), printed by `just eval` after the per-criterion means. Tests in test_evals.py.",
           "reason": "Trajectory-length is now measured; still no per-round latency/cost breakdown or a loop-detector signal (same tool + same args repeated) to pair with it."
+        },
+        {
+          "topic": "admin-driven eval execution & dataset management",
+          "status": "have",
+          "action": "done",
+          "completed": "2026-07-12",
+          "added": "2026-07-12",
+          "evidence": "Not in the original checklist — built out since. An admin can trigger the golden set (or an imported dataset) against a picked model from /admin without touching a terminal: GET /admin/evals/models (selectable provider:model ids), POST /admin/evals/runs ({suite_id, model?, judge_model?, case_ids?} -> 202, queued one Celery task per case via evals/tasks.py + `just eval-worker`), GET /admin/evals/runs / /runs/{id} (history + per-case results), POST /admin/evals/runs/{id}/reconcile. Each case task upserts an EvalCaseResult idempotently keyed (run_id, case_id) and self-finalizes the run to DONE; task_acks_late/task_reject_on_worker_lost plus tasks.reconcile_stale_eval_runs (called from FastAPI lifespan on startup) cover a crashed worker or a broker that didn't survive. Bring-your-own-dataset: evals/dataset_io.py parses/serializes EvalCase lists to/from YAML/CSV/JSON, backing POST /admin/datasets/import (new DB-only EvalSuite, rejects the reserved `golden-set` name and duplicates) and GET /admin/datasets/{suite_id}/export (any suite, including golden-set); DELETE /admin/datasets/{suite_id} removes an imported suite (golden-set itself is blocked, 400). A synced criteria catalog (GET /admin/evals/criteria, `just sync-criteria`, evals/criteria_catalog.py) lets the case-detail drawer explain a criterion without importing Python. Tests: tests/test_eval_tasks.py, tests/test_admin_datasets.py, tests/test_evals_dataset_io.py, tests/test_criteria_catalog.py."
         }
       ]
     },
@@ -397,11 +412,13 @@
         },
         {
           "topic": "semantic caching",
-          "status": "partial",
-          "action": "delay",
-          "evidence": "ChatCache protocol wired into AIGateway.chat (consult-before-chain, populate-on-success, plain-text only); NullCache default; SemanticCache placeholder.",
-          "gap": "No embedding backend, no threshold calibration.",
-          "reason": "Needs embeddings + real traffic to calibrate false-hit rate; premature before both exist."
+          "status": "have",
+          "action": "done",
+          "completed": "2026-07-12",
+          "evidence": "No longer a placeholder — fully live and in production use by Escalation (ADR 0003, ai_gateway.cache.SemanticCache backed by storages.postgres.PostgresEmbeddingCacheStore, embedding-similarity match). Full admin control surface exists: GET /admin/ai-gateway/semantic-cache (filterable page by namespace), GET .../{id} (full cached payload), DELETE .../{id} (revoke one entry), POST .../clear (revoke all, optionally namespace-scoped). Tests in tests/test_admin_ai_gateway.py, tests/test_semantic_cache.py, tests/test_postgres_embedding_cache_store.py. The exact-match KVCache/ChatCache protocol (Redis-backed) remains separate and unaffected.",
+          "gap": "Similarity threshold is still a fixed constant, not calibrated against real traffic false-hit rate.",
+          "reason": "Threshold calibration needs real production traffic to measure against — the mechanism itself is no longer the blocker.",
+          "refreshed": "2026-07-12"
         },
         {
           "topic": "continuous batching (vLLM)",
@@ -434,12 +451,13 @@
         },
         {
           "topic": "cost per request math",
-          "status": "partial",
-          "action": "implement_now",
-          "completed": "2026-07-08",
-          "evidence": "ai_gateway/pricing.py: static USD-per-million-token price table keyed by Model; AIGateway.chat() computes cost_usd per successful call from usage_metadata and puts it on CallEvent. 2026-07-08: `ai_gateway.tracing.LangfuseCostTracer` (new `GatewayTracer` impl) attaches every successful attempt's cost_usd as a NUMERIC `cost_usd` score on the current Langfuse trace, comment=model_id — keyless no-op, same best-effort contract as `tool_compliance`/`router_degraded`. `get_gateway()` now wires `CompositeTracer([LoggingTracer(), LangfuseCostTracer()])` (new fan-out tracer, isolates a failing sub-tracer) instead of a bare `LoggingTracer`, so structured logs and Langfuse scoring run side by side. Tests in test_gateway_hooks.py (keyless no-op, scores-when-configured, cost-is-None skip, sub-tracer failure isolation).",
-          "gap": "Prices are hand-maintained estimates, not synced to provider billing; only chat() success is priced (schema/tool/stream calls are None, so those attempts still don't score); no per-thread/per-user rollup — Langfuse aggregates the per-attempt cost_usd scores itself via the new dashboard widget (sum over time, split by environment), there's no app-side rollup query.",
-          "reason": "2026-07-08: `ai_tutor/observability/langfuse_monitoring.py` now declares a `cost_usd` NUMERIC score config + an 'Estimated cost (USD) over time' widget (sum aggregation, mirroring `router_degraded`/`tool_compliance`), applied by `just langfuse-bootstrap` — closes the gap this reason previously named. Remaining next step, if ever needed: an app-side per-thread/per-user cost rollup query, which is a bigger lift than the monitoring surface. 2026-07-08: considered building this (an app-side endpoint querying Langfuse's scores API filtered by thread/user, summing cost_usd) but held off — it needs a live Langfuse project + traffic to build and verify the query against, which isn't available here; writing it untested against a guessed API shape risked landing something that looks done but silently returns wrong numbers. Left for whoever has a live server to validate against."
+          "status": "have",
+          "action": "done",
+          "completed": "2026-07-12",
+          "evidence": "ai_gateway/pricing.py: static USD-per-million-token price table keyed by Model; AIGateway.chat() computes cost_usd per successful call from usage_metadata and puts it on CallEvent. This now lands as a durable, queryable trace_scores row (not a third-party score): observability's PostgresSpanProcessor derives a cost_usd trace_scores row from any MODEL_ATTEMPT span's attribute (ADR 0008) as spans are written into Postgres. `just daily-stats` (observability/daily_stats.py) rolls this up into a daily_stats table row per UTC day — total cost, tokens, threads/sessions created, plus a per-'provider:model' cost/token breakdown — self-scheduled via Celery Beat + JobCheckpointStore + a startup catch-up check, with a bounded 14-day backfill if a run was missed. /admin's Dashboard tab (GET /admin/stats) surfaces this as charts, no manual dashboard-provisioning step required (unlike the old Langfuse widget/bootstrap approach).",
+          "gap": "Prices are still hand-maintained estimates, not synced to provider billing; only chat() success is priced (schema/tool/stream calls are still None, so those attempts don't score). No per-thread/per-user cost rollup endpoint yet — daily_stats aggregates by day and by provider:model, not by thread/user.",
+          "reason": "A per-thread/per-user cost rollup is the next lever if per-user billing/quotas become a product need — the underlying per-call cost_usd data already exists in trace_spans/trace_scores to build it from.",
+          "refreshed": "2026-07-12"
         },
         {
           "topic": "rate limiting & fallback providers",
@@ -448,6 +466,14 @@
           "evidence": "The strong half exists: per-provider circuit breaker, bounded retry with exponential backoff, cross-provider fallback chains, keyless-provider skip.",
           "gap": "No token-bucket quota tracking (TPM), no priority tiers (interactive vs batch/eval), Retry-After not honored explicitly.",
           "reason": "Quota management matters at sustained production volume; current resilience layer is right-sized for now."
+        },
+        {
+          "topic": "circuit-breaker & cache operability (admin control plane)",
+          "status": "have",
+          "action": "done",
+          "completed": "2026-07-12",
+          "added": "2026-07-12",
+          "evidence": "Not in the original checklist. An admin can now inspect and intervene on gateway resilience/caching state directly from /admin instead of only via logs or a restart: GET /admin/ai-gateway/circuit-breakers (per-model state/failure_count/opened_at/recovery_seconds/retry_after_seconds), POST /admin/ai-gateway/circuit-breakers/{model_id}/reset (force a tripped breaker CLOSED, 404 unknown model); GET /admin/ai-gateway/kv-cache (?cursor=&count= SCAN page of the Redis exact-match reply cache, 503 if unconfigured), DELETE /admin/ai-gateway/kv-cache/{key} (revoke one entry), POST /admin/ai-gateway/kv-cache/clear (revoke all); plus the semantic-cache endpoints (see 'semantic caching' above). Tests in tests/test_circuit_breaker.py, tests/test_admin_ai_gateway.py."
         }
       ]
     },
@@ -455,12 +481,14 @@
       "title": "8. LLMOps & Monitoring",
       "items": [
         {
-          "topic": "tracing (LangSmith/Langfuse/Phoenix)",
+          "topic": "tracing (in-app OpenTelemetry, superseding Langfuse)",
           "status": "have",
           "action": "done",
-          "completed": "2026-07-08",
-          "evidence": "Queryable Langfuse tracing is wired end-to-end, superseding the log-lines-only state this item described through 2026-07-04: `ai_tutor.langfuse_utils.langfuse_callbacks()` attaches `langfuse.langchain.CallbackHandler` to every graph/flow invocation (api/service.py) and eval run (evals/runner.py), gated keyless-safe on `LANGFUSE_PUBLIC_KEY`; `TutorFlow` methods carry `@observe` spans (generate_hints/generate_solution/chat_reply/tool_call) for full-trace visibility beyond LoggingTracer's per-attempt CallEvents. Deterministic, judge-free quality scores land on the live trace via `langfuse_utils.score_current_trace`: `tool_compliance` (tools/router.py — 1.0 model called a tool itself, 0.0 the escalation fallback was forced) and `router_degraded` (tools/router.py — categorical cause when Layer 1/1b infra fails). Monitoring-as-code (`ai_tutor/observability/langfuse_monitoring.py`, `just langfuse-bootstrap`) defines the score configs + dashboard widgets for both as versioned specs instead of server-side UI state, idempotent per `LANGFUSE_*`-configured project; score names are drift-guarded against the emitters in tests.",
-          "gap": "Pinning a widget onto a dashboard grid and wiring an alert on a score stay manual (no public Langfuse API for either) — the CLI prints the two steps every run. LoggingTracer's structured logs remain the per-attempt (not full-trace) source for anything outside Langfuse."
+          "completed": "2026-07-12",
+          "evidence": "Langfuse was fully removed and replaced with in-app OpenTelemetry, persisted into Postgres — see ADR 0008 ('In-app observability on OpenTelemetry, not Langfuse') for the rationale (avoid an external dependency/cost for a self-hosted product, keep tracing queryable from the same DB as everything else). observability/otel.py mirrors the old langfuse_utils function shapes (observe, score_current_trace, update_current_span, update_current_observation, trace_callbacks) plus open_session(kind, ...) which opens a trace_sessions root per graph invocation (api/service.py, one per hint/solution call or chat turn), sampled once per session via TRACE_SAMPLE_RATE. PostgresSpanProcessor writes every finished span into trace_spans and derives a cost_usd trace_scores row from MODEL_ATTEMPT spans. Deterministic judge-free scores still land the same way: tool_compliance, router_degraded, and prompt_version (src/agents/flows/tutor_flow.py) all survived the migration intact. Browsable in /admin's Sessions tab (GET /admin/sessions, GET /admin/sessions/{id} — full span/score waterfall) and a Spans tab (GET /admin/spans, flat cross-session list). trace_spans/trace_scores are day-partitioned (pg_partman for creation); a separate two-phase archiver (observability/archive.py, `just archive-traces`, ADR 0010) exports aged partitions to Parquet in RustFS via DuckDB, verifies the export, then drops the live partition only after a grace window — self-scheduled via JobCheckpointStore + Celery Beat + a FastAPI lifespan catch-up check, same shape as `just daily-stats`. Everything no-ops unless OTEL_TRACING_ENABLED, so the test suite stays fully offline.",
+          "gap": "No external alerting integration (see 'dashboards & alerting'). Once a day's partition is archived+dropped, GET /admin/sessions/{id} falls back to a DuckDB query against the Parquet archive (observability/archive_query.py) rather than a live table — correct by design (ADR 0010) but slower than a live-table read.",
+          "reason": "Superseded 2026-07-08/2026-07-12: this item previously described Langfuse (langfuse_callbacks, ai_tutor.observability.langfuse_monitoring, `just langfuse-bootstrap`) — none of that code exists in the repo anymore.",
+          "refreshed": "2026-07-12"
         },
         {
           "topic": "drift detection (data & model)",
@@ -472,10 +500,11 @@
           "topic": "dashboards & alerting",
           "status": "partial",
           "action": "delay",
-          "completed": "2026-07-08",
-          "evidence": "/health exposes liveness + circuit state per provider; web UI shows a circuit-state badge. `just langfuse-bootstrap` (ai_tutor/observability/langfuse_monitoring.py) now provisions the actual dashboard widgets for `router_degraded`/`tool_compliance` as versioned code, not clicked-in-a-UI state.",
-          "gap": "No metrics store outside Langfuse; widget-to-dashboard placement and alert wiring are still manual per the tracing item's gap; no thresholds/alerts configured yet.",
-          "reason": "Blocked on anyone being on call to receive an alert — the monitoring-as-code plumbing itself is no longer the blocker."
+          "completed": "2026-07-12",
+          "evidence": "/health exposes liveness + circuit state per provider. /admin now has a real Dashboard tab (GET /admin/stats, DashboardStatsResponse) built directly into the React admin app — charts over the daily_stats rollup (cost/tokens/threads/sessions per day, per-'provider:model' breakdown) plus success/error call metrics per model, sourced from Postgres, not an external Langfuse dashboard/widget-provisioning step. /admin's CircuitBreakersTab and cache tabs (see section 7's new circuit-breaker/cache item) give live operational visibility beyond the historical rollup. NOTE (2026-07-12, commit c78031a, same day as this refresh): the end-user-facing health/circuit-state badge was just removed from the tutor Sidebar (web/src/app/tutor/_logic/useHealth.ts deleted, Sidebar.tsx stripped of its health-check usage) — circuit state is now only visible in /admin, not to a logged-in student.",
+          "gap": "No metrics store outside Postgres (which is fine — no external dependency needed) but still no alerting: no thresholds configured, no paging/notification wiring on top of the dashboard or circuit-breaker data.",
+          "reason": "Blocked on anyone being on call to receive an alert — the data and admin surface to alert on both now exist; only the alerting mechanism itself is missing.",
+          "refreshed": "2026-07-12"
         },
         {
           "topic": "feedback loops (thumbs → eval set)",
@@ -551,7 +580,10 @@
           "topic": "vendor lock-in",
           "status": "have",
           "action": "done",
-          "evidence": "Gateway makes provider/model a config value; prompts/data/tools all in own repo; ai_gateway extractable as a standalone package. The doc's #1 anti-lock-in asset, a regression eval suite, is also in place (see section 5 'regression suites in CI', done 2026-07-04) — no remaining gap."
+          "evidence": "Gateway makes provider/model a config value; prompts/data/tools all in own repo; ai_gateway extractable as a standalone package. The regression eval suite (golden set + check_thresholds()) is still in place and runnable on demand (`just eval`, or admin-triggered via POST /admin/evals/runs) — the actual anti-lock-in asset (a portable, provider-agnostic quality bar) is intact.",
+          "gap": "That eval suite is no longer wired into CI as an automatic gate (see section 5 'regression suites in CI' — removed 2026-07-09), so a provider swap's quality impact is only caught if someone remembers to run it, not automatically.",
+          "reason": "The architectural anti-lock-in property (config-driven provider/model) doesn't depend on CI wiring, so this stays 'have/done'; the CI gap is tracked precisely in section 5, not duplicated here.",
+          "refreshed": "2026-07-12"
         },
         {
           "topic": "data privacy & compliance (PII in prompts)",
@@ -579,19 +611,20 @@
   ],
   "summary": {
     "counts": {
-      "total_items": 74,
+      "total_items": 76,
       "by_status": {
-        "have": 23,
-        "partial": 16,
+        "have": 27,
+        "partial": 14,
         "missing": 29,
         "knowledge": 6
       },
       "by_action": {
-        "done": 26,
-        "implement_now": 10,
-        "delay": 33,
+        "done": 30,
+        "implement_now": 9,
+        "delay": 32,
         "not_applicable": 5
-      }
+      },
+      "refreshed": "2026-07-12: +2 new items (admin-driven eval execution & dataset management; circuit-breaker & cache operability), both have/done. Status/action moves: 'regression suites in CI' have/done -> partial/implement_now (CI eval job removed 2026-07-09); 'semantic caching' partial/delay -> have/done; 'the 4 pillars of LLM metrics' partial/implement_now -> have/done; 'cost per request math' partial/implement_now -> have/done."
     },
     "strengths": [
       "Gateway resilience (circuit breaker, retry, fallback chains, keyless-skip) and config-driven model routing are genuinely done and tested",
@@ -605,38 +638,42 @@
       "Guardrails relocated from ai_tutor.guardrails to ai_gateway.guardrails: PII redaction and prompt-injection filtering are generic text-in/text-out AI policy enforcement with no tutor domain knowledge, so they belong with the other AI-technology layers (gateway, tracing) rather than the tutoring-specific package (2026-07-04)",
       "Prompt caching: AIGateway marks the static system-prompt prefix cache_control-eligible on Anthropic calls in chat() and stream() (ai_gateway/gateway.py _apply_prompt_caching; tests in test_gateway.py) (2026-07-04)",
       "Token budgeting (output-cap half): AIGateway.chat()/stream() max_tokens threads through client_factory.build_chat_model to ModuleConfig.max_tokens to TutorContext.<task>_max_tokens (chat/hint/solution/memory), plus per-call prompt_chars logged via GatewayTracer.on_call_start (2026-07-04)",
-      "CI: .github/workflows/ci.yml runs the stubbed test/lint/format gate on every push+PR, plus a separate post-merge/nightly/manual eval job gated on evals/runner.py's new check_thresholds() against per-criterion CRITERION_THRESHOLDS (2026-07-04)",
+      "CI: .github/workflows/ci.yml ran the stubbed test/lint/format gate on every push+PR, plus a separate post-merge/nightly/manual eval job gated on evals/runner.py's check_thresholds() against per-criterion CRITERION_THRESHOLDS (2026-07-04) — SUPERSEDED 2026-07-12: the eval job was removed 2026-07-09 (commit 51c0e14); only the test job remains. See 'regression suites in CI' and biggest_gap.",
       "CoT wired for the solution task: TutorContext.solution_thinking (default True) threads AIGateway's thinking mode through ModuleConfig, a safe no-op on models without one (2026-07-04)",
       "Agentic metrics sharpened: golden-set 'expected_tool_called' criterion checks WHICH tool ran, not just that some tool did (2026-07-04); 2026-07-08 added 'tool_args_correct' checking actual call arguments, not just tool identity",
       "Real production TTFT: TutorFlow.chat_reply now calls AIGateway.stream() + emit_token for the no-tool-called reply path, and api/service.py relays those token events directly instead of chunking a fully-generated reply after the fact (2026-07-08); the tool-loop path still can't stream (see 'streaming & TTFT' gap)",
       "Escalation tier resolution now uses token estimates (the same estimate_tokens() the gateway uses for context-window narrowing) instead of raw character counts (2026-07-08)",
-      "Langfuse tracing is a full queryable trace store, not just structured logs: langfuse_callbacks()/@observe spans on every flow method, plus deterministic judge-free scores (tool_compliance, router_degraded) and monitoring-as-code (just langfuse-bootstrap) for their dashboard widgets/score configs (2026-07-08)",
+      "Tracing migrated from Langfuse to in-app OpenTelemetry, persisted into Postgres (ADR 0008): observability.otel mirrors the old function shapes (observe/score_current_trace/open_session/etc.), PostgresSpanProcessor writes trace_spans/trace_scores/trace_sessions, deterministic judge-free scores (tool_compliance, router_degraded, prompt_version) all survived the migration, browsable in /admin's Sessions and Spans tabs (2026-07-12)",
       "Model chain configuration consolidated into one Settings.model_chains dict keyed by ModelChainName, replacing bespoke per-tier fields — routing-is-config now has a single declaration point (2026-07-08)",
-      "PII redaction closed for hint/solution: TutorFlow._apply_text_guardrails (replacing the old block-only _is_blocked_by_guardrails) rewrites question/student_attempt with PII placeholders before they reach the model or a Langfuse trace, matching what chat's history rewrite already did; tests in test_tool_loop.py (2026-07-08)",
-      "Cost per request now lands on the Langfuse trace, not just structured logs: ai_gateway.tracing.LangfuseCostTracer scores cost_usd (NUMERIC, comment=model_id) on every successful attempt; get_gateway() fans events out to it alongside LoggingTracer via the new CompositeTracer, so a sub-tracer failure can't break the call path or the other tracer; tests in test_gateway_hooks.py (2026-07-08)",
-      "cost_usd is now visible without a manual Langfuse UI click: ai_tutor/observability/langfuse_monitoring.py declares a cost_usd score config + an 'Estimated cost (USD) over time' dashboard widget (sum aggregation), applied by `just langfuse-bootstrap` alongside the existing router_degraded/tool_compliance ones; drift-guarded against ai_gateway.tracing's emitter in test_langfuse_monitoring.py (2026-07-08)",
-      "Tool-loop streaming: AIGateway.stream() grew tools=/tool_choice= and a StreamChunk return type (text deltas plus a trailing tool_calls marker reconstructed from AIMessageChunk.tool_call_chunks accumulation); TutorFlow.chat_reply's tool loop now streams the common 'domain tool ran, model composes the answer' turn via a new _stream_round helper, buffering only round 0 and any round after escalation ran (where a forced/repaired reply could still discard what was shown); tests in test_gateway.py, test_tool_loop.py (2026-07-08)"
+      "PII redaction closed for hint/solution: TutorFlow._apply_text_guardrails (replacing the old block-only _is_blocked_by_guardrails) rewrites question/student_attempt with PII placeholders before they reach the model or a trace, matching what chat's history rewrite already did; tests in test_tool_loop.py (2026-07-08)",
+      "Cost per request now lands as a durable Postgres trace_scores row derived from MODEL_ATTEMPT spans (ADR 0008), rolled up daily by observability/daily_stats.py (`just daily-stats`) into total cost/tokens/threads/sessions plus a per-'provider:model' breakdown, self-scheduled via Celery Beat + JobCheckpointStore + a startup catch-up check (2026-07-12)",
+      "cost_usd and every other rollup metric is now visible in-house without any external dashboard/widget provisioning: /admin's Dashboard tab (GET /admin/stats) charts the daily_stats table directly, alongside CircuitBreakersTab/cache tabs for live operational state (2026-07-12)",
+      "Tool-loop streaming: AIGateway.stream() grew tools=/tool_choice= and a StreamChunk return type (text deltas plus a trailing tool_calls marker reconstructed from AIMessageChunk.tool_call_chunks accumulation); TutorFlow.chat_reply's tool loop now streams the common 'domain tool ran, model composes the answer' turn via a new _stream_round helper, buffering only round 0 and any round after escalation ran (where a forced/repaired reply could still discard what was shown); tests in test_gateway.py, test_tool_loop.py (2026-07-08)",
+      "Admin operability grew substantially: eval runs + dataset import/export triggerable from /admin (Celery-backed, idempotent per-case), circuit-breaker reset + KV/semantic cache inspection-and-clear endpoints, trace archival to Parquet (ADR 0010) with a verified-export-then-grace-window-drop design — all self-scheduled via one shared JobCheckpointStore claim mechanism (2026-07-12)"
     ],
-    "biggest_gap": "No eval-measured before/after TTFT comparison for the newly-streamed tool-loop path (see 'streaming & TTFT vs TTLT'); per-task max_tokens values are still untuned (all None) pending a `just eval` cost/quality pass (see 'token budgeting'). (Previously: the tool-loop path couldn't stream at all — closed 2026-07-08. Before that: cost_usd scored onto Langfuse traces but had no dashboard widget — closed 2026-07-08, see 'cost per request math'.)",
+    "biggest_gap": "The CI `eval` job (golden-set regression gate) was removed 2026-07-09 (commit 51c0e14) — no automated check runs the golden set against any model on any cadence anymore; a provider/prompt-quality regression can now reach `main` undetected unless someone runs `just eval` or an admin-triggered run by hand. Re-adding at least an Ollama-only scheduled job is the most impactful single fix available. Secondary, unchanged gaps: no eval-measured before/after TTFT comparison for the streamed tool-loop path; per-task max_tokens values are still untuned (all None); no alerting on top of the now-existing /admin Dashboard tab.",
     "recommended_order": [
       "1. DONE 2026-07-04 — eval runner + LLM-as-judge + 15-case golden set (`just eval`, tests in test_evals.py)",
       "2. DONE 2026-07-04 — token usage + cost per request + TTFT/TTLT in CallEvent (ai_gateway/pricing.py, gateway.py chat()/stream(); tests in test_gateway_hooks.py)",
       "3. DONE 2026-07-04 — memory: rolling-summary condense_history (ai_tutor/agents/ai_tutor/memory.py, ai_tutor/modules/summary.py, TaskType.MEMORY; tests in test_memory.py)",
-      "4. DONE 2026-07-04 — tracing exporter with PII-redacted persistence: LoggingTracer wired as get_gateway()'s default (ai_gateway/tracing.py, pkg.utils.redact_pii; tests in test_gateway_hooks.py). Langfuse exporter remains a later upgrade for queryable/dashboarded traces.",
+      "4. DONE 2026-07-04 — tracing exporter with PII-redacted persistence: LoggingTracer wired as get_gateway()'s default (ai_gateway/tracing.py, pkg.utils.redact_pii; tests in test_gateway_hooks.py). SUPERSEDED — a Langfuse exporter was added 2026-07-08, then fully replaced 2026-07-12 by in-app OpenTelemetry into Postgres (ADR 0008, item 18 below).",
       "5. DONE 2026-07-04 — prompt caching: static-prefix ordering audited (already system-prompt-first everywhere), cache_control ephemeral applied at the gateway for Anthropic (ai_gateway/gateway.py _apply_prompt_caching; tests in test_gateway.py)",
       "6. DONE 2026-07-04 — token budgeting: per-task max_tokens (gateway.py, client_factory.py, ModuleConfig, TutorContext) + prompt-size logging (message_utils.prompt_chars, GatewayTracer.on_call_start); tests in test_gateway.py, test_gateway_hooks.py, test_modules.py, test_tool_loop.py. Remaining: actual per-task max_tokens values are untuned (all None today), and this is a flat output cap, not the per-section (system/history/tools/output) budget ai.md describes.",
-      "7. DONE 2026-07-04 — CI: .github/workflows/ci.yml (test job on every push/PR; eval job with Ollama on push-to-main/nightly/dispatch, gated on evals/runner.py's check_thresholds() against CRITERION_THRESHOLDS); tests in test_evals.py. Remaining: no cloud-provider secret configured for the eval job (Ollama-only in CI), thresholds are a first-pass estimate pending a longer run history.",
+      "7. DONE 2026-07-04 — CI: .github/workflows/ci.yml (test job on every push/PR; eval job with Ollama on push-to-main/nightly/dispatch, gated on evals/runner.py's check_thresholds() against CRITERION_THRESHOLDS); tests in test_evals.py. REVERTED 2026-07-09 (commit 51c0e14) — the eval job was removed from CI entirely; only the test job remains today. See biggest_gap.",
       "8. DONE 2026-07-04 — agentic metrics: golden-set 'expected_tool_called' criterion (EvalCase.expected_tool vs _RunOutput.tools_called) catches the model reaching for the wrong domain tool even when it still answers correctly; tests in test_evals.py.",
       "9. DONE 2026-07-04 — chain-of-thought wired for the solution task: TutorContext.solution_thinking (default True) → ModuleConfig.thinking/thinking_budget_tokens → AIGateway.chat(thinking=...); tests in test_tool_loop.py. Needs a cloud-model eval run to measure the actual quality delta (Ollama's qwen3:4b has no thinking mode to exercise).",
-      "10. DONE 2026-07-08 — few-shot prompting: DEFAULT_HINT_PROMPT/DEFAULT_SOLUTION_PROMPT (ai_tutor/modules/hint.py, solution.py) include worked examples.",
+      "10. DONE 2026-07-08 — few-shot prompting: DEFAULT_HINT_PROMPT/DEFAULT_SOLUTION_PROMPT (src/modules/hint.py, solution.py) include worked examples. GROWN 2026-07-12 into its own grade/school-aware example bank (src/examples/, data/few_shot_examples/, `just sync-examples`) — see section 2's 'few-shot prompting' item.",
       "11. DONE 2026-07-08 — real production TTFT: TutorFlow.chat_reply calls AIGateway.stream() + emit_token on the no-tool-called reply path; api/service.py relays token events directly (tests in test_app.py, test_tool_loop.py). Remaining: tool-loop path still can't stream.",
       "12. DONE 2026-07-08 — agentic metrics: 'tool_args_correct' criterion (EvalCase.expected_tool_args, evals/runner.py) checks actual tool-call arguments, not just which tool ran; tests in test_evals.py.",
-      "13. DONE 2026-07-08 — Langfuse tracing: langfuse_callbacks()/@observe spans on every flow method (ai_tutor/langfuse_utils.py, agents/ai_tutor/flows/tutor_flow.py), deterministic tool_compliance/router_degraded scores (tools/router.py), monitoring-as-code for their dashboard widgets (ai_tutor/observability/langfuse_monitoring.py, `just langfuse-bootstrap`). Supersedes the earlier 'structured logs are the only trace backend' framing.",
+      "13. DONE 2026-07-08 — Langfuse tracing: langfuse_callbacks()/@observe spans on every flow method, deterministic tool_compliance/router_degraded scores, monitoring-as-code for dashboard widgets (`just langfuse-bootstrap`). FULLY REPLACED 2026-07-12 (ADR 0008) — Langfuse removed entirely, superseded by in-app OpenTelemetry into Postgres; see item 18.",
       "14. DONE 2026-07-08 — data privacy: hint/solution now redact PII before the model/trace sees it. TutorFlow._apply_text_guardrails replaces the old block-only _is_blocked_by_guardrails and returns rewritten question/student_attempt, which generate_hints/generate_solution use for the module call and tool-context gathering instead of raw state; tests in test_tool_loop.py.",
-      "15. DONE 2026-07-08 — cost per request now scores onto the Langfuse trace: ai_gateway.tracing.LangfuseCostTracer (new GatewayTracer impl) + CompositeTracer (fan-out, sub-tracer failure isolation); get_gateway() wires CompositeTracer([LoggingTracer(), LangfuseCostTracer()]); tests in test_gateway_hooks.py.",
-      "16. DONE 2026-07-08 — cost_usd score config + 'Estimated cost (USD) over time' dashboard widget added to ai_tutor/observability/langfuse_monitoring.py (applied by `just langfuse-bootstrap`), mirroring router_degraded/tool_compliance; drift-guarded against ai_gateway.tracing._COST_SCORE in test_langfuse_monitoring.py.",
+      "15. DONE 2026-07-08 — cost per request scored onto the Langfuse trace via ai_gateway.tracing.LangfuseCostTracer + CompositeTracer. SUPERSEDED 2026-07-12 — see item 18; cost_usd now derives as a trace_scores row from MODEL_ATTEMPT spans (ADR 0008) instead.",
+      "16. DONE 2026-07-08 — cost_usd score config + dashboard widget added to ai_tutor/observability/langfuse_monitoring.py (`just langfuse-bootstrap`). SUPERSEDED 2026-07-12 — that module no longer exists; /admin's Dashboard tab (GET /admin/stats) charts the daily_stats rollup directly, no widget-provisioning step needed. See item 18.",
       "17. DONE 2026-07-08 — tool-loop streaming: AIGateway.stream(tools=..., tool_choice=...) yields StreamChunk with a trailing tool_calls marker (gateway.py, tests in test_gateway.py); TutorFlow._stream_round streams every tool-loop round after round 0 (and the round-budget-exhausted tail) once escalation hasn't run this turn, buffering only where a forced/repaired reply could still discard what was already shown to the client (tests in test_tool_loop.py).",
-      "Next candidates: tune the untuned per-task max_tokens values via `just eval`; measure the actual TTFT delta the new tool-loop streaming produces; a retention/data-classification policy for the Langfuse project itself; pin the cost widget onto a dashboard + wire a spend alert (manual UI steps `just langfuse-bootstrap` prints but can't automate).",
+      "18. DONE 2026-07-12 — Langfuse fully replaced by in-app OpenTelemetry (ADR 0008): observability/otel.py + PostgresSpanProcessor write trace_spans/trace_scores/trace_sessions; /admin gained Sessions and Spans tabs (full span/score waterfall, flat cross-session list); a two-phase archiver (observability/archive.py, `just archive-traces`, ADR 0010) exports aged day-partitions to Parquet in RustFS via DuckDB before a grace-windowed drop; observability/daily_stats.py (`just daily-stats`) precomputes a daily rollup (cost/tokens/threads/sessions, per-provider:model breakdown) consumed by /admin's new Dashboard tab (GET /admin/stats). All self-scheduled via a shared JobCheckpointStore two-phase-claim mechanism + Celery Beat + FastAPI lifespan catch-up checks.",
+      "19. DONE 2026-07-12 — admin operability grew independently of the tracing migration: admin-triggered eval runs (Celery, POST /admin/evals/runs, `just eval-worker`) + dataset import/export (evals/dataset_io.py) + a criteria catalog (`just sync-criteria`); circuit-breaker inspect/reset and KV-cache/semantic-cache inspect-and-clear endpoints under /admin/ai-gateway/*; semantic caching (ai_gateway.cache.SemanticCache) confirmed fully live, not a placeholder, backing Escalation (ADR 0003).",
+      "20. REVERTED 2026-07-09 (commit 51c0e14) — the CI eval job (item 7) was removed; only the pytest+ruff `test` job remains in .github/workflows/ci.yml. This is the current biggest_gap — re-adding an automated golden-set regression gate (even Ollama-only, as it originally was) is the top remaining lever.",
+      "Next candidates: re-add a CI-gated eval job (item 20, now the top priority); tune the untuned per-task max_tokens values via `just eval`; measure the actual TTFT delta the tool-loop streaming produces; wire alerting on top of /admin's Dashboard/CircuitBreakers data (no external dependency needed now that everything lives in Postgres); decide whether the tutor-facing Sidebar should regain a health/circuit-state indicator now that it's been removed (commit c78031a, 2026-07-12).",
       "Defer as a block: all of RAG (section 3) until a course-material corpus is a product decision; all traffic-dependent ops (A/B, drift, canary, feedback, incident playbook) until real users; all fine-tuning (section 9) until volume + eval infrastructure exist"
     ]
   }
