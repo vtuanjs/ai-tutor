@@ -11,6 +11,7 @@ export default function SemanticCacheTab() {
   const {
     items,
     hasMore,
+    total,
     loading,
     error,
     offset,
@@ -94,6 +95,7 @@ export default function SemanticCacheTab() {
           pageSize,
           hasMore,
           itemCount: items.length,
+          total,
           onPageChange: goToPage,
         }}
         onRow={(record) => ({

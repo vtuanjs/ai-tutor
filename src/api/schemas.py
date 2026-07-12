@@ -123,6 +123,7 @@ class EscalationDetail(EscalationSummary):
 class EscalationPage(BaseModel):
     items: list[EscalationSummary]
     has_more: bool
+    total: int
 
 
 class UpdateEscalationRequest(BaseModel):
@@ -185,6 +186,7 @@ class SemanticCacheEntryDetail(SemanticCacheEntrySummary):
 class SemanticCacheEntryPage(BaseModel):
     items: list[SemanticCacheEntrySummary]
     has_more: bool
+    total: int
 
 
 class EvalSuiteSummary(BaseModel):
@@ -336,6 +338,7 @@ class FewShotExampleDetail(FewShotExampleSummary):
 class FewShotExamplePage(BaseModel):
     items: list[FewShotExampleSummary]
     has_more: bool
+    total: int
 
 
 class EvalModelsResponse(BaseModel):
@@ -414,6 +417,7 @@ class EvalRunDetail(EvalRunSummary):
 class EvalRunPage(BaseModel):
     items: list[EvalRunSummary]
     has_more: bool
+    total: int
 
 
 class EvalCaseStatusValue(StrEnum):
@@ -450,6 +454,7 @@ class EvalCaseStatusSummary(BaseModel):
 class EvalCaseStatusPage(BaseModel):
     items: list[EvalCaseStatusSummary]
     has_more: bool
+    total: int
 
 
 class EvalCaseHistoryEntry(BaseModel):
@@ -552,6 +557,7 @@ class SessionDetail(SessionSummary):
 class SessionPage(BaseModel):
     items: list[SessionSummary]
     has_more: bool
+    total: int
 
 
 class SpanPage(BaseModel):

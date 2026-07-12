@@ -294,11 +294,12 @@ class TestAdminBrowseAndRevoke:
             namespace="OtherSchema", embedding=[0.0, 1.0], payload={"final_answer": "b"}
         )
 
-        rows, has_more = await session_store.list_entries(
+        rows, has_more, total = await session_store.list_entries(
             namespace="EscalationOutput", limit=10, offset=0
         )
 
         assert has_more is False
+        assert total == 1
         assert [r.payload["final_answer"] for r in rows] == ["a"]
 
     async def test_list_entries_no_namespace_returns_everything(self, session_store):
@@ -309,9 +310,10 @@ class TestAdminBrowseAndRevoke:
             namespace="OtherSchema", embedding=[0.0, 1.0], payload={"final_answer": "b"}
         )
 
-        rows, has_more = await session_store.list_entries(namespace=None, limit=10, offset=0)
+        rows, has_more, total = await session_store.list_entries(namespace=None, limit=10, offset=0)
 
         assert has_more is False
+        assert total == 2
         assert len(rows) == 2
 
     async def test_list_entries_paginates_with_has_more(self, session_store):
@@ -322,11 +324,15 @@ class TestAdminBrowseAndRevoke:
                 payload={"final_answer": str(i)},
             )
 
-        page1, has_more1 = await session_store.list_entries(namespace=None, limit=2, offset=0)
-        page2, has_more2 = await session_store.list_entries(namespace=None, limit=2, offset=2)
+        page1, has_more1, total1 = await session_store.list_entries(
+            namespace=None, limit=2, offset=0
+        )
+        page2, has_more2, total2 = await session_store.list_entries(
+            namespace=None, limit=2, offset=2
+        )
 
-        assert len(page1) == 2 and has_more1 is True
-        assert len(page2) == 1 and has_more2 is False
+        assert len(page1) == 2 and has_more1 is True and total1 == 3
+        assert len(page2) == 1 and has_more2 is False and total2 == 3
 
     async def test_get_entry_returns_none_for_unknown_id(self, session_store):
         assert await session_store.get_entry("does-not-exist") is None
@@ -335,7 +341,7 @@ class TestAdminBrowseAndRevoke:
         await session_store.save(
             namespace="EscalationOutput", embedding=[1.0, 0.0], payload={"final_answer": "a"}
         )
-        rows, _ = await session_store.list_entries(namespace=None, limit=10, offset=0)
+        rows, _, _ = await session_store.list_entries(namespace=None, limit=10, offset=0)
         entry_id = rows[0].id
 
         found = await session_store.get_entry(entry_id)
@@ -347,7 +353,7 @@ class TestAdminBrowseAndRevoke:
         await session_store.save(
             namespace="EscalationOutput", embedding=[1.0, 0.0], payload={"final_answer": "a"}
         )
-        rows, _ = await session_store.list_entries(namespace=None, limit=10, offset=0)
+        rows, _, _ = await session_store.list_entries(namespace=None, limit=10, offset=0)
         entry_id = rows[0].id
 
         assert await session_store.delete_entry(entry_id) is True
@@ -365,7 +371,7 @@ class TestAdminBrowseAndRevoke:
         deleted = await session_store.clear_all(namespace="EscalationOutput")
 
         assert deleted == 1
-        remaining, _ = await session_store.list_entries(namespace=None, limit=10, offset=0)
+        remaining, _, _ = await session_store.list_entries(namespace=None, limit=10, offset=0)
         assert [r.namespace for r in remaining] == ["OtherSchema"]
 
     async def test_clear_all_no_namespace_deletes_everything(self, session_store):
@@ -379,5 +385,5 @@ class TestAdminBrowseAndRevoke:
         deleted = await session_store.clear_all(namespace=None)
 
         assert deleted == 2
-        remaining, _ = await session_store.list_entries(namespace=None, limit=10, offset=0)
+        remaining, _, _ = await session_store.list_entries(namespace=None, limit=10, offset=0)
         assert remaining == []

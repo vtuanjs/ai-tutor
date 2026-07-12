@@ -16,6 +16,7 @@ const PAGE_SIZE = 20;
 export function useSemanticCache() {
   const [items, setItems] = useState<SemanticCacheEntrySummary[]>([]);
   const [hasMore, setHasMore] = useState(false);
+  const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [offset, setOffset] = useState(0);
@@ -30,6 +31,7 @@ export function useSemanticCache() {
       );
       setItems(page.items);
       setHasMore(page.has_more);
+      setTotal(page.total);
     } catch (err) {
       setError(String(err));
     } finally {
@@ -63,6 +65,7 @@ export function useSemanticCache() {
   return {
     items,
     hasMore,
+    total,
     loading,
     error,
     offset,

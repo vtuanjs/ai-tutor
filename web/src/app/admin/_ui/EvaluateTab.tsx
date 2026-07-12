@@ -81,6 +81,7 @@ export default function EvaluateTab() {
   const {
     items: cases,
     hasMore,
+    total,
     loading: casesLoading,
     error: casesError,
     offset,
@@ -244,6 +245,7 @@ export default function EvaluateTab() {
           pageSize,
           hasMore,
           itemCount: cases.length,
+          total,
           onPageChange: goToPage,
         }}
         rowSelection={{

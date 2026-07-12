@@ -21,6 +21,7 @@ export default function FewShotExamplesTab() {
   const {
     items,
     hasMore,
+    total,
     loading,
     error,
     offset,
@@ -107,6 +108,7 @@ export default function FewShotExamplesTab() {
           pageSize,
           hasMore,
           itemCount: items.length,
+          total,
           onPageChange: goToPage,
         }}
         onRow={(record) => ({

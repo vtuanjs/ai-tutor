@@ -83,6 +83,7 @@ export interface EscalationDetail extends EscalationSummary {
 export interface EscalationPage {
   items: EscalationSummary[];
   has_more: boolean;
+  total: number;
 }
 
 export interface UpdateEscalationRequest {
@@ -148,6 +149,7 @@ export interface SessionDetail extends SessionSummary {
 export interface SessionPage {
   items: SessionSummary[];
   has_more: boolean;
+  total: number;
 }
 
 // Flat, cross-session observation list — Langfuse's "Tracing" table (one row
@@ -317,6 +319,7 @@ export interface FewShotExampleDetail extends FewShotExampleSummary {
 export interface FewShotExamplePage {
   items: FewShotExampleSummary[];
   has_more: boolean;
+  total: number;
 }
 
 export interface TriggerEvalRunRequest {
@@ -364,6 +367,7 @@ export interface EvalRunDetail extends EvalRunSummary {
 export interface EvalRunPage {
   items: EvalRunSummary[];
   has_more: boolean;
+  total: number;
 }
 
 // Test-case-first Evaluate view — mirror ai_tutor.api.schemas'
@@ -388,6 +392,7 @@ export interface EvalCaseStatusSummary {
 export interface EvalCaseStatusPage {
   items: EvalCaseStatusSummary[];
   has_more: boolean;
+  total: number;
 }
 
 export interface EvalCaseHistoryEntry {
@@ -453,4 +458,5 @@ export interface SemanticCacheEntryDetail extends SemanticCacheEntrySummary {
 export interface SemanticCacheEntryPage {
   items: SemanticCacheEntrySummary[];
   has_more: boolean;
+  total: number;
 }

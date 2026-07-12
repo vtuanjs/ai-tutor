@@ -114,20 +114,22 @@ class TestSessionList:
         await _new_session(sessions, kind=TraceSessionKind.EVAL)
         await _new_session(sessions, kind=TraceSessionKind.EVAL)
 
-        rows, has_more = await sessions.list(kind=TraceSessionKind.EVAL, limit=1, offset=0)
+        rows, has_more, total = await sessions.list(kind=TraceSessionKind.EVAL, limit=1, offset=0)
 
         assert len(rows) == 1
         assert has_more is True
+        assert total == 2
         assert all(r.kind == TraceSessionKind.EVAL for r in rows)
 
     async def test_filters_by_user(self, sessions):
         await _new_session(sessions, user_id=1)
         await _new_session(sessions, user_id=2)
 
-        rows, has_more = await sessions.list(user_id=2, limit=10, offset=0)
+        rows, has_more, total = await sessions.list(user_id=2, limit=10, offset=0)
 
         assert [r.user_id for r in rows] == [2]
         assert has_more is False
+        assert total == 1
 
 
 class TestSpansAndScores:

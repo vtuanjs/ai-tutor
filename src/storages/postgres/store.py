@@ -273,22 +273,32 @@ class PostgresEscalationStore:
         tool_domain: str | None = None,
         limit: int,
         offset: int,
-    ) -> tuple[Sequence[ToolEscalation], bool]:
+    ) -> tuple[Sequence[ToolEscalation], bool, int]:
         # Admin listing (any status), newest first. Fetches one extra row to
         # answer `has_more` without a second COUNT(*), same pattern as
-        # `PostgresChatThreadStore.list_owners_for_user`.
-        stmt = select(ToolEscalation)
+        # `PostgresChatThreadStore.list_owners_for_user`; `total` still needs
+        # its own COUNT(*) since the +1 trick only bounds the current page.
+        filters = []
         if status is not None:
-            stmt = stmt.where(ToolEscalation.status == status)
+            filters.append(ToolEscalation.status == status)
         if source is not None:
-            stmt = stmt.where(ToolEscalation.source == source)
+            filters.append(ToolEscalation.source == source)
         if tool_domain is not None:
-            stmt = stmt.where(ToolEscalation.tool_domain == tool_domain)
+            filters.append(ToolEscalation.tool_domain == tool_domain)
+
+        count_stmt = select(sa.func.count()).select_from(ToolEscalation)
+        for f in filters:
+            count_stmt = count_stmt.where(f)
+        total = (await self._session.exec(count_stmt)).one()
+
+        stmt = select(ToolEscalation)
+        for f in filters:
+            stmt = stmt.where(f)
         result = await self._session.exec(
             stmt.order_by(sa.desc(ToolEscalation.created_at)).limit(limit + 1).offset(offset)
         )
         rows = result.all()
-        return rows[:limit], len(rows) > limit
+        return rows[:limit], len(rows) > limit, total
 
     async def get(self, escalation_id: str) -> ToolEscalation | None:
         return await self._session.get(ToolEscalation, escalation_id)
@@ -450,9 +460,15 @@ class PostgresSemanticCacheStore:
 
     async def list_entries(
         self, *, namespace: str | None, limit: int, offset: int
-    ) -> tuple[Sequence[SemanticCacheEntry], bool]:
+    ) -> tuple[Sequence[SemanticCacheEntry], bool, int]:
         # Admin browse (any namespace unless filtered), newest first. Same
-        # fetch-one-extra `has_more` trick as `PostgresEscalationStore.list_all`.
+        # fetch-one-extra `has_more` trick as `PostgresEscalationStore.list_all`;
+        # `total` still needs its own COUNT(*).
+        count_stmt = select(sa.func.count()).select_from(SemanticCacheEntry)
+        if namespace is not None:
+            count_stmt = count_stmt.where(SemanticCacheEntry.namespace == namespace)
+        total = (await self._session.exec(count_stmt)).one()
+
         stmt = select(SemanticCacheEntry)
         if namespace is not None:
             stmt = stmt.where(SemanticCacheEntry.namespace == namespace)
@@ -460,7 +476,7 @@ class PostgresSemanticCacheStore:
             stmt.order_by(sa.desc(SemanticCacheEntry.created_at)).limit(limit + 1).offset(offset)
         )
         rows = result.all()
-        return rows[:limit], len(rows) > limit
+        return rows[:limit], len(rows) > limit, total
 
     async def get_entry(self, entry_id: str) -> SemanticCacheEntry | None:
         return await self._session.get(SemanticCacheEntry, entry_id)
@@ -536,7 +552,7 @@ class PostgresEmbeddingCacheStore:
 
     async def list_entries(
         self, *, namespace: str | None, limit: int, offset: int
-    ) -> tuple[Sequence[SemanticCacheEntry], bool]:
+    ) -> tuple[Sequence[SemanticCacheEntry], bool, int]:
         # Not used by the runtime cache path (best-effort swallowing would
         # hide admin-facing errors) — `/admin` talks to a request-scoped
         # `PostgresSemanticCacheStore` directly (`storages.providers.
@@ -1046,30 +1062,39 @@ class PostgresFewShotExampleStore:
         search: str | None = None,
         limit: int,
         offset: int,
-    ) -> tuple[Sequence[FewShotExample], bool]:
-        stmt = select(FewShotExample)
+    ) -> tuple[Sequence[FewShotExample], bool, int]:
+        filters = []
         if has_hint is not None:
-            stmt = stmt.where(
+            filters.append(
                 FewShotExample.hint_output.is_not(None)
                 if has_hint
                 else FewShotExample.hint_output.is_(None)
             )
         if has_solution is not None:
-            stmt = stmt.where(
+            filters.append(
                 FewShotExample.solution_output.is_not(None)
                 if has_solution
                 else FewShotExample.solution_output.is_(None)
             )
         if search is not None:
             pattern = f"%{search}%"
-            stmt = stmt.where(
+            filters.append(
                 sa.or_(FewShotExample.key.ilike(pattern), FewShotExample.question.ilike(pattern))
             )
+
+        count_stmt = select(sa.func.count()).select_from(FewShotExample)
+        for f in filters:
+            count_stmt = count_stmt.where(f)
+        total = (await self._session.exec(count_stmt)).one()
+
+        stmt = select(FewShotExample)
+        for f in filters:
+            stmt = stmt.where(f)
         result = await self._session.exec(
             stmt.order_by(sa.desc(FewShotExample.created_at)).limit(limit + 1).offset(offset)
         )
         rows = result.all()
-        return rows[:limit], len(rows) > limit
+        return rows[:limit], len(rows) > limit, total
 
     async def get_example(self, key: str) -> FewShotExample | None:
         result = await self._session.exec(select(FewShotExample).where(FewShotExample.key == key))
@@ -1173,21 +1198,31 @@ class PostgresSessionStore:
         thread_id: str | None = None,
         limit: int,
         offset: int,
-    ) -> tuple[Sequence[TraceSession], bool]:
+    ) -> tuple[Sequence[TraceSession], bool, int]:
         # Newest first; fetch one extra to answer `has_more` without a COUNT(*),
-        # same pattern as `PostgresEscalationStore.list_all`.
-        stmt = select(TraceSession)
+        # same pattern as `PostgresEscalationStore.list_all`; `total` still
+        # needs its own COUNT(*).
+        filters = []
         if kind is not None:
-            stmt = stmt.where(TraceSession.kind == kind)
+            filters.append(TraceSession.kind == kind)
         if user_id is not None:
-            stmt = stmt.where(TraceSession.user_id == user_id)
+            filters.append(TraceSession.user_id == user_id)
         if thread_id is not None:
-            stmt = stmt.where(TraceSession.thread_id == thread_id)
+            filters.append(TraceSession.thread_id == thread_id)
+
+        count_stmt = select(sa.func.count()).select_from(TraceSession)
+        for f in filters:
+            count_stmt = count_stmt.where(f)
+        total = (await self._session.exec(count_stmt)).one()
+
+        stmt = select(TraceSession)
+        for f in filters:
+            stmt = stmt.where(f)
         result = await self._session.exec(
             stmt.order_by(sa.desc(TraceSession.started_at)).limit(limit + 1).offset(offset)
         )
         rows = result.all()
-        return rows[:limit], len(rows) > limit
+        return rows[:limit], len(rows) > limit, total
 
     async def get(self, session_id: str) -> TraceSession | None:
         return await self._session.get(TraceSession, session_id)
@@ -1695,7 +1730,12 @@ class PostgresEvalRunStore:
 
     async def list_runs_with_suite_name(
         self, *, suite_id: str | None = None, limit: int, offset: int
-    ) -> tuple[Sequence[tuple[EvalRun, str | None]], bool]:
+    ) -> tuple[Sequence[tuple[EvalRun, str | None]], bool, int]:
+        count_stmt = select(sa.func.count()).select_from(EvalRun)
+        if suite_id is not None:
+            count_stmt = count_stmt.where(EvalRun.suite_id == suite_id)
+        total = (await self._session.exec(count_stmt)).one()
+
         stmt = select(EvalRun, EvalSuite.name).join(
             EvalSuite, EvalRun.suite_id == EvalSuite.id, isouter=True
         )
@@ -1705,7 +1745,7 @@ class PostgresEvalRunStore:
             stmt.order_by(sa.desc(EvalRun.started_at)).limit(limit + 1).offset(offset)
         )
         rows = list(result.all())
-        return rows[:limit], len(rows) > limit
+        return rows[:limit], len(rows) > limit, total
 
     async def get_run_with_suite_name(self, run_id: str) -> tuple[EvalRun, str | None] | None:
         result = await self._session.exec(

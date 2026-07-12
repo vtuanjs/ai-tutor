@@ -14,6 +14,7 @@ const PAGE_SIZE = 20;
 export function useEvalCaseStatuses(suiteId: string | null) {
   const [items, setItems] = useState<EvalCaseStatusSummary[]>([]);
   const [hasMore, setHasMore] = useState(false);
+  const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [offset, setOffset] = useState(0);
@@ -22,6 +23,7 @@ export function useEvalCaseStatuses(suiteId: string | null) {
     if (!suiteId) {
       setItems([]);
       setHasMore(false);
+      setTotal(0);
       return;
     }
     setLoading(true);
@@ -33,6 +35,7 @@ export function useEvalCaseStatuses(suiteId: string | null) {
       );
       setItems(page.items);
       setHasMore(page.has_more);
+      setTotal(page.total);
     } catch (err) {
       setError(String(err));
     } finally {
@@ -47,6 +50,7 @@ export function useEvalCaseStatuses(suiteId: string | null) {
   return {
     items,
     hasMore,
+    total,
     loading,
     error,
     offset,

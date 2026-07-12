@@ -228,11 +228,11 @@ class EmbeddingCacheStore(Protocol):
 
     async def list_entries(
         self, *, namespace: str | None, limit: int, offset: int
-    ) -> tuple[Sequence[SemanticCacheEntry], bool]:
+    ) -> tuple[Sequence[SemanticCacheEntry], bool, int]:
         """Paginated, namespace-filterable browse of the whole cache for
         `/admin`'s Semantic Cache list — distinct from `find_similar`
         (namespace-scoped, embedding-ranked, single best match). Newest
-        first."""
+        first. Returns `(rows, has_more, total)`."""
         ...
 
     async def get_entry(self, entry_id: str) -> SemanticCacheEntry | None: ...
@@ -529,12 +529,12 @@ class FewShotExampleStore(Protocol):
         search: str | None = None,
         limit: int,
         offset: int,
-    ) -> tuple[Sequence[FewShotExample], bool]:
+    ) -> tuple[Sequence[FewShotExample], bool, int]:
         """Paginated, filterable browse of the whole bank for `/admin`'s
         Few-shot examples list — distinct from `retrieve` (embedding-ranked).
         `has_hint`/`has_solution` filter on whether that output column is
         populated; `search` matches `key`/`question` case-insensitively.
-        Newest first."""
+        Newest first. Returns `(rows, has_more, total)`."""
         ...
 
     async def get_example(self, key: str) -> FewShotExample | None: ...
@@ -579,7 +579,7 @@ class EscalationStore(Protocol):
         tool_domain: str | None = None,
         limit: int,
         offset: int,
-    ) -> tuple[Sequence[ToolEscalation], bool]: ...
+    ) -> tuple[Sequence[ToolEscalation], bool, int]: ...
 
     async def get(self, escalation_id: str) -> ToolEscalation | None: ...
 
@@ -625,7 +625,7 @@ class SessionStore(Protocol):
         thread_id: str | None = None,
         limit: int,
         offset: int,
-    ) -> tuple[Sequence[TraceSession], bool]: ...
+    ) -> tuple[Sequence[TraceSession], bool, int]: ...
 
     async def get(self, session_id: str) -> TraceSession | None: ...
 
@@ -836,7 +836,7 @@ class EvalRunStore(Protocol):
     # only the `/admin` display does.
     async def list_runs_with_suite_name(
         self, *, suite_id: str | None = None, limit: int, offset: int
-    ) -> tuple[Sequence[tuple[EvalRun, str | None]], bool]: ...
+    ) -> tuple[Sequence[tuple[EvalRun, str | None]], bool, int]: ...
 
     async def get_run_with_suite_name(self, run_id: str) -> tuple[EvalRun, str | None] | None: ...
 

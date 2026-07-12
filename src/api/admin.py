@@ -177,11 +177,11 @@ async def list_escalations(
     offset: int = Query(0, ge=0),
     store: EscalationStore = Depends(get_escalation_store_dep),
 ) -> EscalationPage:
-    rows, has_more = await store.list_all(
+    rows, has_more, total = await store.list_all(
         status=status_filter, source=source, tool_domain=tool_domain, limit=limit, offset=offset
     )
     items = [EscalationSummary.model_validate(row, from_attributes=True) for row in rows]
-    return EscalationPage(items=items, has_more=has_more)
+    return EscalationPage(items=items, has_more=has_more, total=total)
 
 
 @router.get("/escalations/{escalation_id}", response_model=EscalationDetail)
@@ -442,10 +442,12 @@ async def list_examples(
     offset: int = Query(0, ge=0),
     store: FewShotExampleStore = Depends(get_few_shot_example_store_dep),
 ) -> FewShotExamplePage:
-    rows, has_more = await store.list_examples(
+    rows, has_more, total = await store.list_examples(
         has_hint=has_hint, has_solution=has_solution, search=search, limit=limit, offset=offset
     )
-    return FewShotExamplePage(items=[_to_example_summary(row) for row in rows], has_more=has_more)
+    return FewShotExamplePage(
+        items=[_to_example_summary(row) for row in rows], has_more=has_more, total=total
+    )
 
 
 @router.get("/examples/{key}", response_model=FewShotExampleDetail)
@@ -536,11 +538,11 @@ async def list_eval_runs(
     offset: int = Query(0, ge=0),
     store: EvalRunStore = Depends(get_eval_run_store_dep),
 ) -> EvalRunPage:
-    rows, has_more = await store.list_runs_with_suite_name(
+    rows, has_more, total = await store.list_runs_with_suite_name(
         suite_id=suite_id, limit=limit, offset=offset
     )
     items = [_to_run_summary(run, suite_name) for run, suite_name in rows]
-    return EvalRunPage(items=items, has_more=has_more)
+    return EvalRunPage(items=items, has_more=has_more, total=total)
 
 
 @router.get("/evals/runs/{run_id}", response_model=EvalRunDetail)
@@ -590,8 +592,9 @@ async def list_eval_case_statuses(
     if suite is None:
         raise _SUITE_NOT_FOUND
     rows = await catalog_store.cases_for_suite(suite_id)
+    total = len(rows)
     page_rows = rows[offset : offset + limit]
-    has_more = offset + limit < len(rows)
+    has_more = offset + limit < total
     # Status is derived from every run of the suite regardless of which page
     # of cases is being rendered — cheap enough at golden-set scale, and
     # keeps the store method's shape (whole-suite) simple.
@@ -648,7 +651,7 @@ async def list_eval_case_statuses(
                 last_model=last_model,
             )
         )
-    return EvalCaseStatusPage(items=items, has_more=has_more)
+    return EvalCaseStatusPage(items=items, has_more=has_more, total=total)
 
 
 @router.get(
@@ -818,7 +821,7 @@ async def list_sessions(
     session_store: SessionStore = Depends(get_session_store_dep),
     trace_store: TraceStore = Depends(get_trace_store_dep),
 ) -> SessionPage:
-    rows, has_more = await session_store.list(
+    rows, has_more, total = await session_store.list(
         kind=kind,
         user_id=user_id,
         thread_id=thread_id,
@@ -833,7 +836,7 @@ async def list_sessions(
         )
         for row in rows
     ]
-    return SessionPage(items=items, has_more=has_more)
+    return SessionPage(items=items, has_more=has_more, total=total)
 
 
 def _str_or_none(row: dict, key: str) -> str | None:
@@ -1029,9 +1032,11 @@ async def list_semantic_cache_entries(
     offset: int = Query(0, ge=0),
     store: EmbeddingCacheStore = Depends(get_embedding_cache_store_dep),
 ) -> SemanticCacheEntryPage:
-    rows, has_more = await store.list_entries(namespace=namespace, limit=limit, offset=offset)
+    rows, has_more, total = await store.list_entries(
+        namespace=namespace, limit=limit, offset=offset
+    )
     items = [_semantic_entry_summary(row) for row in rows]
-    return SemanticCacheEntryPage(items=items, has_more=has_more)
+    return SemanticCacheEntryPage(items=items, has_more=has_more, total=total)
 
 
 @router.get("/ai-gateway/semantic-cache/{entry_id}", response_model=SemanticCacheEntryDetail)

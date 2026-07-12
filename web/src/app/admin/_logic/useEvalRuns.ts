@@ -9,6 +9,7 @@ const PAGE_SIZE = 20;
 export function useEvalRuns() {
   const [items, setItems] = useState<EvalRunSummary[]>([]);
   const [hasMore, setHasMore] = useState(false);
+  const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [offset, setOffset] = useState(0);
@@ -21,6 +22,7 @@ export function useEvalRuns() {
       const page = await getJSON<EvalRunPage>(`/admin/evals/runs?${params.toString()}`);
       setItems(page.items);
       setHasMore(page.has_more);
+      setTotal(page.total);
     } catch (err) {
       setError(String(err));
     } finally {
@@ -35,6 +37,7 @@ export function useEvalRuns() {
   return {
     items,
     hasMore,
+    total,
     loading,
     error,
     offset,

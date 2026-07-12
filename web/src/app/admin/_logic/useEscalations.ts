@@ -15,6 +15,7 @@ interface Filters {
 export function useEscalations() {
   const [items, setItems] = useState<EscalationSummary[]>([]);
   const [hasMore, setHasMore] = useState(false);
+  const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [offset, setOffset] = useState(0);
@@ -30,6 +31,7 @@ export function useEscalations() {
       const page = await getJSON<EscalationPage>(`/admin/escalations?${params.toString()}`);
       setItems(page.items);
       setHasMore(page.has_more);
+      setTotal(page.total);
     } catch (err) {
       setError(String(err));
     } finally {
@@ -54,6 +56,7 @@ export function useEscalations() {
   return {
     items,
     hasMore,
+    total,
     loading,
     error,
     offset,

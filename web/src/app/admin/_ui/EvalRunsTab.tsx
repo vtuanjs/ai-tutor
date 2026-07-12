@@ -71,7 +71,8 @@ function CaseCell({ caseIds }: { caseIds: string[] | null }) {
 // hand off to SessionDrawer for a single case's session — same peek-not-navigate
 // chain SpansTab uses (SpanDrawer -> SessionDrawer).
 export default function EvalRunsTab() {
-  const { items, hasMore, loading, error, offset, pageSize, goToPage, reload } = useEvalRuns();
+  const { items, hasMore, total, loading, error, offset, pageSize, goToPage, reload } =
+    useEvalRuns();
   const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
   const [openSessionId, setOpenSessionId] = useState<string | null>(null);
 
@@ -167,6 +168,7 @@ export default function EvalRunsTab() {
           pageSize,
           hasMore,
           itemCount: items.length,
+          total,
           onPageChange: goToPage,
         }}
         onRow={(record) => ({

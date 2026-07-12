@@ -11,6 +11,7 @@ export default function EscalationsTab() {
   const {
     items,
     hasMore,
+    total,
     loading,
     error,
     offset,
@@ -85,6 +86,7 @@ export default function EscalationsTab() {
           pageSize,
           hasMore,
           itemCount: items.length,
+          total,
           onPageChange: goToPage,
         }}
         onRow={(record) => ({

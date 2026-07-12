@@ -14,6 +14,7 @@ interface Filters {
 export function useSessions() {
   const [items, setItems] = useState<SessionSummary[]>([]);
   const [hasMore, setHasMore] = useState(false);
+  const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [offset, setOffset] = useState(0);
@@ -28,6 +29,7 @@ export function useSessions() {
       const page = await getJSON<SessionPage>(`/admin/sessions?${params.toString()}`);
       setItems(page.items);
       setHasMore(page.has_more);
+      setTotal(page.total);
     } catch (err) {
       setError(String(err));
     } finally {
@@ -47,6 +49,7 @@ export function useSessions() {
   return {
     items,
     hasMore,
+    total,
     loading,
     error,
     offset,
