@@ -516,6 +516,10 @@ def test_structured_output_method_overrides_cerebras_to_function_calling():
     assert structured_output_method(Provider.CEREBRAS) == "function_calling"
 
 
+def test_structured_output_method_overrides_cohere_to_function_calling():
+    assert structured_output_method(Provider.COHERE) == "function_calling"
+
+
 def test_structured_output_method_no_override_elsewhere():
     assert structured_output_method(Provider.OPENAI) is None
     assert structured_output_method(Provider.ANTHROPIC) is None
@@ -547,6 +551,14 @@ async def test_schema_call_uses_cerebras_structured_output_override():
     clients = {"cerebras:gpt-oss-120b": client}
     gateway = make_gateway(clients, CEREBRAS_API_KEY="csk-test")
     await gateway.chat("hi", model_chain=["cerebras:gpt-oss-120b"], schema=_SchemaOut)
+    assert client.structured_output_method == "function_calling"
+
+
+async def test_schema_call_uses_cohere_structured_output_override():
+    client = FakeClient(reply="ok")
+    clients = {"cohere:command-r7b-12-2024": client}
+    gateway = make_gateway(clients, COHERE_API_KEY="co-test")
+    await gateway.chat("hi", model_chain=["cohere:command-r7b-12-2024"], schema=_SchemaOut)
     assert client.structured_output_method == "function_calling"
 
 
