@@ -637,21 +637,30 @@ class PostgresToolCatalogStore:
         search: str | None = None,
         limit: int,
         offset: int,
-    ) -> tuple[Sequence[AiTool], bool]:
+    ) -> tuple[Sequence[AiTool], bool, int]:
         # Same limit+1 pagination trick as `PostgresEscalationStore.list_all`.
         # `.ilike` is dialect-agnostic (compiles to `lower(...) LIKE lower(...)`
         # on SQLite).
-        stmt = select(AiTool)
+        filters = []
         if domain_id is not None:
-            stmt = stmt.where(AiTool.domain_id == domain_id)
+            filters.append(AiTool.domain_id == domain_id)
         if search is not None:
             pattern = f"%{search}%"
-            stmt = stmt.where(sa.or_(AiTool.name.ilike(pattern), AiTool.description.ilike(pattern)))
+            filters.append(sa.or_(AiTool.name.ilike(pattern), AiTool.description.ilike(pattern)))
+
+        count_stmt = select(sa.func.count()).select_from(AiTool)
+        for f in filters:
+            count_stmt = count_stmt.where(f)
+        total = (await self._session.exec(count_stmt)).one()
+
+        stmt = select(AiTool)
+        for f in filters:
+            stmt = stmt.where(f)
         result = await self._session.exec(
             stmt.order_by(sa.desc(AiTool.created_at)).limit(limit + 1).offset(offset)
         )
         rows = result.all()
-        return rows[:limit], len(rows) > limit
+        return rows[:limit], len(rows) > limit, total
 
     async def get_tool(self, name: str) -> AiTool | None:
         result = await self._session.exec(select(AiTool).where(AiTool.name == name))

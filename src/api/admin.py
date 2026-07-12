@@ -373,11 +373,11 @@ async def list_tools(
     offset: int = Query(0, ge=0),
     store: ToolCatalogStore = Depends(get_tool_catalog_store_dep),
 ) -> ToolPage:
-    rows, has_more = await store.list_tools(
+    rows, has_more, total = await store.list_tools(
         domain_id=domain_id, search=search, limit=limit, offset=offset
     )
     items = [ToolSummary.model_validate(row, from_attributes=True) for row in rows]
-    return ToolPage(items=items, has_more=has_more)
+    return ToolPage(items=items, has_more=has_more, total=total)
 
 
 @router.get("/tools/{name}", response_model=ToolDetail)

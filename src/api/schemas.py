@@ -289,6 +289,7 @@ class ToolDetail(ToolSummary):
 class ToolPage(BaseModel):
     items: list[ToolSummary]
     has_more: bool
+    total: int
 
 
 class ToolDomainSummary(BaseModel):

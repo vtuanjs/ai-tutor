@@ -280,6 +280,7 @@ export interface ToolDetail extends ToolSummary {
 export interface ToolPage {
   items: ToolSummary[];
   has_more: boolean;
+  total: number;
 }
 
 export interface ToolDomainSummary {

@@ -17,6 +17,7 @@ interface Filters {
 export function useTools() {
   const [items, setItems] = useState<ToolSummary[]>([]);
   const [hasMore, setHasMore] = useState(false);
+  const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [offset, setOffset] = useState(0);
@@ -32,6 +33,7 @@ export function useTools() {
       const page = await getJSON<ToolPage>(`/admin/tools?${params.toString()}`);
       setItems(page.items);
       setHasMore(page.has_more);
+      setTotal(page.total);
     } catch (err) {
       setError(String(err));
     } finally {
@@ -56,6 +58,7 @@ export function useTools() {
   return {
     items,
     hasMore,
+    total,
     loading,
     error,
     offset,

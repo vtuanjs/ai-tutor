@@ -15,6 +15,7 @@ export default function ToolsTab() {
   const {
     items,
     hasMore,
+    total,
     loading,
     error,
     offset,
@@ -82,6 +83,7 @@ export default function ToolsTab() {
           pageSize,
           hasMore,
           itemCount: items.length,
+          total,
           onPageChange: goToPage,
         }}
         onRow={(record) => ({

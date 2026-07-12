@@ -181,19 +181,22 @@ function ResizableTitle({
 }
 
 // Cursor pagination for endpoints that only return `{items, has_more}` with
-// no total count (every admin list endpoint in ai_tutor.api.admin). AntD's
+// no total count (most admin list endpoints in ai_tutor.api.admin). AntD's
 // <Pagination> needs *some* total to render page numbers, so we feed it a
 // lower-bound estimate that's always consistent with `hasMore`: exactly
 // `offset + items.length` on the last page, or one page further than the
 // current one otherwise — enough to keep Next enabled and the page count
 // accurate as the user pages forward, without ever claiming a page exists
-// past what the backend has confirmed.
+// past what the backend has confirmed. When the endpoint does return an
+// exact `total` (e.g. `/admin/tools`), pass it and skip the estimate/"of
+// many" entirely.
 export interface BaseTablePaging {
   offset: number;
   pageSize: number;
   hasMore: boolean;
   itemCount: number;
   onPageChange: (page: number) => void;
+  total?: number;
 }
 
 interface BaseTableProps<T extends object> extends Omit<TableProps<T>, "pagination"> {
@@ -229,9 +232,8 @@ export default function BaseTable<T extends object>({
 }: BaseTableProps<T>) {
   const currentPage = paging ? Math.floor(paging.offset / paging.pageSize) + 1 : undefined;
   const estimatedTotal = paging
-    ? paging.hasMore
-      ? paging.offset + paging.pageSize + 1
-      : paging.offset + paging.itemCount
+    ? (paging.total ??
+      (paging.hasMore ? paging.offset + paging.pageSize + 1 : paging.offset + paging.itemCount))
     : undefined;
 
   // Per-column resized widths, keyed by columnKey — seeded lazily from each
@@ -364,7 +366,7 @@ export default function BaseTable<T extends object>({
             total={estimatedTotal}
             showSizeChanger={false}
             showTotal={(_, range) =>
-              paging.hasMore
+              paging.total == null && paging.hasMore
                 ? `${range[0]}-${range[1]} of many`
                 : `${range[0]}-${range[1]} of ${estimatedTotal}`
             }

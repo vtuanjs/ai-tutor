@@ -310,11 +310,12 @@ class ToolCatalogStore(Protocol):
         search: str | None = None,
         limit: int,
         offset: int,
-    ) -> tuple[Sequence[AiTool], bool]:
+    ) -> tuple[Sequence[AiTool], bool, int]:
         """Paginated, filterable browse of the whole catalog for `/admin`'s
         Tools list — distinct from `retrieve` (domain-filtered, embedding-
         ranked, names only). `search` matches `name`/`description`
-        case-insensitively. Newest first."""
+        case-insensitively. Newest first. Returns `(rows, has_more, total)`,
+        `total` being the full filtered count regardless of `limit`/`offset`."""
         ...
 
     async def get_tool(self, name: str) -> AiTool | None: ...
