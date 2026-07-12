@@ -273,12 +273,12 @@
         },
         {
           "topic": "regression suites in CI",
-          "status": "partial",
-          "action": "implement_now",
-          "completed": "2026-07-04",
-          "evidence": "The check_thresholds() gate itself is intact: evals/runner.py compares summarize()'s per-criterion means against CRITERION_THRESHOLDS and `just eval`'s main() still exits non-zero on a threshold or case failure. But the CI wiring described here (a separate `eval` job running post-merge/nightly/on-dispatch) was removed 2026-07-09 (commit 51c0e14, 'remove eval job from CI workflow'). .github/workflows/ci.yml is now 24 lines — only the `test` job (pytest+ruff+format, no keys/network) on push/PR.",
-          "gap": "No automated regression gate runs the golden set against any model — cloud or Ollama — on any cadence anymore. The only way the golden set runs today is manually (`just eval`) or via the newer admin-triggered Celery path (POST /admin/evals/runs, one task per case via evals/tasks.py + `just eval-worker`, idempotent per (run_id, case_id), self-finalizing, with startup reconciliation for stale runs) — but that's operator-initiated against a model an admin picks, not a merge gate.",
-          "reason": "Re-adding at least an Ollama-only scheduled/post-merge eval job (as existed 2026-07-04 through 2026-07-08) is the natural first step; a cloud-provider secret for CI spend is the next lever after that.",
+          "status": "have",
+          "action": "done",
+          "completed": "2026-07-12",
+          "evidence": ".github/workflows/ci.yml: `test` job (pytest+ruff+format, no keys/network) on every push+PR, plus a restored `eval` job (post-merge to main, nightly cron, manual dispatch) running `just sync-tools`/`just sync-examples` then `just eval` against whichever provider secrets are populated — unset ones fall through the chain to Ollama Cloud via OLLAMA_API_KEY, same cloud-first-with-free-fallback shape as production. Gated on evals/runner.py's check_thresholds() against CRITERION_THRESHOLDS; exits non-zero on a threshold or case failure.",
+          "gap": "This job existed 2026-07-04 through 2026-07-08, was removed 2026-07-09 (commit 51c0e14), and was restored 2026-07-12 after this checklist's refresh flagged the removal as the biggest_gap — worth watching that it doesn't get dropped again without a replacement. Thresholds are still a first-pass estimate pending a longer run history; whether any cloud-provider secret is actually populated in this repo's GitHub Actions secrets store (as opposed to falling through to Ollama) hasn't been verified from within this session.",
+          "reason": "Re-added as the top-priority fix identified by the 2026-07-12 refresh — restores automated regression protection against a provider/prompt-quality regression reaching main.",
           "refreshed": "2026-07-12"
         },
         {
@@ -580,9 +580,8 @@
           "topic": "vendor lock-in",
           "status": "have",
           "action": "done",
-          "evidence": "Gateway makes provider/model a config value; prompts/data/tools all in own repo; ai_gateway extractable as a standalone package. The regression eval suite (golden set + check_thresholds()) is still in place and runnable on demand (`just eval`, or admin-triggered via POST /admin/evals/runs) — the actual anti-lock-in asset (a portable, provider-agnostic quality bar) is intact.",
-          "gap": "That eval suite is no longer wired into CI as an automatic gate (see section 5 'regression suites in CI' — removed 2026-07-09), so a provider swap's quality impact is only caught if someone remembers to run it, not automatically.",
-          "reason": "The architectural anti-lock-in property (config-driven provider/model) doesn't depend on CI wiring, so this stays 'have/done'; the CI gap is tracked precisely in section 5, not duplicated here.",
+          "evidence": "Gateway makes provider/model a config value; prompts/data/tools all in own repo; ai_gateway extractable as a standalone package. The regression eval suite (golden set + check_thresholds()) is in place and both runnable on demand (`just eval`, or admin-triggered via POST /admin/evals/runs) and, as of 2026-07-12, gated in CI again (see section 5 'regression suites in CI' — a provider/prompt regression is caught automatically post-merge/nightly, not just on manual run).",
+          "reason": "No remaining gap for this item — the CI wiring dip (removed 2026-07-09, restored 2026-07-12) is tracked in section 5, not duplicated here.",
           "refreshed": "2026-07-12"
         },
         {
@@ -613,18 +612,18 @@
     "counts": {
       "total_items": 76,
       "by_status": {
-        "have": 27,
-        "partial": 14,
+        "have": 28,
+        "partial": 13,
         "missing": 29,
         "knowledge": 6
       },
       "by_action": {
-        "done": 30,
-        "implement_now": 9,
+        "done": 31,
+        "implement_now": 8,
         "delay": 32,
         "not_applicable": 5
       },
-      "refreshed": "2026-07-12: +2 new items (admin-driven eval execution & dataset management; circuit-breaker & cache operability), both have/done. Status/action moves: 'regression suites in CI' have/done -> partial/implement_now (CI eval job removed 2026-07-09); 'semantic caching' partial/delay -> have/done; 'the 4 pillars of LLM metrics' partial/implement_now -> have/done; 'cost per request math' partial/implement_now -> have/done."
+      "refreshed": "2026-07-12: +2 new items (admin-driven eval execution & dataset management; circuit-breaker & cache operability), both have/done. Status/action moves: 'semantic caching' partial/delay -> have/done; 'the 4 pillars of LLM metrics' partial/implement_now -> have/done; 'cost per request math' partial/implement_now -> have/done. 'regression suites in CI' round-tripped same day: have/done -> partial/implement_now when the audit found the CI eval job removed (2026-07-09), then back to have/done once the job was restored in .github/workflows/ci.yml later the same session."
     },
     "strengths": [
       "Gateway resilience (circuit breaker, retry, fallback chains, keyless-skip) and config-driven model routing are genuinely done and tested",
@@ -651,7 +650,7 @@
       "Tool-loop streaming: AIGateway.stream() grew tools=/tool_choice= and a StreamChunk return type (text deltas plus a trailing tool_calls marker reconstructed from AIMessageChunk.tool_call_chunks accumulation); TutorFlow.chat_reply's tool loop now streams the common 'domain tool ran, model composes the answer' turn via a new _stream_round helper, buffering only round 0 and any round after escalation ran (where a forced/repaired reply could still discard what was shown); tests in test_gateway.py, test_tool_loop.py (2026-07-08)",
       "Admin operability grew substantially: eval runs + dataset import/export triggerable from /admin (Celery-backed, idempotent per-case), circuit-breaker reset + KV/semantic cache inspection-and-clear endpoints, trace archival to Parquet (ADR 0010) with a verified-export-then-grace-window-drop design — all self-scheduled via one shared JobCheckpointStore claim mechanism (2026-07-12)"
     ],
-    "biggest_gap": "The CI `eval` job (golden-set regression gate) was removed 2026-07-09 (commit 51c0e14) — no automated check runs the golden set against any model on any cadence anymore; a provider/prompt-quality regression can now reach `main` undetected unless someone runs `just eval` or an admin-triggered run by hand. Re-adding at least an Ollama-only scheduled job is the most impactful single fix available. Secondary, unchanged gaps: no eval-measured before/after TTFT comparison for the streamed tool-loop path; per-task max_tokens values are still untuned (all None); no alerting on top of the now-existing /admin Dashboard tab.",
+    "biggest_gap": "RESOLVED 2026-07-12 (same session as this refresh): the CI `eval` job, removed 2026-07-09 (commit 51c0e14), was restored in .github/workflows/ci.yml — post-merge/nightly/manual-dispatch golden-set run gated on check_thresholds(). Remaining gaps, in priority order: no eval-measured before/after TTFT comparison for the streamed tool-loop path; per-task max_tokens values are still untuned (all None); no alerting on top of the now-existing /admin Dashboard/CircuitBreakers data; whether the restored eval job actually has any cloud-provider secret populated (vs. falling through to Ollama every run) hasn't been verified.",
     "recommended_order": [
       "1. DONE 2026-07-04 — eval runner + LLM-as-judge + 15-case golden set (`just eval`, tests in test_evals.py)",
       "2. DONE 2026-07-04 — token usage + cost per request + TTFT/TTLT in CallEvent (ai_gateway/pricing.py, gateway.py chat()/stream(); tests in test_gateway_hooks.py)",
@@ -672,8 +671,8 @@
       "17. DONE 2026-07-08 — tool-loop streaming: AIGateway.stream(tools=..., tool_choice=...) yields StreamChunk with a trailing tool_calls marker (gateway.py, tests in test_gateway.py); TutorFlow._stream_round streams every tool-loop round after round 0 (and the round-budget-exhausted tail) once escalation hasn't run this turn, buffering only where a forced/repaired reply could still discard what was already shown to the client (tests in test_tool_loop.py).",
       "18. DONE 2026-07-12 — Langfuse fully replaced by in-app OpenTelemetry (ADR 0008): observability/otel.py + PostgresSpanProcessor write trace_spans/trace_scores/trace_sessions; /admin gained Sessions and Spans tabs (full span/score waterfall, flat cross-session list); a two-phase archiver (observability/archive.py, `just archive-traces`, ADR 0010) exports aged day-partitions to Parquet in RustFS via DuckDB before a grace-windowed drop; observability/daily_stats.py (`just daily-stats`) precomputes a daily rollup (cost/tokens/threads/sessions, per-provider:model breakdown) consumed by /admin's new Dashboard tab (GET /admin/stats). All self-scheduled via a shared JobCheckpointStore two-phase-claim mechanism + Celery Beat + FastAPI lifespan catch-up checks.",
       "19. DONE 2026-07-12 — admin operability grew independently of the tracing migration: admin-triggered eval runs (Celery, POST /admin/evals/runs, `just eval-worker`) + dataset import/export (evals/dataset_io.py) + a criteria catalog (`just sync-criteria`); circuit-breaker inspect/reset and KV-cache/semantic-cache inspect-and-clear endpoints under /admin/ai-gateway/*; semantic caching (ai_gateway.cache.SemanticCache) confirmed fully live, not a placeholder, backing Escalation (ADR 0003).",
-      "20. REVERTED 2026-07-09 (commit 51c0e14) — the CI eval job (item 7) was removed; only the pytest+ruff `test` job remains in .github/workflows/ci.yml. This is the current biggest_gap — re-adding an automated golden-set regression gate (even Ollama-only, as it originally was) is the top remaining lever.",
-      "Next candidates: re-add a CI-gated eval job (item 20, now the top priority); tune the untuned per-task max_tokens values via `just eval`; measure the actual TTFT delta the tool-loop streaming produces; wire alerting on top of /admin's Dashboard/CircuitBreakers data (no external dependency needed now that everything lives in Postgres); decide whether the tutor-facing Sidebar should regain a health/circuit-state indicator now that it's been removed (commit c78031a, 2026-07-12).",
+      "20. REVERTED 2026-07-09 (commit 51c0e14), RE-DONE 2026-07-12 — the CI eval job (item 7) was removed, flagged as this checklist's biggest_gap by the same-day refresh, then restored in .github/workflows/ci.yml (post-merge/nightly/dispatch, gated on check_thresholds()) within the same session.",
+      "Next candidates: verify a real cloud-provider secret is populated for the restored eval job (item 20) rather than it silently falling through to Ollama every run; tune the untuned per-task max_tokens values via `just eval`; measure the actual TTFT delta the tool-loop streaming produces; wire alerting on top of /admin's Dashboard/CircuitBreakers data (no external dependency needed now that everything lives in Postgres); decide whether the tutor-facing Sidebar should regain a health/circuit-state indicator now that it's been removed (commit c78031a, 2026-07-12).",
       "Defer as a block: all of RAG (section 3) until a course-material corpus is a product decision; all traffic-dependent ops (A/B, drift, canary, feedback, incident playbook) until real users; all fine-tuning (section 9) until volume + eval infrastructure exist"
     ]
   }
