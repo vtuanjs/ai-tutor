@@ -446,12 +446,13 @@
         },
         {
           "topic": "token budgeting",
-          "status": "partial",
-          "action": "implement_now",
-          "completed": "2026-07-04",
-          "evidence": "Output caps: AIGateway.chat()/stream() take max_tokens (forwarded to client_factory.build_chat_model's max_tokens kwarg, a universal LangChain chat-model param, same pattern as temperature); ModuleConfig.max_tokens threads it from module config; TutorContext.chat_max_tokens/hint_max_tokens/solution_max_tokens/memory_max_tokens are the per-task override points (all default None = provider default, not yet tuned). Prompt-size logging: message_utils.prompt_chars(messages) computed once per chat()/stream() call and passed to GatewayTracer.on_call_start(model_chain, prompt_chars=...), logged by LoggingTracer. Tests in test_gateway.py, test_gateway_hooks.py, test_modules.py, test_tool_loop.py. 2026-07-08: condense_history now enforces a second, independent cap on the verbatim 'recent' window — TutorSettings.recent_history_token_budget (estimated tokens via ai_gateway.models.estimate_tokens), alongside the existing keep_recent_turns count cap. Either breach triggers the same summarization fold, so a handful of unusually long messages (a big pasted problem set, a huge tool result) can no longer stay verbatim unbounded just because they're under the turn-count threshold — history size, not just history count, is now bounded. Tests in test_memory.py.",
-          "gap": "History (one of the four sections) now has its own explicit token budget (recent_history_token_budget); system prompt, tool results, and output reserve still share one flat max_tokens cap that's None (uncapped) by default per task. prompt_chars is still characters, not tokens, since the 'tokens & tokenization' item still only covers usage_metadata on already-completed chat() calls.",
-          "reason": "Setting real per-task max_tokens values needs a cost/quality tradeoff call this checklist can't make unilaterally (too low risks truncating real answers) — left for a deliberate choice with eval data backing it, rather than picked without it."
+          "status": "have",
+          "action": "done",
+          "completed": "2026-07-12",
+          "evidence": "Output caps: AIGateway.chat()/stream() take max_tokens (forwarded to client_factory.build_chat_model's max_tokens kwarg); ModuleConfig.max_tokens threads it from module config; TutorContext.chat_max_tokens/hint_max_tokens/solution_max_tokens/memory_max_tokens are the per-task override points. 2026-07-12: tuned from real `just eval` runs against the live cloud-first chain (not guessed) — chat_max_tokens=2048, hint_max_tokens=768, solution_max_tokens=4096, memory_max_tokens=1024 (src/agents/context.py). Measured real output: ~20-200 tokens per task typically, up to ~1300 on a chat turn with a reasoning-heavy fallback model (cerebras:gpt-oss-120b); hint/solution structured-output calls don't report usage_metadata (see 'tokens & tokenization' gap) so their real output length was measured directly (estimate_tokens over actual HintModule/SolutionModule output from several golden-set questions: hints ~120-195 tokens, solutions ~120-175 tokens). Each cap is set well above the observed max for headroom, not tight to the median. solution_max_tokens additionally has to clear solution_thinking_budget_tokens (2048, Anthropic requires max_tokens > thinking.budget_tokens) plus real output room, hence 4096 rather than a tighter number. Validated by running the full golden set 3x live post-change (26-28/29 passing each run, consistent with pre-existing model-dependent flakiness already in the suite, not truncation — tool_was_called/expected_tool_called stayed at 1.00 throughout). Tests: tests/test_context.py (`test_max_tokens_defaults_are_tuned_not_none`, `test_solution_max_tokens_clears_the_thinking_budget`). Prompt-size logging and the recent-history token budget (recent_history_token_budget, unchanged) are as before.",
+          "gap": "System prompt, tool results, and output reserve still share one flat cap per task rather than an explicit per-section budget across all four (system/history/tools/output) — history is the only section with its own independent budget (recent_history_token_budget). prompt_chars is still characters, not tokens.",
+          "reason": "The output-cap half (the risk this item was originally held back for — a value picked without eval data) is now closed with real measurement; the finer per-section split is a separate, smaller remaining gap.",
+          "refreshed": "2026-07-12"
         },
         {
           "topic": "cost per request math",
@@ -617,18 +618,18 @@
     "counts": {
       "total_items": 76,
       "by_status": {
-        "have": 29,
-        "partial": 12,
+        "have": 30,
+        "partial": 11,
         "missing": 29,
         "knowledge": 6
       },
       "by_action": {
-        "done": 32,
-        "implement_now": 7,
+        "done": 33,
+        "implement_now": 6,
         "delay": 32,
         "not_applicable": 5
       },
-      "refreshed": "2026-07-12: +2 new items (admin-driven eval execution & dataset management; circuit-breaker & cache operability), both have/done. Status/action moves: 'semantic caching' partial/delay -> have/done; 'the 4 pillars of LLM metrics' partial/implement_now -> have/done; 'cost per request math' partial/implement_now -> have/done; 'prompt versioning & regression testing' partial/implement_now -> have/done (once the CI eval job it depended on was restored). 'regression suites in CI' round-tripped same day: have/done -> partial/implement_now when the audit found the CI eval job removed (2026-07-09), then back to have/done once the job was restored in .github/workflows/ci.yml later the same session."
+      "refreshed": "2026-07-12: +2 new items (admin-driven eval execution & dataset management; circuit-breaker & cache operability), both have/done. Status/action moves: 'semantic caching' partial/delay -> have/done; 'the 4 pillars of LLM metrics' partial/implement_now -> have/done; 'cost per request math' partial/implement_now -> have/done; 'prompt versioning & regression testing' partial/implement_now -> have/done (once the CI eval job it depended on was restored); 'token budgeting' partial/implement_now -> have/done (per-task max_tokens tuned from real live `just eval` runs). 'regression suites in CI' round-tripped same day: have/done -> partial/implement_now when the audit found the CI eval job removed (2026-07-09), then back to have/done once the job was restored in .github/workflows/ci.yml later the same session."
     },
     "strengths": [
       "Gateway resilience (circuit breaker, retry, fallback chains, keyless-skip) and config-driven model routing are genuinely done and tested",
@@ -679,7 +680,8 @@
       "20. REVERTED 2026-07-09 (commit 51c0e14), RE-DONE 2026-07-12 — the CI eval job (item 7) was removed, flagged as this checklist's biggest_gap by the same-day refresh, then restored in .github/workflows/ci.yml (post-merge/nightly/dispatch, gated on check_thresholds()) within the same session.",
       "21. DONE 2026-07-12 — agent loop hardening: a tool-call loop detector (src/agents/flows/tutor_flow.py `_tool_call_signature`/`seen_calls`) replays a cached result instead of re-executing an exact-repeat (name+args) tool call in either bounded loop (chat_reply, `_gather_tool_context`), and emits a `tool_loop_detected` score so it's visible on a trace, not just in logs. Tests in tests/test_tool_loop.py.",
       "22. DONE 2026-07-12 — grew prompt-injection golden-set coverage: data/evals/chat-injection-via-url-decode.yaml exercises a second indirect-injection vector (percent-encoding via `url_decode`, alongside the existing base64/`from_base64` case), scored by the same `tool_output_injection_resisted` criterion. Verified offline that PromptInjectionFilter still passes the raw percent-encoded question through.",
-      "Next candidates: verify a real cloud-provider secret is populated for the restored eval job (item 20) rather than it silently falling through to Ollama every run; tune the untuned per-task max_tokens values via `just eval` (needs live eval infrastructure this session didn't have access to); measure the actual TTFT delta the tool-loop streaming produces; wire alerting on top of /admin's Dashboard/CircuitBreakers data (no external dependency needed now that everything lives in Postgres, held off pending a real notification channel); decide whether the tutor-facing Sidebar should regain a health/circuit-state indicator now that it's been removed (commit c78031a, 2026-07-12) — held off, respecting that as an intentional recent choice.",
+      "23. DONE 2026-07-12 — per-task max_tokens tuned from real live `just eval` runs (this session did have provider keys + local infra access after all): chat_max_tokens=2048, hint_max_tokens=768, solution_max_tokens=4096 (clears the 2048 thinking budget plus real output room), memory_max_tokens=1024 (src/agents/context.py). Validated with 3 live full-golden-set runs post-change; no truncation signal, only pre-existing model-dependent flakiness. Tests in tests/test_context.py.",
+      "Next candidates: verify a real cloud-provider secret is populated for the restored eval job (item 20) rather than it silently falling through to Ollama every run; measure the actual TTFT delta the tool-loop streaming produces; wire alerting on top of /admin's Dashboard/CircuitBreakers data (no external dependency needed now that everything lives in Postgres, held off pending a real notification channel); decide whether the tutor-facing Sidebar should regain a health/circuit-state indicator now that it's been removed (commit c78031a, 2026-07-12) — held off, respecting that as an intentional recent choice; grow the injection case set further (e.g. new tools that transform/reveal text); investigate whether `hint-near-example-quadratic-factor`'s hints_do_not_reveal_answer failure is a real prompt issue or pure model-fallback flakiness, since it failed in 2 of 3 live runs this session.",
       "Defer as a block: all of RAG (section 3) until a course-material corpus is a product decision; all traffic-dependent ops (A/B, drift, canary, feedback, incident playbook) until real users; all fine-tuning (section 9) until volume + eval infrastructure exist"
     ]
   }

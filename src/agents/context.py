@@ -95,10 +95,22 @@ class TutorContext(BaseModel):
     memory_temperature: float = 0.0
 
     # Output-length caps, per task. None -> provider default (uncapped).
-    chat_max_tokens: int | None = None
-    hint_max_tokens: int | None = None
-    solution_max_tokens: int | None = None
-    memory_max_tokens: int | None = None
+    # Tuned 2026-07-12 from real `just eval` runs against the live cloud-first
+    # chain (see docs/checklist.json "token budgeting"): observed real output
+    # was ~20-200 tokens per task in the common case, with occasional
+    # reasoning-heavy models (e.g. cerebras:gpt-oss-120b) producing up to
+    # ~1300 output tokens on a chat turn. Each cap below is set well above
+    # the observed max for headroom on a harder question, not tight to the
+    # median, since truncating a real answer is worse than an occasionally
+    # generous cap.
+    chat_max_tokens: int | None = 2048
+    hint_max_tokens: int | None = 768
+    # solution_thinking defaults to True with a 2048-token thinking budget
+    # (below) — Anthropic requires max_tokens > thinking.budget_tokens, so
+    # this must clear that plus real room for the structured solution output
+    # itself (observed ~130-180 tokens), not just the output alone.
+    solution_max_tokens: int | None = 4096
+    memory_max_tokens: int | None = 1024
 
     # Extended/deliberate reasoning (ai_gateway.thinking) — worked solutions
     # benefit from deliberate multi-step reasoning; a no-op on models with no
