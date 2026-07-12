@@ -19,6 +19,7 @@ from evals.runner import (
     GOLDEN_SET,
     EvalResult,
     check_thresholds,
+    cost_latency_distribution,
     failure_taxonomy,
     run_golden_set,
     select_cases,
@@ -75,6 +76,17 @@ def main() -> None:
         print(
             f"\nSteps per tool-using task: mean={steps['mean']:.1f} "
             f"median={steps['median']:.1f} max={int(steps['max'])} (n={int(steps['count'])})"
+        )
+    if cost_latency := cost_latency_distribution(results):
+        cost_part = (
+            f", cost mean=${cost_latency['cost_mean_usd']:.6f} total=${cost_latency['cost_total_usd']:.4f}"
+            if "cost_mean_usd" in cost_latency
+            else ""
+        )
+        print(
+            f"Per-round latency: mean={cost_latency['latency_mean_ms']:.0f}ms "
+            f"max={cost_latency['latency_max_ms']:.0f}ms (n={int(cost_latency['rounds'])})"
+            + cost_part
         )
     if taxonomy := failure_taxonomy(results):
         print("\nFailures by category:")

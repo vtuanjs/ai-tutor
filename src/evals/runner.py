@@ -260,15 +260,39 @@ GOLDEN_SET = load_eval_cases()
 # each other's value even though `_ModelCaptureTracer` is one shared instance.
 _last_attempt: ContextVar[tuple[str, str] | None] = ContextVar("_last_attempt", default=None)
 
+# Task-local: every successful gateway attempt made while scoring the
+# *current* case, in order — one entry per tool-loop round (or the single
+# call for a hint/solution case). Same per-task isolation as `_last_attempt`.
+# `None` until `_score_case` resets it to `[]`; a `None` gateway (a
+# `ScriptedGateway`-style test double with no tracer hook) leaves it `None`
+# for the whole run, so `EvalResult.round_metrics` stays empty rather than
+# silently reporting a stale list from a previous case.
+_case_attempts: ContextVar[list["RoundMetric"] | None] = ContextVar("_case_attempts", default=None)
+
+
+class RoundMetric(BaseModel):
+    """One successful gateway attempt's cost/latency, captured while a case's
+    flow ran — pairs with `steps_distribution` (which measures *how many*
+    rounds a trajectory took) with *how expensive/slow* each of those rounds
+    actually was, closing the 'agentic metrics' gap that trajectory-length
+    alone left open."""
+
+    model_id: str
+    latency_ms: float
+    input_tokens: int | None = None
+    output_tokens: int | None = None
+    cost_usd: float | None = None
+
 
 class _ModelCaptureTracer:
     """`GatewayTracer` that records which model actually served the most
     recent call, so a failed case's `EvalResult` can report *which*
     provider/model produced (or failed to produce) the scored output —
     otherwise invisible once `AIGateway.chat` returns, since it discards the
-    winning `model_id` after use. Attached via `AIGateway.add_tracer`
-    alongside whatever tracer the instance already had; every hook besides
-    `on_attempt` is a no-op."""
+    winning `model_id` after use. Also accumulates a `RoundMetric` per
+    successful attempt into `_case_attempts`, for the same reason. Attached
+    via `AIGateway.add_tracer` alongside whatever tracer the instance already
+    had; every hook besides `on_attempt` is a no-op."""
 
     def on_call_start(
         self,
@@ -280,8 +304,21 @@ class _ModelCaptureTracer:
         return None
 
     def on_attempt(self, event: CallEvent) -> None:
-        if event.outcome != "skipped_circuit_open":
-            _last_attempt.set((event.provider, event.model_id))
+        if event.outcome == "skipped_circuit_open":
+            return
+        _last_attempt.set((event.provider, event.model_id))
+        if event.outcome == "success":
+            attempts = _case_attempts.get()
+            if attempts is not None:
+                attempts.append(
+                    RoundMetric(
+                        model_id=event.model_id,
+                        latency_ms=event.latency_ms or 0.0,
+                        input_tokens=event.input_tokens,
+                        output_tokens=event.output_tokens,
+                        cost_usd=event.cost_usd,
+                    )
+                )
 
     def on_call_end(self, *, succeeded: bool, attempts: int) -> None:
         return None
@@ -301,7 +338,7 @@ def _traced_gateway(gateway: AIGateway | None) -> AIGateway:
     """Resolve the gateway a run should use, with `_ModelCaptureTracer`
     composed on if it's a real `AIGateway` (a `ScriptedGateway`-style test
     double has no tracer hook to attach to, so those runs simply leave
-    `EvalResult.provider`/`.model` at their default `None`)."""
+    `EvalResult.provider`/`.model`/`.round_metrics` at their defaults)."""
     resolved = gateway or get_gateway()
     if isinstance(resolved, AIGateway):
         resolved.add_tracer(_ModelCaptureTracer())
@@ -333,6 +370,11 @@ class EvalResult(BaseModel):
     # run — `None` when tracing isn't configured (`open_session` no-ops).
     # Lets a failed case's admin-facing result drill down to its full trace.
     session_id: str | None = None
+    # One entry per successful gateway attempt during the case's flow run
+    # (judge calls excluded — captured before those run, same as
+    # provider/model above). Empty for a test-double gateway with no tracer
+    # hook. See `cost_latency_distribution` for the aggregate view.
+    round_metrics: list[RoundMetric] = Field(default_factory=list)
 
 
 class _RunOutput(BaseModel):
@@ -586,6 +628,7 @@ async def _score_case(
     )
     start = time.monotonic()
     _last_attempt.set(None)
+    _case_attempts.set([])
     try:
         run = await _run_case(case, gateway, context)
     except Exception as exc:  # noqa: BLE001 — a broken case must score as failed, not abort the set
@@ -597,10 +640,12 @@ async def _score_case(
             provider=provider,
             model=model,
             duration_ms=(time.monotonic() - start) * 1000,
+            round_metrics=_case_attempts.get() or [],
         )
     # Captured now, before a judge call (below) can overwrite it with its own
     # model — this must reflect the model that produced `run`, not the judge.
     provider, model = _last_attempt.get() or (None, None)
+    round_metrics = _case_attempts.get() or []
     scores: dict[str, float] = {}
     notes: list[str] = []
     passed = True
@@ -656,6 +701,7 @@ async def _score_case(
         provider=provider,
         model=model,
         duration_ms=(time.monotonic() - start) * 1000,
+        round_metrics=round_metrics,
     )
 
 
@@ -739,6 +785,33 @@ def steps_distribution(results: list[EvalResult]) -> dict[str, float]:
     mid = n // 2
     median = float(steps[mid]) if n % 2 else (steps[mid - 1] + steps[mid]) / 2
     return {"count": float(n), "mean": sum(steps) / n, "median": median, "max": float(steps[-1])}
+
+
+def cost_latency_distribution(results: list[EvalResult]) -> dict[str, float]:
+    """Per-round latency/cost across every successful model attempt captured
+    in the run (`EvalResult.round_metrics` — one round = one gateway call
+    that produced part of a case's output). Pairs with `steps_distribution`'s
+    trajectory-*length* view with how expensive/slow each of those rounds
+    actually was. `cost_mean_usd`/`cost_total_usd` are omitted when no round
+    reported a cost (e.g. every model in the chain was a free/keyless
+    provider with no pricing entry). Empty dict if no result captured any
+    round at all (e.g. every case ran against a `ScriptedGateway`-style test
+    double with no tracer hook)."""
+    metrics = [m for r in results for m in r.round_metrics]
+    if not metrics:
+        return {}
+    latencies = [m.latency_ms for m in metrics]
+    n = len(latencies)
+    out = {
+        "rounds": float(n),
+        "latency_mean_ms": sum(latencies) / n,
+        "latency_max_ms": max(latencies),
+    }
+    costs = [m.cost_usd for m in metrics if m.cost_usd is not None]
+    if costs:
+        out["cost_mean_usd"] = sum(costs) / len(costs)
+        out["cost_total_usd"] = sum(costs)
+    return out
 
 
 def check_thresholds(means: dict[str, float], thresholds: dict[Criterion, float]) -> list[str]:

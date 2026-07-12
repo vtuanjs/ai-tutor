@@ -1,5 +1,6 @@
 """Tests for the golden-set eval runner and the LLM-as-judge module."""
 
+import pytest
 from langchain_core.messages import AIMessage
 
 from ai_gateway import GatewayError
@@ -8,8 +9,10 @@ from evals.runner import (
     CaseType,
     EvalCase,
     EvalResult,
+    RoundMetric,
     case_type,
     check_thresholds,
+    cost_latency_distribution,
     failure_taxonomy,
     run_golden_set,
     steps_distribution,
@@ -369,6 +372,61 @@ def test_steps_distribution_excludes_zero_step_cases():
 def test_steps_distribution_empty_when_no_case_used_a_tool():
     results = [EvalResult(case_id="a", passed=True, steps=0)]
     assert steps_distribution(results) == {}
+
+
+def test_cost_latency_distribution_aggregates_across_every_round():
+    results = [
+        EvalResult(
+            case_id="a",
+            passed=True,
+            round_metrics=[
+                RoundMetric(model_id="m1", latency_ms=100.0, cost_usd=0.001),
+                RoundMetric(model_id="m1", latency_ms=300.0, cost_usd=0.003),
+            ],
+        ),
+        EvalResult(
+            case_id="b",
+            passed=True,
+            round_metrics=[RoundMetric(model_id="m2", latency_ms=200.0, cost_usd=0.002)],
+        ),
+    ]
+    dist = cost_latency_distribution(results)
+    assert dist["rounds"] == 3.0
+    assert dist["latency_mean_ms"] == 200.0
+    assert dist["latency_max_ms"] == 300.0
+    assert dist["cost_mean_usd"] == 0.002
+    assert dist["cost_total_usd"] == pytest.approx(0.006)
+
+
+def test_cost_latency_distribution_omits_cost_when_no_round_has_one():
+    results = [
+        EvalResult(
+            case_id="a",
+            passed=True,
+            round_metrics=[RoundMetric(model_id="m1", latency_ms=50.0, cost_usd=None)],
+        )
+    ]
+    dist = cost_latency_distribution(results)
+    assert "cost_mean_usd" not in dist
+    assert "cost_total_usd" not in dist
+    assert dist["latency_mean_ms"] == 50.0
+
+
+def test_cost_latency_distribution_empty_when_no_round_captured():
+    results = [EvalResult(case_id="a", passed=True)]
+    assert cost_latency_distribution(results) == {}
+
+
+async def test_scripted_gateway_run_leaves_round_metrics_empty():
+    # ScriptedGateway is a test double, not a real AIGateway — _traced_gateway
+    # only attaches the round-capturing tracer to a real AIGateway, so a run
+    # against a stub leaves round_metrics empty rather than reporting stale
+    # or fabricated data.
+    gateway = ScriptedGateway(
+        [_NO_TOOL_NEEDED, HintOutput(hints=["Think about factoring.", "What sums to 5?"])]
+    )
+    result = await run_one(hint_case(["answer_not_in_hints"]), gateway)
+    assert result.round_metrics == []
 
 
 def test_failure_taxonomy_buckets_by_criterion_category():

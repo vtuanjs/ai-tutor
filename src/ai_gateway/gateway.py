@@ -236,7 +236,7 @@ class AIGateway:
 
             start = time.monotonic()
             try:
-                result = await self._invoke_with_retry(
+                result, raw_usage = await self._invoke_with_retry(
                     model_id,
                     messages,
                     temperature,
@@ -266,7 +266,15 @@ class AIGateway:
 
             await breaker.record_success()
             logger.info("AI call succeeded: model=%s", model_id)
-            input_tokens, output_tokens = usage_from_result(result)
+            # A schema call's `result` is the parsed Pydantic model, not an
+            # AIMessage — `raw_usage` carries the underlying AIMessage's
+            # usage_metadata instead (see `_invoke_with_retry`), since
+            # `usage_from_result` has nothing to read off the parsed object.
+            input_tokens, output_tokens = (
+                (raw_usage.get("input_tokens"), raw_usage.get("output_tokens"))
+                if raw_usage
+                else usage_from_result(result)
+            )
             self._tracer.on_attempt(
                 CallEvent(
                     model_id,
@@ -524,7 +532,17 @@ class AIGateway:
         thinking: bool = False,
         thinking_budget_tokens: int = DEFAULT_THINKING_BUDGET_TOKENS,
         max_tokens: int | None = None,
-    ) -> AIMessage | BaseModel:
+    ) -> tuple[AIMessage | BaseModel, dict[str, Any] | None]:
+        """Returns (result, raw_usage_metadata). `raw_usage_metadata` is only
+        ever populated for a `schema` call: LangChain's `with_structured_output`
+        normally discards the underlying `AIMessage` (and its `usage_metadata`)
+        once it parses the schema out, leaving `chat()` nothing to read cost
+        off (see `usage_from_result`'s docstring). Requesting `include_raw`
+        keeps that `AIMessage` around instead — its `usage_metadata` is
+        surfaced here so `chat()` can still cost/count a structured-output
+        call the same way it does a plain-text one. Plain/tool calls return
+        `raw_usage_metadata=None`; `usage_from_result(result)` already covers
+        those directly."""
         client: Any = self._client(
             model_id,
             temperature,
@@ -540,7 +558,9 @@ class AIGateway:
             )
         if schema is not None:
             method = structured_output_method(provider_enum)
-            client = client.with_structured_output(schema, **({"method": method} if method else {}))
+            client = client.with_structured_output(
+                schema, include_raw=True, **({"method": method} if method else {})
+            )
 
         cached_messages = apply_prompt_caching(wrap_tool_outputs(messages), provider_enum)
         call_kwargs = _with_gateway_provider_metadata(invoke_kwargs, provider)
@@ -548,20 +568,30 @@ class AIGateway:
         last_exc: Exception | None = None
         for attempt in range(self._settings.llm_max_retries + 1):
             try:
-                result = await client.ainvoke(cached_messages, **call_kwargs)
-                if schema is not None and not isinstance(result, schema):
-                    # Some providers' structured-output modes (e.g. Ollama's
-                    # forced "function_calling") can return None or a
-                    # malformed shape without raising when the model replies
-                    # without a tool call. Treat that as a failed attempt so
-                    # the retry/fallback loop below — and chat()'s model
-                    # fallback — kick in instead of a bad result silently
-                    # propagating as a "success".
-                    raise TypeError(
-                        f"Structured output call to {model_id} returned "
-                        f"{type(result).__name__}, expected {schema.__name__}"
-                    )
-                return result
+                raw_result = await client.ainvoke(cached_messages, **call_kwargs)
+                if schema is not None:
+                    # `include_raw=True` wraps the result as
+                    # {"raw": AIMessage, "parsed": schema|None, "parsing_error": ...}
+                    # and — unlike the non-include_raw mode — doesn't raise on
+                    # a parse failure, so the isinstance check below still has
+                    # to catch that case itself.
+                    parsed = raw_result.get("parsed") if isinstance(raw_result, dict) else None
+                    if not isinstance(parsed, schema):
+                        # Some providers' structured-output modes (e.g. Ollama's
+                        # forced "function_calling") can return None or a
+                        # malformed shape without raising when the model replies
+                        # without a tool call. Treat that as a failed attempt so
+                        # the retry/fallback loop below — and chat()'s model
+                        # fallback — kick in instead of a bad result silently
+                        # propagating as a "success".
+                        raise TypeError(
+                            f"Structured output call to {model_id} returned "
+                            f"{type(parsed).__name__}, expected {schema.__name__}"
+                        )
+                    raw_message = raw_result.get("raw")
+                    usage = getattr(raw_message, "usage_metadata", None)
+                    return parsed, (usage or None)
+                return raw_result, None
             except Exception as exc:  # noqa: BLE001 — classified below
                 last_exc = exc
                 if not is_transient(exc) or attempt == self._settings.llm_max_retries:

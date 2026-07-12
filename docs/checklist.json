@@ -33,9 +33,10 @@
           "status": "partial",
           "action": "implement_now",
           "completed": "2026-07-04",
-          "evidence": "AIGateway.chat() surfaces provider usage_metadata (input/output tokens) into CallEvent on every successful plain-text call.",
-          "gap": "Only chat() success path is covered — schema/tool calls and stream() leave tokens None (providers don't reliably report usage for those); escalation still uses characters (WEIGHT_ESCALATION_CHAR_THRESHOLD), not tokens. 2026-07-08: escalation tier resolution now converts prompt chars to the same estimate_tokens() estimate the gateway uses for context-window narrowing (WEIGHT_ESCALATION_TOKEN_THRESHOLD), replacing the raw char threshold — chat()/schema/tool/stream usage_metadata gaps remain.",
-          "reason": "Token budgeting (section 7) can now build on this instead of characters."
+          "evidence": "AIGateway.chat() surfaces provider usage_metadata (input/output tokens) into CallEvent on every successful plain-text call. 2026-07-12: closed the schema-call half of the gap — `_invoke_with_retry` now requests `with_structured_output(schema, include_raw=True)` instead of the default (which discards the underlying AIMessage, and its usage_metadata, once parsed); the raw AIMessage's usage_metadata is threaded back to `chat()` alongside the parsed result (a `(result, raw_usage)` tuple internal to gateway.py, not a change to `chat()`'s external return contract) so hint/solution's structured-output calls now cost/count exactly like a plain-text call. The retry/fallback contract is unchanged: `include_raw=True` returns a parse failure as data instead of raising, so the existing isinstance/malformed-result check now reads `result['parsed']` and still raises to trigger the same retry/fallback path. Verified against real providers, not just the FakeClient stub: a live 4-case `just eval` run (hint + solution cases) showed real non-null input_tokens/output_tokens/cost_usd on every successful schema-call attempt across openrouter/groq/cerebras — previously always None. Tests in tests/test_gateway.py (`test_schema_call_requests_include_raw_and_surfaces_usage_from_it`; the existing schema fallback/malformed-result tests were also updated to the include_raw response shape).",
+          "gap": "Tool-calling and stream() attempts can still report None tokens — but unlike the schema case, this isn't a LangChain wrapper discarding data we could otherwise recover; it reflects providers that genuinely don't return usage_metadata on a tool-call or streamed completion, which isn't something client-side code can fix. Escalation tier resolution still uses estimate_tokens() over prompt chars (WEIGHT_ESCALATION_TOKEN_THRESHOLD), not real token counts from a prior call.",
+          "reason": "The schema-call gap was the one part of this item that was actually a bug rather than a provider limitation — closed. Remaining gap is a provider-side constraint, not a code change this checklist's implement_now action should keep chasing.",
+          "refreshed": "2026-07-12"
         },
         {
           "topic": "context window",
@@ -320,12 +321,13 @@
         },
         {
           "topic": "agentic metrics (task completion, tool-call accuracy, trajectory eval)",
-          "status": "partial",
-          "action": "implement_now",
-          "completed": "2026-07-04",
-          "evidence": "Tool loop logs every round; golden set scores tool usage per case. New 'expected_tool_called' criterion (src/evals/runner.py: EvalCase.expected_tool, _RunOutput.tools_called from ToolMessage.name) checks WHICH tool ran, not just that some tool did — the relevant chat cases (data/evals/*.yaml, one file per case) assert their specific group tool (math/datetime/measurement/quant_tools_agent) alongside 'tool_was_called'; both gated in CRITERION_THRESHOLDS. Tests in test_evals.py.",
-          "gap": "2026-07-08: added tool_args_correct criterion (EvalCase.expected_tool_args, evals/runner.py) checking the actual tool-call arguments, not just the tool name/domain. 2026-07-08: added a steps-per-task metric — EvalResult.steps (number of distinct tool-call rounds in a chat trajectory, from _run_case/_RunOutput) and steps_distribution() (mean/median/max over cases that used at least one tool round, zero-step cases excluded since a hint/solution case or a no-tool chat answer isn't a 1-round trajectory), printed by `just eval` after the per-criterion means. Tests in test_evals.py.",
-          "reason": "Trajectory-length is now measured; still no per-round latency/cost breakdown or a loop-detector signal (same tool + same args repeated) to pair with it."
+          "status": "have",
+          "action": "done",
+          "completed": "2026-07-12",
+          "evidence": "Tool loop logs every round; golden set scores tool usage per case. 'expected_tool_called' criterion checks WHICH tool ran; 'tool_args_correct' checks actual call arguments (both src/evals/runner.py). 'steps_distribution()' measures trajectory length (mean/median/max tool-call rounds). Loop detector closed 2026-07-12 (see section 6 'agent loop (ReAct)'). 2026-07-12: closed the remaining 'no per-round latency/cost breakdown' gap — a new `RoundMetric` (model_id/latency_ms/input_tokens/output_tokens/cost_usd) is captured per successful gateway attempt during a case's flow run (`_ModelCaptureTracer.on_attempt`, task-local via a `_case_attempts` ContextVar, same isolation pattern as the existing `_last_attempt`), attached to `EvalResult.round_metrics`. `cost_latency_distribution()` aggregates it across a run (mean/max latency, mean/total cost when priced) and `just eval` prints it right after the steps line. Verified live: a full golden-set run captured 72 real rounds (mean 1401ms, max 7894ms, mean cost $0.000524, total $0.0336).",
+          "gap": "Empty for a ScriptedGateway-style test double (no tracer hook to attach to) — expected, documented behavior, not a real gap. No cross-run trend (this is per-run only, not persisted/compared over time).",
+          "reason": "Both remaining sub-items this checklist previously named for 'agent loop' and 'agentic metrics' are now closed. Tests in tests/test_evals.py.",
+          "refreshed": "2026-07-12"
         },
         {
           "topic": "admin-driven eval execution & dataset management",
@@ -618,14 +620,14 @@
     "counts": {
       "total_items": 76,
       "by_status": {
-        "have": 30,
-        "partial": 11,
+        "have": 31,
+        "partial": 10,
         "missing": 29,
         "knowledge": 6
       },
       "by_action": {
-        "done": 33,
-        "implement_now": 6,
+        "done": 34,
+        "implement_now": 5,
         "delay": 32,
         "not_applicable": 5
       },

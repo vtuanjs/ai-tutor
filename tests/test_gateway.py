@@ -55,6 +55,7 @@ class FakeClient:
         self.calls = 0
         self.last_messages = None
         self.structured_output_method: str | None = None
+        self.structured_output_include_raw: bool | None = None
         self._bound_schema: type[BaseModel] | None = None
         self.bound_tool_choice: str | None = None
 
@@ -67,7 +68,16 @@ class FakeClient:
         if self.returns_none:
             return None
         if self._bound_schema is not None:
-            return self.schema_reply or self._bound_schema.model_construct()
+            # Mirrors LangChain's `with_structured_output(..., include_raw=True)`
+            # shape: {"raw": AIMessage, "parsed": schema|None, "parsing_error": ...}
+            # — the gateway always requests include_raw so it can still read
+            # usage_metadata off the underlying AIMessage.
+            parsed = self.schema_reply or self._bound_schema.model_construct()
+            return {
+                "raw": AIMessage(content="", usage_metadata=self.usage_metadata),
+                "parsed": parsed,
+                "parsing_error": None,
+            }
         return AIMessage(content=self.reply, usage_metadata=self.usage_metadata)
 
     async def astream(self, messages, **kwargs):
@@ -82,6 +92,7 @@ class FakeClient:
 
     def with_structured_output(self, schema, **kwargs):
         self.structured_output_method = kwargs.get("method")
+        self.structured_output_include_raw = kwargs.get("include_raw")
         self._bound_schema = schema
         return self
 
@@ -575,6 +586,42 @@ async def test_schema_call_raises_when_every_model_returns_a_bad_result():
     gateway = make_gateway(clients)
     with pytest.raises(AllProvidersFailedError):
         await gateway.chat("hi", model_chain=["ollama:gpt-oss:20b-cloud"], schema=_SchemaOut)
+
+
+async def test_schema_call_requests_include_raw_and_surfaces_usage_from_it():
+    # with_structured_output(..., include_raw=False) (the default) discards
+    # the underlying AIMessage once it's parsed into the schema, taking its
+    # usage_metadata with it — include_raw=True keeps that AIMessage around
+    # so a schema call can still be costed/counted like a plain-text one.
+    client = FakeClient(
+        schema_reply=_SchemaOut(answer="42"),
+        usage_metadata={"input_tokens": 10, "output_tokens": 5, "total_tokens": 15},
+    )
+    clients = {"openai:gpt-4o-mini": client}
+    gateway = make_gateway(clients)
+    events = []
+
+    class _RecordingTracer:
+        def on_call_start(self, *a, **kw):
+            pass
+
+        def on_attempt(self, event):
+            events.append(event)
+
+        def on_call_end(self, *a, **kw):
+            pass
+
+        def on_cache_hit(self, *a, **kw):
+            pass
+
+    gateway._tracer = _RecordingTracer()
+    result = await gateway.chat("hi", model_chain=["openai:gpt-4o-mini"], schema=_SchemaOut)
+
+    assert result == _SchemaOut(answer="42")
+    assert client.structured_output_include_raw is True
+    success_event = next(e for e in events if e.outcome == "success")
+    assert success_event.input_tokens == 10
+    assert success_event.output_tokens == 5
 
 
 async def test_chat_forwards_thinking_to_client():
