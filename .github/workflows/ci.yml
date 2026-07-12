@@ -55,7 +55,6 @@ jobs:
       CEREBRAS_API_KEY: ${{ secrets.CEREBRAS_API_KEY }}
       SAMBANOVA_API_KEY: ${{ secrets.SAMBANOVA_API_KEY }}
       MISTRAL_API_KEY: ${{ secrets.MISTRAL_API_KEY }}
-      COHERE_API_KEY: ${{ secrets.COHERE_API_KEY }}
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
       CLOUDFLARE_API_KEY: ${{ secrets.CLOUDFLARE_API_KEY }}
       OLLAMA_API_URL: ${{ secrets.OLLAMA_API_URL }}
@@ -125,12 +124,12 @@ jobs:
       - run: docker compose -f local/docker-compose.yml up -d --wait postgres redis
       # `--extra huggingface` pulls in the in-process embedding model
       # (sentence-transformers) that sync-tools and Layer-2 routing need.
-      # `--extra anthropic/google/mistral/cohere` install those providers'
+      # `--extra anthropic/google/mistral` install those providers'
       # dedicated LangChain SDK packages — required whenever the matching
-      # secret (ANTHROPIC_API_KEY/GOOGLE_API_KEY/MISTRAL_API_KEY/COHERE_API_KEY,
-      # set above) is populated for real; every other provider in the chain
-      # is OpenAI-wire-format and needs no extra.
-      - run: uv sync --extra huggingface --extra anthropic --extra google --extra mistral --extra cohere
+      # secret (ANTHROPIC_API_KEY/GOOGLE_API_KEY/MISTRAL_API_KEY, set above)
+      # is populated for real; every other provider in the chain is
+      # OpenAI-wire-format and needs no extra.
+      - run: uv sync --extra huggingface --extra anthropic --extra google --extra mistral
       - run: just db-migrate
       # First-use download of the embedding weights (all-MiniLM-L6-v2) must run
       # online: the recipe defaults to HF_HUB_OFFLINE=1, which on a cold GHA

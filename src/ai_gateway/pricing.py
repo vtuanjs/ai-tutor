@@ -69,9 +69,6 @@ MODEL_PRICING_USD_PER_MILLION: dict[Model, tuple[float, float]] = {
     # comparison, which these entries use directly.
     Model.CLOUDFLARE_LLAMA_3_3_70B: (0.293, 2.253),
     Model.CLOUDFLARE_GPT_OSS_120B: (0.35, 0.75),
-    # Cohere's own published API pricing (https://cohere.com/pricing).
-    Model.COHERE_COMMAND_A: (2.50, 10.00),
-    Model.COHERE_COMMAND_R7B: (0.0375, 0.15),
 }
 
 

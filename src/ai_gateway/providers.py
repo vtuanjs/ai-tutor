@@ -32,11 +32,6 @@ class Provider(str, Enum):
     # ANTHROPIC/GOOGLE_GENAI above). "mistralai" is the exact `model_provider`
     # string `init_chat_model` expects for that integration.
     MISTRAL = "mistralai"
-    # Cohere's native LangChain integration (langchain-cohere) — reached
-    # directly, same shape as Provider.MISTRAL/ANTHROPIC/GOOGLE_GENAI above
-    # (own first-party LangChain package, not an OpenAI-wire remap). "cohere"
-    # is the exact `model_provider` string `init_chat_model` expects for it.
-    COHERE = "cohere"
     # Cloudflare Workers AI (https://developers.cloudflare.com/workers-ai) —
     # serverless GPU inference, reached via its OpenAI-compatible endpoint
     # (no native LangChain integration), same remap-onto-"openai" shape as

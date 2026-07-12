@@ -185,7 +185,7 @@ check-tool-domain domain question expect="" tries="5":
         {{ if expect != "" { "--expect=" + expect } else { "" } }} --tries "{{tries}}"
 
 sync-extra:
-    uv sync --extra huggingface --extra anthropic --extra google --extra mistral --extra cohere
+    uv sync --extra huggingface --extra anthropic --extra google --extra mistral
 
 # Rebuild both routing catalogs from the in-code registry/taxonomy: the
 # Rebuild the tool-router catalogs + their exemplar retrieval indexes

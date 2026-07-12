@@ -31,7 +31,6 @@ PROVIDER_KEY_FIELDS = {
     Provider.SAMBANOVA: "sambanova_api_key",
     Provider.MISTRAL: "mistral_api_key",
     Provider.CLOUDFLARE: "cloudflare_api_key",
-    Provider.COHERE: "cohere_api_key",
 }
 
 # Providers that speak the OpenAI wire format with no native LangChain
@@ -163,18 +162,12 @@ def structured_output_method(provider_enum: Provider | None) -> str | None:
     max_length=...)`, as in `HintOutput.hints`) with the same hard 400 on
     `response_format` — `"function_calling"` avoids emitting `response_format`
     at all, so those constraints never reach Cerebras' schema validator.
-    Cohere (native `langchain-cohere`, its own `"json_schema"` default) rejects
-    any numeric schema field carrying `minimum`/`maximum` (e.g. a Pydantic
-    `float = Field(ge=..., le=...)`, as in `RouterOutput.confidence`) with the
-    same hard 400 — `"function_calling"` sidesteps Cohere's schema validator
-    the same way it does for the providers above.
     """
     if provider_enum in (
         Provider.OLLAMA,
         Provider.GROQ,
         Provider.ALIBABA,
         Provider.CEREBRAS,
-        Provider.COHERE,
     ):
         return "function_calling"
     return None

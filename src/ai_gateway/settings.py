@@ -39,7 +39,7 @@ def _default_model_chains() -> dict[ModelChainName, list[str]]:
                  compression task, so it leads with the cheapest capable
                  model (Gemini Flash Lite); no weak 8B models, keyless Ollama
                  + free-vision tail like the others. SambaNova/Mistral/
-                 Cohere/Cloudflare/GitHub Models sit between Hyperbolic and
+                 Cloudflare/GitHub Models sit between Hyperbolic and
                  the keyless Ollama entry (same reused per-provider model as
                  their STANDARD-tier slot) for the same provider-diversity
                  reason as ROUTER — a cheap, high-frequency task shouldn't
@@ -87,7 +87,7 @@ def _default_model_chains() -> dict[ModelChainName, list[str]]:
     ever sees the query text, never an image), and keeps a short,
     provider-diverse fallback with the keyless Ollama-Cloud entry so routing
     still runs in CI's OLLAMA-only eval job. Hyperbolic, Cerebras, SambaNova,
-    Mistral, Cohere, Cloudflare, and GitHub Models sit between Groq and the
+    Mistral, Cloudflare, and GitHub Models sit between Groq and the
     terminal OpenRouter/Ollama entries (same per-provider model as their
     STANDARD-tier slot, reused rather than picking new ones) so a single
     provider's outage/rate-limit (e.g. Groq's daily TPD cap) doesn't collapse
@@ -117,7 +117,6 @@ def _default_model_chains() -> dict[ModelChainName, list[str]]:
             Provider.HYPERBOLIC.model_id(Model.HYPERBOLIC_LLAMA_3_3_70B),
             Provider.SAMBANOVA.model_id(Model.SAMBANOVA_LLAMA_3_3_70B),
             Provider.MISTRAL.model_id(Model.MISTRAL_SMALL),
-            Provider.COHERE.model_id(Model.COHERE_COMMAND_R7B),
             Provider.CLOUDFLARE.model_id(Model.CLOUDFLARE_LLAMA_3_3_70B),
             Provider.GITHUB.model_id(Model.GPT_4O_MINI),
             Provider.OLLAMA.model_id(Model.OLLAMA_GPT_OSS_20B_CLOUD),
@@ -133,7 +132,6 @@ def _default_model_chains() -> dict[ModelChainName, list[str]]:
             Provider.CEREBRAS.model_id(Model.CEREBRAS_GPT_OSS_120B),
             Provider.SAMBANOVA.model_id(Model.SAMBANOVA_LLAMA_3_3_70B),
             Provider.MISTRAL.model_id(Model.MISTRAL_SMALL),
-            Provider.COHERE.model_id(Model.COHERE_COMMAND_R7B),
             Provider.CLOUDFLARE.model_id(Model.CLOUDFLARE_LLAMA_3_3_70B),
             Provider.ANYAPI.model_id(Model.ANYAPI_CLAUDE_HAIKU_4_5),
             Provider.OLLAMA.model_id(Model.OLLAMA_QWEN3_CODER_480B_CLOUD),
@@ -155,7 +153,6 @@ def _default_model_chains() -> dict[ModelChainName, list[str]]:
             Provider.CEREBRAS.model_id(Model.CEREBRAS_ZAI_GLM_4_7),
             Provider.SAMBANOVA.model_id(Model.SAMBANOVA_DEEPSEEK_V3_1),
             Provider.MISTRAL.model_id(Model.MISTRAL_LARGE),
-            Provider.COHERE.model_id(Model.COHERE_COMMAND_A),
             Provider.CLOUDFLARE.model_id(Model.CLOUDFLARE_GPT_OSS_120B),
             Provider.ANYAPI.model_id(Model.ANYAPI_CLAUDE_SONNET_5),
             Provider.ANYAPI.model_id(Model.ANYAPI_GEMINI_2_5_PRO),
@@ -171,7 +168,6 @@ def _default_model_chains() -> dict[ModelChainName, list[str]]:
             Provider.CEREBRAS.model_id(Model.CEREBRAS_ZAI_GLM_4_7),
             Provider.SAMBANOVA.model_id(Model.SAMBANOVA_DEEPSEEK_V3_1),
             Provider.MISTRAL.model_id(Model.MISTRAL_LARGE),
-            Provider.COHERE.model_id(Model.COHERE_COMMAND_A),
             Provider.CLOUDFLARE.model_id(Model.CLOUDFLARE_GPT_OSS_120B),
             Provider.ANYAPI.model_id(Model.ANYAPI_CLAUDE_SONNET_5),
             Provider.ANYAPI.model_id(Model.ANYAPI_GEMINI_2_5_PRO),
@@ -187,7 +183,6 @@ def _default_model_chains() -> dict[ModelChainName, list[str]]:
             Provider.CEREBRAS.model_id(Model.CEREBRAS_GPT_OSS_120B),
             Provider.SAMBANOVA.model_id(Model.SAMBANOVA_LLAMA_3_3_70B),
             Provider.MISTRAL.model_id(Model.MISTRAL_SMALL),
-            Provider.COHERE.model_id(Model.COHERE_COMMAND_R7B),
             Provider.CLOUDFLARE.model_id(Model.CLOUDFLARE_LLAMA_3_3_70B),
             Provider.OPENROUTER.model_id(Model.GPT_4O_MINI),
             Provider.GITHUB.model_id(Model.GPT_4O_MINI),
@@ -230,10 +225,6 @@ class Settings(BaseSettings):
     # (Provider.MISTRAL), not an OpenAI-wire remap like the providers above,
     # so it has no base_url field here (see client_factory.build_chat_model).
     mistral_api_key: str = Field(default="", validation_alias="MISTRAL_API_KEY")
-    # Cohere (https://docs.cohere.com) — native langchain-cohere integration
-    # (Provider.COHERE), same shape as Provider.MISTRAL above — no base_url
-    # field here (see client_factory.build_chat_model).
-    cohere_api_key: str = Field(default="", validation_alias="COHERE_API_KEY")
     # Cloudflare Workers AI (https://developers.cloudflare.com/workers-ai) —
     # OpenAI-wire remap like SambaNova/Cerebras/etc above (see
     # Provider.CLOUDFLARE and client_factory.build_chat_model), but its

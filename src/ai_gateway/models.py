@@ -134,15 +134,6 @@ class Model(str, Enum):
     MISTRAL_LARGE = "mistral-large-latest"
     MISTRAL_SMALL = "mistral-small-latest"
 
-    # Cohere (https://docs.cohere.com/docs/models) — native langchain-cohere
-    # integration via Provider.COHERE. Command A is the current flagship
-    # (256k context, tool-calling); Command R7B is the small/fast tier used
-    # the same way MISTRAL_SMALL fills the STANDARD chain below. Both are
-    # text-only (no vision) and tool-capable — match MODEL_CAPABILITIES'
-    # defaults, so no explicit entry needed there.
-    COHERE_COMMAND_A = "command-a-03-2025"
-    COHERE_COMMAND_R7B = "command-r7b-12-2024"
-
     # Cloudflare Workers AI (https://developers.cloudflare.com/workers-ai/models/)
     # — reached via Provider.CLOUDFLARE's OpenAI-compatible endpoint. Ids use
     # Cloudflare's "@cf/<vendor>/<model>" catalog format, confirmed live
@@ -230,8 +221,6 @@ MODEL_CONTEXT_WINDOW: dict[Model, int] = {
     Model.MISTRAL_SMALL: 131_072,
     Model.CLOUDFLARE_LLAMA_3_3_70B: 131_072,
     Model.CLOUDFLARE_GPT_OSS_120B: 131_072,
-    Model.COHERE_COMMAND_A: 256_000,
-    Model.COHERE_COMMAND_R7B: 128_000,
 }
 
 
@@ -293,6 +282,4 @@ MODEL_MAX_COMPLETION_TOKENS: dict[Model, int] = {
     Model.MISTRAL_SMALL: 8_192,
     Model.CLOUDFLARE_LLAMA_3_3_70B: 8_192,
     Model.CLOUDFLARE_GPT_OSS_120B: 8_192,
-    Model.COHERE_COMMAND_A: 8_000,
-    Model.COHERE_COMMAND_R7B: 4_000,
 }
