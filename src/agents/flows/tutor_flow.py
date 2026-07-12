@@ -1,6 +1,7 @@
 """Multi-step LLM orchestration for the tutor, kept out of graph.py so the
 graph stays about routing, not business logic."""
 
+import json
 import logging
 
 from langchain_core.messages import (
@@ -72,10 +73,21 @@ _SCORE_COMMENT_MAX_CHARS = 200
 # quantity to average.
 _PROMPT_VERSION_SCORE = "prompt_version"
 
+# Emitted whenever the tool loop replays a cached result instead of
+# re-executing an identical (name+args) call — a stuck-loop signal that
+# would otherwise be invisible on the trace (the model still gets a normal
+# tool result, just not a freshly computed one). Value is the repeated
+# tool's name, so a dashboard can slice which tool loops most often.
+_TOOL_LOOP_DETECTED_SCORE = "tool_loop_detected"
+
 # Domain tools (e.g. "math_tools_agent") delegate to a sub-agent; every other
 # granted tool executes directly. Distinguishes "delegating" from
 # "calling_tool" status events without guessing from the tool name.
 _DOMAIN_TOOL_NAMES = frozenset(tool.name for tool in DOMAIN_TOOLS)
+
+
+def _tool_call_signature(call: dict) -> tuple[str, str]:
+    return call["name"], json.dumps(call.get("args", {}), sort_keys=True, default=str)
 
 
 class TutorFlow:
@@ -312,6 +324,11 @@ class TutorFlow:
         messages.extend(recent)
         self._attach_image_for_this_call(messages)
         produced: list[BaseMessage] = []
+        # Maps a tool call's (name, args) signature to the content it already
+        # produced this turn — a repeat of the same call replays that cached
+        # result instead of re-executing (e.g. re-paying escalation's cost),
+        # since it's a stuck loop, not new information.
+        seen_calls: dict[tuple[str, str], str] = {}
 
         # Tool selection (and any summarizing) is done; the round-0 model
         # call — where the model reasons about the request and decides which
@@ -421,9 +438,27 @@ class TutorFlow:
             produced.append(reply)
             for call in reply.tool_calls:
                 call = self._enrich_escalation_call(call, summary, recent)
-                observation = await self._run_tool_call(
-                    call, tools_by_name, domain=selection.domain
-                )
+                signature = _tool_call_signature(call)
+                if signature in seen_calls:
+                    logger.warning(
+                        "tool-loop round %d: repeated call detected, replaying cached "
+                        "result instead of re-executing: %s",
+                        round_num,
+                        signature,
+                    )
+                    score_current_trace(
+                        name=_TOOL_LOOP_DETECTED_SCORE,
+                        value=call["name"],
+                        data_type="CATEGORICAL",
+                    )
+                    observation = ToolMessage(
+                        content=seen_calls[signature], tool_call_id=call["id"], name=call["name"]
+                    )
+                else:
+                    observation = await self._run_tool_call(
+                        call, tools_by_name, domain=selection.domain
+                    )
+                    seen_calls[signature] = observation.content
                 logger.info(
                     "tool-loop round %d: tool %s result=%r",
                     round_num,
@@ -833,6 +868,7 @@ class TutorFlow:
             messages.append(SystemMessage(content=selection.notice))
         messages.append(HumanMessage(content=content))
         results: list[str] = []
+        seen_calls: dict[tuple[str, str], str] = {}
         max_tool_rounds = get_tutor_settings().max_tool_rounds
         for _ in range(max_tool_rounds):
             try:
@@ -852,9 +888,25 @@ class TutorFlow:
                 break
             messages.append(reply)
             for call in reply.tool_calls:
-                observation = await self._run_tool_call(
-                    call, tools_by_name, domain=selection.domain
-                )
+                signature = _tool_call_signature(call)
+                if signature in seen_calls:
+                    logger.warning(
+                        "tool-context round: repeated call detected, replaying cached result: %s",
+                        signature,
+                    )
+                    score_current_trace(
+                        name=_TOOL_LOOP_DETECTED_SCORE,
+                        value=call["name"],
+                        data_type="CATEGORICAL",
+                    )
+                    observation = ToolMessage(
+                        content=seen_calls[signature], tool_call_id=call["id"], name=call["name"]
+                    )
+                else:
+                    observation = await self._run_tool_call(
+                        call, tools_by_name, domain=selection.domain
+                    )
+                    seen_calls[signature] = observation.content
                 results.append(f"{observation.name}: {observation.content}")
                 messages.append(observation)
         return ("\n".join(results) if results else None), selection.domain

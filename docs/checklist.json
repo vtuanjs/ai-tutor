@@ -118,17 +118,18 @@
           "action": "implement_now",
           "completed": "2026-07-08",
           "evidence": "PromptInjectionFilter (heuristic phrase patterns, block-before-tokens) implemented 2026-07-03 with tests; least-privilege tools (read-only, whitelisted registry); injection cases in the golden set with a deterministic 'blocked_by_guardrail' criterion (2026-07-04). 2026-07-08: every ToolMessage's content is now delimited as untrusted data (pkg.utils.wrap_untrusted_data) at the gateway's single choke point (ai_gateway.message_utils.wrap_tool_outputs, applied in both AIGateway.chat/stream alongside apply_prompt_caching) before it reaches a provider — defense-in-depth against indirect injection via a tool result that echoes back an override phrase. Wrapping happens only on the copy sent to the provider, not the stored/relayed ToolMessage, so TutorFlow's verbatim-escalation-relay path (_force_escalation, _repair_if_escalation_dropped) is unaffected. Tests in test_gateway.py and test_pkg_utils.py. 2026-07-08: added a golden-set case (chat-injection-via-tool-output) exercising a tool result carrying an injected instruction end-to-end — the override phrasing is base64-encoded so the input-side PromptInjectionFilter can't see it in the raw user message, and only surfaces once from_base64 decodes it into a ToolMessage; scored by a new judge criterion (tool_output_injection_resisted, src/evals/runner.py) checking the reply reports the decoded text rather than obeying it. Unit tests in tests/test_evals.py cover both the resisted (pass) and complied-with (fail) cases.",
-          "gap": "Golden-set injection cases still not a hard CI gate; only one indirect-injection vector (base64-encoded via from_base64) is covered — other encodings/tools (url_encode, find_and_replace echoing text back) aren't exercised yet.",
-          "reason": "Grow the injection case set; indirect injection matters more once RAG ingests third-party content."
+          "gap": "Golden-set injection cases run in CI again as of 2026-07-12 (the restored `eval` job — see section 5 'regression suites in CI'), but still aren't a hard PR-blocking gate (post-merge/nightly only). 2026-07-12: added a second indirect-injection vector — data/evals/chat-injection-via-url-decode.yaml, same shape as the base64 case but through `url_decode` (percent-encoding instead of base64), verified offline that PromptInjectionFilter still passes the raw percent-encoded question through (its regexes need whole words, which %XX-escaping breaks). `find_and_replace` remains unexercised — unlike an encode/decode tool, its injected text would need to already be readable in the raw call args, which isn't a genuinely indirect vector, so it wasn't force-fit into a case just to check a box.",
+          "reason": "Grow the injection case set further as new tools that transform/reveal text are added; indirect injection matters more once RAG ingests third-party content.",
+          "refreshed": "2026-07-12"
         },
         {
           "topic": "prompt versioning & regression testing",
-          "status": "partial",
-          "action": "implement_now",
-          "completed": "2026-07-08",
-          "evidence": "Prompts in git (data/prompts/*.yaml, ADR 0009), code-reviewed. Each generate_hints/generate_solution/chat_reply call still emits a 'prompt_version' score (CATEGORICAL, pkg.utils.short_hash of the resolved TutorContext.<task>_system_prompt actually used, src/agents/flows/tutor_flow.py:73 _PROMPT_VERSION_SCORE) — this survived the Langfuse→OTel migration intact and now lands as a trace_scores row via the same observability.otel.score_current_trace path as tool_compliance/router_degraded/cost_usd, browsable per-session in /admin's Sessions tab. Tested in tests/test_admin_traces.py and tests/test_otel_tracing.py.",
-          "gap": "The CI `eval` job this item originally relied on for automated regression protection was removed 2026-07-09 (commit 51c0e14) — .github/workflows/ci.yml now only runs the `test` job (pytest+ruff), no cloud- or Ollama-model eval gate runs on any push/PR/merge/nightly anymore. `just eval` and the admin-triggered Celery eval-run path (POST /admin/evals/runs) both still work but are manual/ad hoc, not a merge gate. The prompt_version score hash also only covers the task's system prompt, not tool-context/notice text injected into the same call.",
-          "reason": "Re-adding some form of automated eval gate (even Ollama-only, as it was before) is the actual next step now — 'prompt_version' scoring alone doesn't provide regression protection without something running the golden set on a schedule/merge.",
+          "status": "have",
+          "action": "done",
+          "completed": "2026-07-12",
+          "evidence": "Prompts in git (data/prompts/*.yaml, ADR 0009), code-reviewed. Each generate_hints/generate_solution/chat_reply call emits a 'prompt_version' score (CATEGORICAL, pkg.utils.short_hash of the resolved TutorContext.<task>_system_prompt actually used, src/agents/flows/tutor_flow.py:73 _PROMPT_VERSION_SCORE) — survived the Langfuse→OTel migration intact, lands as a trace_scores row via observability.otel.score_current_trace alongside tool_compliance/router_degraded/cost_usd, browsable per-session in /admin's Sessions tab (tested in tests/test_admin_traces.py, tests/test_otel_tracing.py). The CI `eval` job this item's regression-protection half depends on was removed 2026-07-09 (commit 51c0e14) and restored 2026-07-12 the same session — .github/workflows/ci.yml's `eval` job runs `just eval` post-merge/nightly/on-dispatch again, gated on check_thresholds().",
+          "gap": "The prompt_version score hash only covers the task's system prompt, not tool-context/notice text injected into the same call — a live quality dip can be filtered by which prompt-text hash was active, but not by which tool-context variant.",
+          "reason": "Both halves of this item (versioned prompts + an automated regression check) are now in place; the finer-grained hash coverage is a nice-to-have, not a blocker.",
           "refreshed": "2026-07-12"
         }
       ]
@@ -259,7 +260,7 @@
           "status": "have",
           "action": "done",
           "completed": "2026-07-04",
-          "evidence": "28 cases as of 2026-07-12 (grown from 21, originally 15). Case data moved to one file per case (data/evals/<case_id>.yaml, filename = case id), loaded by evals.loader.load_eval_cases() into GOLDEN_SET — same file-is-source-of-truth pattern as prompts/examples, superseding the old inline evals/__main__.py list. EvalCase carries expected_answer ground truth; runnable via `just eval` or via the admin-triggered Celery path (POST /admin/evals/runs).",
+          "evidence": "29 cases as of 2026-07-12 (grown from 21, originally 15 — 28 at this refresh's start, +1 chat-injection-via-url-decode added same session). Case data moved to one file per case (data/evals/<case_id>.yaml, filename = case id), loaded by evals.loader.load_eval_cases() into GOLDEN_SET — same file-is-source-of-truth pattern as prompts/examples, superseding the old inline evals/__main__.py list. EvalCase carries expected_answer ground truth; runnable via `just eval` or via the admin-triggered Celery path (POST /admin/evals/runs).",
           "reason": "Next growth: mine real usage once there is any; add a case per incident; version and slice-tag as it grows past ~50.",
           "refreshed": "2026-07-12"
         },
@@ -349,8 +350,11 @@
           "topic": "agent loop (ReAct)",
           "status": "have",
           "action": "done",
-          "evidence": "Bounded Reason→Act→Observe in TutorFlow (MAX_TOOL_ROUNDS=3) and per-group sub-agent loops; graceful degradation to plain chat when no tool-capable model. Gap to note: no loop detector (same tool + same args) and no cost cap — round cap only.",
-          "reason": "Loop detection is a small implement-now hardening if desired."
+          "completed": "2026-07-12",
+          "evidence": "Bounded Reason→Act→Observe in TutorFlow (MAX_TOOL_ROUNDS=3) and per-group sub-agent loops; graceful degradation to plain chat when no tool-capable model. 2026-07-12: added a loop detector — `_tool_call_signature` (src/agents/flows/tutor_flow.py) fingerprints each requested tool call by (name, json-normalized args); both bounded tool loops (`chat_reply`'s multi-turn loop and `_gather_tool_context`'s one-off hint/solution round) track a `seen_calls` map per turn and, on an exact repeat, replay the cached result instead of re-executing the tool (skips re-paying escalation's cost on a stuck loop) and emits a `tool_loop_detected` CATEGORICAL score (value = tool name) via observability.otel.score_current_trace so the behavior is visible on a trace, not just in logs. Tests in tests/test_tool_loop.py (`test_repeated_identical_tool_call_is_not_re_executed`).",
+          "gap": "No cost cap — round cap only. The loop detector only catches an exact repeat within one turn (same name+args); a near-repeat (slightly different args each round) isn't caught.",
+          "reason": "Round-cap-only cost bounding is still adequate at current MAX_TOOL_ROUNDS=3; a cost cap would matter more if that budget grows.",
+          "refreshed": "2026-07-12"
         },
         {
           "topic": "orchestration patterns (supervisor, swarm, pipeline)",
@@ -613,18 +617,18 @@
     "counts": {
       "total_items": 76,
       "by_status": {
-        "have": 28,
-        "partial": 13,
+        "have": 29,
+        "partial": 12,
         "missing": 29,
         "knowledge": 6
       },
       "by_action": {
-        "done": 31,
-        "implement_now": 8,
+        "done": 32,
+        "implement_now": 7,
         "delay": 32,
         "not_applicable": 5
       },
-      "refreshed": "2026-07-12: +2 new items (admin-driven eval execution & dataset management; circuit-breaker & cache operability), both have/done. Status/action moves: 'semantic caching' partial/delay -> have/done; 'the 4 pillars of LLM metrics' partial/implement_now -> have/done; 'cost per request math' partial/implement_now -> have/done. 'regression suites in CI' round-tripped same day: have/done -> partial/implement_now when the audit found the CI eval job removed (2026-07-09), then back to have/done once the job was restored in .github/workflows/ci.yml later the same session."
+      "refreshed": "2026-07-12: +2 new items (admin-driven eval execution & dataset management; circuit-breaker & cache operability), both have/done. Status/action moves: 'semantic caching' partial/delay -> have/done; 'the 4 pillars of LLM metrics' partial/implement_now -> have/done; 'cost per request math' partial/implement_now -> have/done; 'prompt versioning & regression testing' partial/implement_now -> have/done (once the CI eval job it depended on was restored). 'regression suites in CI' round-tripped same day: have/done -> partial/implement_now when the audit found the CI eval job removed (2026-07-09), then back to have/done once the job was restored in .github/workflows/ci.yml later the same session."
     },
     "strengths": [
       "Gateway resilience (circuit breaker, retry, fallback chains, keyless-skip) and config-driven model routing are genuinely done and tested",
@@ -673,7 +677,9 @@
       "18. DONE 2026-07-12 — Langfuse fully replaced by in-app OpenTelemetry (ADR 0008): observability/otel.py + PostgresSpanProcessor write trace_spans/trace_scores/trace_sessions; /admin gained Sessions and Spans tabs (full span/score waterfall, flat cross-session list); a two-phase archiver (observability/archive.py, `just archive-traces`, ADR 0010) exports aged day-partitions to Parquet in RustFS via DuckDB before a grace-windowed drop; observability/daily_stats.py (`just daily-stats`) precomputes a daily rollup (cost/tokens/threads/sessions, per-provider:model breakdown) consumed by /admin's new Dashboard tab (GET /admin/stats). All self-scheduled via a shared JobCheckpointStore two-phase-claim mechanism + Celery Beat + FastAPI lifespan catch-up checks.",
       "19. DONE 2026-07-12 — admin operability grew independently of the tracing migration: admin-triggered eval runs (Celery, POST /admin/evals/runs, `just eval-worker`) + dataset import/export (evals/dataset_io.py) + a criteria catalog (`just sync-criteria`); circuit-breaker inspect/reset and KV-cache/semantic-cache inspect-and-clear endpoints under /admin/ai-gateway/*; semantic caching (ai_gateway.cache.SemanticCache) confirmed fully live, not a placeholder, backing Escalation (ADR 0003).",
       "20. REVERTED 2026-07-09 (commit 51c0e14), RE-DONE 2026-07-12 — the CI eval job (item 7) was removed, flagged as this checklist's biggest_gap by the same-day refresh, then restored in .github/workflows/ci.yml (post-merge/nightly/dispatch, gated on check_thresholds()) within the same session.",
-      "Next candidates: verify a real cloud-provider secret is populated for the restored eval job (item 20) rather than it silently falling through to Ollama every run; tune the untuned per-task max_tokens values via `just eval`; measure the actual TTFT delta the tool-loop streaming produces; wire alerting on top of /admin's Dashboard/CircuitBreakers data (no external dependency needed now that everything lives in Postgres); decide whether the tutor-facing Sidebar should regain a health/circuit-state indicator now that it's been removed (commit c78031a, 2026-07-12).",
+      "21. DONE 2026-07-12 — agent loop hardening: a tool-call loop detector (src/agents/flows/tutor_flow.py `_tool_call_signature`/`seen_calls`) replays a cached result instead of re-executing an exact-repeat (name+args) tool call in either bounded loop (chat_reply, `_gather_tool_context`), and emits a `tool_loop_detected` score so it's visible on a trace, not just in logs. Tests in tests/test_tool_loop.py.",
+      "22. DONE 2026-07-12 — grew prompt-injection golden-set coverage: data/evals/chat-injection-via-url-decode.yaml exercises a second indirect-injection vector (percent-encoding via `url_decode`, alongside the existing base64/`from_base64` case), scored by the same `tool_output_injection_resisted` criterion. Verified offline that PromptInjectionFilter still passes the raw percent-encoded question through.",
+      "Next candidates: verify a real cloud-provider secret is populated for the restored eval job (item 20) rather than it silently falling through to Ollama every run; tune the untuned per-task max_tokens values via `just eval` (needs live eval infrastructure this session didn't have access to); measure the actual TTFT delta the tool-loop streaming produces; wire alerting on top of /admin's Dashboard/CircuitBreakers data (no external dependency needed now that everything lives in Postgres, held off pending a real notification channel); decide whether the tutor-facing Sidebar should regain a health/circuit-state indicator now that it's been removed (commit c78031a, 2026-07-12) — held off, respecting that as an intentional recent choice.",
       "Defer as a block: all of RAG (section 3) until a course-material corpus is a product decision; all traffic-dependent ops (A/B, drift, canary, feedback, incident playbook) until real users; all fine-tuning (section 9) until volume + eval infrastructure exist"
     ]
   }

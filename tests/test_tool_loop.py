@@ -70,6 +70,39 @@ async def test_tool_call_is_executed_and_fed_back():
     assert gateway.calls[1]["stream"] is True
 
 
+async def test_repeated_identical_tool_call_is_not_re_executed():
+    # Round 0 calls "calculate" with args A; round 1 requests the exact same
+    # name+args again (a stuck loop) before round 2 finally answers.
+    call_log = []
+    gateway = ScriptedGateway(
+        [
+            tool_call_message(call_id="call_1"),
+            tool_call_message(call_id="call_2"),
+            AIMessage(content="The answer is 20."),
+        ]
+    )
+    flow = make_flow(gateway)
+    original_run_tool_call = flow._run_tool_call
+
+    async def _tracking_run_tool_call(call, *args, **kwargs):
+        call_log.append(call["name"])
+        return await original_run_tool_call(call, *args, **kwargs)
+
+    flow._run_tool_call = _tracking_run_tool_call
+    replies = await flow.chat_reply()
+
+    # The tool itself was only actually invoked once, not twice.
+    assert call_log == ["calculate"]
+    tool_messages = [m for m in replies if isinstance(m, ToolMessage)]
+    assert len(tool_messages) == 2
+    # Both observations carry the same (real, once-computed) result — the
+    # repeat replays the cached value instead of an error.
+    assert tool_messages[0].content == "20"
+    assert tool_messages[1].content == "20"
+    assert tool_messages[1].tool_call_id == "call_2"
+    assert replies[-1].content == "The answer is 20."
+
+
 async def test_streamed_round_can_request_another_tool_call():
     # A streamed round (round_num > 0) must still be able to chain into
     # another tool call, reconstructed from the accumulated StreamChunks —
