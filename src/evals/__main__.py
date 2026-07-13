@@ -46,6 +46,8 @@ def main() -> None:
     if case_ids:
         print(f"Running case(s): {', '.join(c.id for c in cases)}")
 
+    case_by_id = {c.id: c for c in cases}
+
     def print_result(result: EvalResult) -> None:
         status = "PASS" if result.passed else "FAIL"
         served_by = (
@@ -55,6 +57,45 @@ def main() -> None:
         print(
             f"[{status}] {result.case_id}{served_by} ({result.duration_ms:.0f}ms){note}", flush=True
         )
+        if result.passed:
+            return
+        # Failures are otherwise a one-liner with a truncated note — not
+        # enough to debug from, and CI runs with no tracing configured
+        # (OTEL_TRACING_ENABLED unset), so there's no session/trace to drill
+        # into afterward either. Print everything the run captured, inline,
+        # instead of relying on a lookup that won't exist there.
+        if case := case_by_id.get(result.case_id):
+            print(f"    task={case.task.value} question={case.question!r}", flush=True)
+            if case.student_attempt:
+                print(f"    student_attempt={case.student_attempt!r}", flush=True)
+            if case.expected_answer:
+                print(f"    expected_answer={case.expected_answer!r}", flush=True)
+            if case.expected_tool or case.expected_tool_domain:
+                print(
+                    f"    expected_tool={case.expected_tool!r} "
+                    f"expected_tool_domain={case.expected_tool_domain!r}",
+                    flush=True,
+                )
+        if result.scores:
+            scores = ", ".join(f"{k}={v:.2f}" for k, v in sorted(result.scores.items()))
+            print(f"    scores: {scores}", flush=True)
+        if result.tools_called:
+            print(f"    tools_called: {result.tools_called}", flush=True)
+        if result.output is not None:
+            print(f"    output: {result.output!r}", flush=True)
+        if result.round_metrics:
+            for i, rm in enumerate(result.round_metrics):
+                cost = f" cost=${rm.cost_usd:.6f}" if rm.cost_usd is not None else ""
+                print(
+                    f"    round {i}: model={rm.model_id} latency={rm.latency_ms:.0f}ms{cost}",
+                    flush=True,
+                )
+        if result.session_id:
+            print(f"    session_id={result.session_id}", flush=True)
+        if result.error_traceback:
+            print("    traceback:", flush=True)
+            for line in result.error_traceback.rstrip().splitlines():
+                print(f"      {line}", flush=True)
 
     concurrency = int(os.environ.get("EVAL_CONCURRENCY", DEFAULT_EVAL_CONCURRENCY))
 

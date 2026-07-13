@@ -15,6 +15,7 @@ never a silent pass.
 import asyncio
 import re
 import time
+import traceback
 from collections.abc import Awaitable, Callable
 from contextvars import ContextVar
 from enum import StrEnum
@@ -375,6 +376,20 @@ class EvalResult(BaseModel):
     # provider/model above). Empty for a test-double gateway with no tracer
     # hook. See `cost_latency_distribution` for the aggregate view.
     round_metrics: list[RoundMetric] = Field(default_factory=list)
+    # The flow's full rendered output (`_RunOutput.text`) — `None` when the
+    # run itself errored (nothing was produced). `session_id` normally lets
+    # a failed case drill into its trace, but CI runs with no tracing
+    # configured (`OTEL_TRACING_ENABLED` unset), so `notes` alone ("expected
+    # X not found") is undebuggable without the actual text that was
+    # checked — this carries it inline instead of behind a trace lookup.
+    output: str | None = None
+    # Which raw tools were requested during the run, in call order — same
+    # "no tracing in CI" reasoning as `output`.
+    tools_called: list[str] = Field(default_factory=list)
+    # `traceback.format_exc()` when the run itself raised — `notes` only
+    # has `str(exc)`, which for something like a KeyError is close to
+    # useless without the frame that raised it.
+    error_traceback: str | None = None
 
 
 class _RunOutput(BaseModel):
@@ -636,11 +651,12 @@ async def _score_case(
         return EvalResult(
             case_id=case.id,
             passed=False,
-            notes=f"run failed: {exc}",
+            notes=f"run failed: {type(exc).__name__}: {exc}",
             provider=provider,
             model=model,
             duration_ms=(time.monotonic() - start) * 1000,
             round_metrics=_case_attempts.get() or [],
+            error_traceback=traceback.format_exc(),
         )
     # Captured now, before a judge call (below) can overwrite it with its own
     # model — this must reflect the model that produced `run`, not the judge.
@@ -673,7 +689,7 @@ async def _score_case(
             except Exception as exc:  # noqa: BLE001 — judge loss is a failed criterion, never a pass
                 scores[criterion] = 0.0
                 passed = False
-                note = f"judge failed: {exc}"
+                note = f"judge failed: {type(exc).__name__}: {exc}"
                 notes.append(f"{criterion}: {note}")
                 score_current_trace(
                     name=f"eval.{criterion}", value=0.0, data_type="NUMERIC", comment=note
@@ -702,6 +718,8 @@ async def _score_case(
         model=model,
         duration_ms=(time.monotonic() - start) * 1000,
         round_metrics=round_metrics,
+        output=run.text,
+        tools_called=run.tools_called,
     )
 
 
