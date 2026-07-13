@@ -1,10 +1,17 @@
 """Conversation memory management (ai.md §6: short-term vs long-term memory,
 summarization).
 
-Rolling summary: once a chat thread grows past `keep_recent_turns`, older
-messages are folded into a running summary via a single `SummaryModule`
-call (LIGHT-tier, see `TaskType.MEMORY`), so long tutoring threads stop
-growing the prompt linearly per turn. `TutorFlow.chat_reply` calls this
+Rolling summary: once a chat thread's unfolded tail exceeds
+`recent_history_token_budget` estimated tokens (the primary, content-driven
+trigger — not a fixed turn count) or, as a fallback, `keep_recent_turns`
+messages, everything except the newest message is folded into a running
+summary via a single `SummaryModule` call (LIGHT-tier, see `TaskType.MEMORY`),
+so long tutoring threads stop growing the prompt linearly. Folding this way —
+in one batch down to the newest message, not by shrinking just enough to
+squeeze under the cap — is what keeps cadence batchy (roughly every N tokens
+of new content, not every single turn past the threshold): the unfolded tail
+resets to size 1 after a fold and has to regrow past the threshold before the
+next one fires. See `condense_history`. `TutorFlow.chat_reply` calls this
 before building the prompt and persists the returned summary on
 `TutorState.chat_summary` via the checkpointer.
 
@@ -20,7 +27,7 @@ from ai_gateway import AIGateway
 from ai_gateway.models import estimate_tokens
 from modules.base import ModuleConfig
 from modules.summary import DEFAULT_SUMMARY_PROMPT, SummaryInput, SummaryModule
-from observability.otel import observe
+from observability.otel import observe, update_current_span
 from settings import get_settings as get_tutor_settings
 from status import StatusStage, emit_status
 from storages.postgres.models import SpanKind
@@ -34,7 +41,7 @@ def _format_message(message: Any) -> str:
     return f"{role}: {content}"
 
 
-def _recent_tokens(messages: list[Any]) -> int:
+def _estimate_message_tokens(messages: list[Any]) -> int:
     return estimate_tokens(sum(len(_format_message(m)) for m in messages))
 
 
@@ -54,40 +61,55 @@ async def condense_history(
 ) -> tuple[str | None, list[BaseMessage]]:
     """Return (rolling summary, recent messages to keep verbatim).
 
-    Two independent caps on the verbatim "recent" window, either of which can
-    trigger a fold: `keep_recent_turns` bounds turn *count*; separately,
-    `recent_history_token_budget` bounds turn *size* (estimated tokens), so a
-    handful of unusually long messages (a big pasted problem set, a huge tool
-    result) can't stay verbatim just because they're under the count
-    threshold — history growing unboundedly per turn isn't only a
-    how-many-messages problem. Below both caps this is a no-op passthrough —
-    no gateway call at all. Past either, everything older than the resulting
-    "recent" window is folded into `existing_summary` via one `SummaryModule`
-    call. `None` (the default for both caps) resolves to the matching
-    `TutorSettings` field.
+    `recent_history_token_budget` (estimated tokens) is the primary, dynamic
+    trigger: whenever `messages`' estimated size exceeds it, a fold happens.
+    This is what makes fold cadence content-driven instead of a fixed turn
+    count — a handful of long pasted problems folds in 2 turns, a run of
+    short chat lines can stay verbatim for many more.
+
+    `keep_recent_turns` is a secondary, fallback trigger on message *count* —
+    not the primary one — guarding against unbounded growth on threads whose
+    messages are individually small enough to never trip the token budget.
+    `0` disables it (token budget alone governs).
+
+    A single message is never folded away, whatever its size — there'd be
+    nothing left to fold a partial version into — so below 2 messages this is
+    always a passthrough. Otherwise, once either trigger fires, everything
+    except the newest message (this turn's own question, still needing an
+    answer) is folded in one `SummaryModule` call — not just enough to squeeze
+    back under the cap. That's what keeps this batchy rather than refolding
+    on every turn past the threshold: the unfolded tail resets to size 1 and
+    has to regrow past the threshold before the next fold fires. `None` (the
+    default for both caps) resolves to the matching `TutorSettings` field.
     """
     if keep_recent_turns is None:
         keep_recent_turns = get_tutor_settings().keep_recent_turns
     if recent_history_token_budget is None:
         recent_history_token_budget = get_tutor_settings().recent_history_token_budget
 
-    if keep_recent_turns <= 0:
-        to_condense, recent = list(messages), []
-    else:
-        to_condense, recent = messages[:-keep_recent_turns], messages[-keep_recent_turns:]
-    # Shrink `recent` from the front until it fits the token budget (or only
-    # one message is left — a single message is never split, whatever its
-    # size, since condensing it away would just lose it with nothing to fold
-    # a partial version into).
-    while len(recent) > 1 and _recent_tokens(recent) > recent_history_token_budget:
-        to_condense.append(recent.pop(0))
+    over_turn_ceiling = keep_recent_turns > 0 and len(messages) > keep_recent_turns
+    over_token_budget = _estimate_message_tokens(messages) > recent_history_token_budget
 
-    if not to_condense:
-        return existing_summary, list(recent)
+    if len(messages) <= 1 or not (over_turn_ceiling or over_token_budget):
+        update_current_span(
+            metadata={"memory_folded": False, "memory_unfolded_count": len(messages)}
+        )
+        return existing_summary, list(messages)
 
-    # Past the threshold a real (LIGHT-tier) LLM call folds older turns into
-    # the summary — the slowest hidden step on a long thread, so give the UI
-    # its own signal rather than letting it hide under "routing".
+    to_condense, recent = messages[:-1], messages[-1:]
+
+    # A real (LIGHT-tier) LLM call folds the older turns into the summary —
+    # the slowest hidden step on a long thread, so give the UI its own signal
+    # rather than letting it hide under "routing".
+    fold_reason = "token_budget" if over_token_budget else "turn_ceiling"
+    update_current_span(
+        metadata={
+            "memory_folded": True,
+            "memory_fold_reason": fold_reason,
+            "memory_condensed_count": len(to_condense),
+            "memory_unfolded_count": len(recent),
+        }
+    )
     emit_status(StatusStage.SUMMARIZING)
     module = SummaryModule(
         ModuleConfig(
