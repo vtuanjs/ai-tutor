@@ -107,7 +107,11 @@ async def test_existing_summary_is_folded_into_the_module_call():
     assert "old summary" in sent[-1].content
 
 
-async def test_chat_reply_persists_summary_onto_state_when_condensed():
+async def test_chat_reply_persists_summary_onto_state_when_condensed(monkeypatch):
+    # Pin the fold trigger low, as the sibling chat_reply tests below do, so
+    # this deterministically condenses regardless of real-world default tuning.
+    _use_settings(monkeypatch, keep_recent_turns=10, recent_history_token_budget=1_000_000)
+
     long_history = _turns(8)
     state = TutorState(routing_command=RoutingCommand.CHAT, messages=long_history)
     context = TutorContext()
