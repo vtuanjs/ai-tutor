@@ -17,10 +17,10 @@
     }
   },
   "build_order": [
-    { "step": 1, "domain": "geometry", "done": false },
-    { "step": 2, "domain": "finance", "done": false },
-    { "step": 3, "domain": "computer_science", "done": false },
-    { "step": 4, "domain": "foreign_language", "done": false }
+    { "step": 1, "domain": "geometry", "done": true },
+    { "step": 2, "domain": "finance", "done": true },
+    { "step": 3, "domain": "computer_science", "done": true },
+    { "step": 4, "domain": "foreign_language", "done": true }
   ],
   "build_order_note": "Process strictly in step order. Mark done:true only after all checklist_per_domain steps pass for that domain and its build_status is 'shipped'. Then move to the next step.",
   "routing_clusters": [
@@ -115,37 +115,37 @@
       "id": "geometry",
       "group": "stem",
       "fit": "high",
-      "build_status": "todo",
+      "build_status": "shipped",
       "cluster": 0,
-      "functions": ["area", "perimeter", "volume", "surface_area", "pythagorean", "trig_ratios", "angle_solve", "coordinate_geometry", "vector_ops", "transformations"],
-      "notes": "first-wave #1 — biggest gap; needs strong exemplars vs math/physics"
+      "functions": ["polygon_area", "regular_polygon_properties", "solid_volume", "surface_area", "pythagorean_missing_leg", "trig_ratio", "angle_solve", "distance_between_points", "midpoint", "slope_and_line_equation", "vector_magnitude", "vector_dot_product", "vector_cross_product", "transform_point"],
+      "notes": "first-wave #1 — biggest gap; needs strong exemplars vs math/physics. Deliberately does not reimplement measurement's circle/rectangle/triangle/sphere/cylinder area+volume tools; complements them instead."
     },
     {
       "id": "finance",
       "group": "practical",
       "fit": "high",
-      "build_status": "todo",
+      "build_status": "shipped",
       "cluster": 1,
-      "functions": ["compound_interest", "loan_amortization", "npv", "irr", "tax_estimate", "budget_split", "tip_calc"],
-      "notes": "first-wave #2. currency_convert excluded (live FX -> blocked)"
+      "functions": ["savings_with_contributions", "loan_amortization", "npv", "irr", "tax_estimate", "budget_split", "tip_calc"],
+      "notes": "first-wave #2. currency_convert excluded (live FX -> blocked). compound_interest/simple_interest already live in quant, so this ships savings_with_contributions (annuity growth) instead of duplicating them."
     },
     {
       "id": "computer_science",
       "group": "stem",
       "fit": "high",
-      "build_status": "todo",
+      "build_status": "shipped",
       "cluster": null,
-      "functions": ["complexity_analysis", "base_convert", "boolean_logic", "algorithm_trace", "data_structure_ops", "regex_test"],
-      "notes": "first-wave #3. merge coding_practice here. evaluate_code/run_snippet excluded (needs sandbox -> blocked)"
+      "functions": ["base_convert", "boolean_logic_evaluate", "bitwise_op", "complexity_analysis", "binary_search_trace", "simulate_stack_queue", "regex_test"],
+      "notes": "first-wave #3. merge coding_practice here. evaluate_code/run_snippet excluded (needs sandbox -> blocked). complexity_analysis implements the Master theorem for divide-and-conquer recurrences rather than parsing arbitrary code."
     },
     {
       "id": "foreign_language",
       "group": "language",
       "fit": "high",
-      "build_status": "todo",
+      "build_status": "shipped",
       "cluster": null,
-      "functions": ["translate", "conjugate_verb", "decline_noun", "vocabulary_lookup", "sentence_correct"],
-      "notes": "first-wave #4. pronunciation_guide audio excluded (no audio pipeline)"
+      "functions": ["conjugate_verb", "pluralize_noun", "definite_article", "number_to_words"],
+      "notes": "first-wave #4. pronunciation_guide audio excluded (no audio pipeline). Also dropped translate/vocabulary_lookup/sentence_correct on build: they need a dictionary/translation dataset, the same 'no embedded reference dataset' problem that blocked geography/history and made chemistry drop periodic_lookup -> that knowledge belongs to escalation_tools_agent, not a hand-authored table. Shipped only closed-form grammar rules (regular-verb conjugation, pluralization, definite articles, number-to-words) for en/es/fr/de; decline_noun reinterpreted as definite_article since Spanish/French/English don't really case-decline."
     },
     {
       "id": "economics",

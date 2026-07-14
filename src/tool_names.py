@@ -27,6 +27,10 @@ class ToolDomain(StrEnum):
     DATETIME = "datetime"
     PHYSICS = "physics"
     CHEMISTRY = "chemistry"
+    GEOMETRY = "geometry"
+    FINANCE = "finance"
+    COMPUTER_SCIENCE = "computer_science"
+    FOREIGN_LANGUAGE = "foreign_language"
 
 
 class DomainToolName(StrEnum):

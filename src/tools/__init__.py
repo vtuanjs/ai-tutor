@@ -1,7 +1,8 @@
 """Tools layer: external capabilities the model can request during a call.
 
 Each domain lives in its own package below (`math/`, `text/`,
-`measurement/`, `quant/`, `datetime/`, `physics/`, `chemistry/`), each with:
+`measurement/`, `quant/`, `datetime/`, `physics/`, `chemistry/`,
+`geometry/`, `finance/`, `computer_science/`, `foreign_language/`), each with:
 - `tools.py` — the raw `@tool`s, typed schema + selection-prompt docstring,
   and the domain's `RAW_TOOLS` list (the single source of that ordering)
 - `__init__.py` — exposes `RAW_TOOLS`, the thing this module assembles the
@@ -39,8 +40,12 @@ from langchain_core.tools import BaseTool
 from tool_names import ToolDomain
 from tools.exemplars import ToolDomainExemplarSpec, all_domain_exemplars
 from tools import chemistry as chemistry_domain
+from tools import computer_science as computer_science_domain
 from tools import datetime as datetime_domain
 from tools import escalation as escalation_domain
+from tools import finance as finance_domain
+from tools import foreign_language as foreign_language_domain
+from tools import geometry as geometry_domain
 from tools import math as math_domain
 from tools import measurement as measurement_domain
 from tools import physics as physics_domain
@@ -60,6 +65,10 @@ _CATALOG_DOMAINS: dict[ToolDomain, object] = {
     ToolDomain.DATETIME: datetime_domain,
     ToolDomain.PHYSICS: physics_domain,
     ToolDomain.CHEMISTRY: chemistry_domain,
+    ToolDomain.GEOMETRY: geometry_domain,
+    ToolDomain.FINANCE: finance_domain,
+    ToolDomain.COMPUTER_SCIENCE: computer_science_domain,
+    ToolDomain.FOREIGN_LANGUAGE: foreign_language_domain,
 }
 
 # `escalation_tools_agent` is the only remaining real "domain tool" — a
