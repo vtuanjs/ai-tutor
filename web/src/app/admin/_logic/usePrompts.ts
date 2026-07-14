@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { getJSON } from "../../../lib/api";
-import type { PromptDetail, PromptSummary } from "../../../lib/types";
+import type { PromptDetail, PromptSummary, PromptVersionSummary } from "../../../lib/types";
 
 // Loads the synced prompt catalog (`just sync-prompts`) for the Prompts tab.
 // Read-only: data/prompts/*.yaml stays the runtime source of truth (ADR 0009).
@@ -57,4 +57,38 @@ export function usePromptDetail(name: string | null) {
   }, [name]);
 
   return { detail, loading, error };
+}
+
+// Loads a prompt's archived versions (`SyncedPromptVersion`, created when a
+// content-changing `just sync-prompts` overwrites the live row) — newest
+// first, same list-drives-drawer shape as the prompt detail itself.
+export function usePromptVersions(name: string | null) {
+  const [versions, setVersions] = useState<PromptVersionSummary[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (name === null) {
+      setVersions([]);
+      return;
+    }
+    let cancelled = false;
+    setLoading(true);
+    setError(null);
+    getJSON<PromptVersionSummary[]>(`/admin/prompts/${name}/versions`)
+      .then((result) => {
+        if (!cancelled) setVersions(result);
+      })
+      .catch((err) => {
+        if (!cancelled) setError(String(err));
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [name]);
+
+  return { versions, loading, error };
 }

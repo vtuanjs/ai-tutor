@@ -32,6 +32,7 @@ from storages.postgres.models import (
     SpanKind,
     SyncedCriterion,
     SyncedPrompt,
+    SyncedPromptVersion,
     ToolEscalation,
     TraceScore,
     TraceSession,
@@ -416,11 +417,20 @@ class PromptCatalogStore(Protocol):
         file's current hash to skip unchanged prompts."""
         ...
 
-    async def upsert_prompt(self, prompt: SyncedPrompt) -> None: ...
+    async def upsert_prompt(self, prompt: SyncedPrompt) -> None:
+        """Upserts by `prompt.name`. When it overwrites an existing row
+        whose `content_hash` differs from the new one, the row being
+        replaced is archived into a `SyncedPromptVersion` first — this is
+        the one place prompt version history is created."""
+        ...
 
     async def list_prompts(self) -> Sequence[SyncedPrompt]: ...
 
     async def get_prompt(self, name: str) -> SyncedPrompt | None: ...
+
+    async def list_versions(self, name: str) -> Sequence[SyncedPromptVersion]:
+        """A prompt's archived versions, newest first by `archived_at`."""
+        ...
 
     async def prune(self, keep_names: Sequence[str]) -> int:
         """Delete catalog rows whose `name` is not in `keep_names` (prompt

@@ -748,6 +748,25 @@ class SyncedPrompt(SQLModel, table=True):
     synced_at: datetime = Field(default_factory=naive_utcnow)
 
 
+class SyncedPromptVersion(SQLModel, table=True):
+    """A superseded snapshot of a `SyncedPrompt` row, captured the moment a
+    content-changing `just sync-prompts` is about to overwrite it — the
+    live YAML file (`data/prompts/*.yaml`) only ever holds the *current*
+    text, so this is the only place a prior version survives. One row per
+    replaced version; `/admin`'s prompt detail view lists these newest
+    first by `archived_at`."""
+
+    __tablename__ = "prompt_versions"
+
+    id: str = Field(default_factory=uuid7, primary_key=True)
+    prompt_name: str = Field(index=True)
+    description: str = Field(default="")
+    prompt: str
+    content_hash: str = Field(default="")
+    synced_at: datetime
+    archived_at: datetime = Field(default_factory=naive_utcnow)
+
+
 class SyncedCriterion(SQLModel, table=True):
     """A named eval criterion, synced from source (`evals.runner.Criterion`
     + `JUDGE_RUBRICS`/`CODE_CRITERION_DESCRIPTIONS`/`CRITERION_THRESHOLDS`)

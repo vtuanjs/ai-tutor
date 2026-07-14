@@ -255,6 +255,19 @@ class PromptDetail(PromptSummary):
     prompt: str
 
 
+class PromptVersionSummary(BaseModel):
+    """One archived version of a prompt — captured just before a
+    content-changing `just sync-prompts` overwrote it. Read-only, like
+    `PromptDetail`."""
+
+    id: str
+    description: str
+    prompt: str
+    content_hash: str
+    synced_at: datetime
+    archived_at: datetime
+
+
 class ToolExemplarSummary(BaseModel):
     """One Layer-2 (tool) or Layer-1a (domain) retrieval exemplar — joined
     onto `ToolDetail`/`ToolDomainDetail` for the `/admin` detail drawer."""

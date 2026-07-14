@@ -255,6 +255,15 @@ export interface PromptDetail extends PromptSummary {
   prompt: string;
 }
 
+export interface PromptVersionSummary {
+  id: string;
+  description: string;
+  prompt: string;
+  content_hash: string;
+  synced_at: string;
+  archived_at: string;
+}
+
 // Admin tool-catalog types (read-only) — mirror ai_tutor.api.schemas'
 // ToolExemplarSummary/ToolSummary/ToolDetail/ToolPage/ToolDomainSummary/
 // ToolDomainDetail. `just sync-tools` stays the runtime source of truth.

@@ -54,6 +54,7 @@ from api.schemas import (
     KVCachePage,
     PromptDetail,
     PromptSummary,
+    PromptVersionSummary,
     ScoreSummary,
     SemanticCacheEntryDetail,
     SemanticCacheEntryPage,
@@ -365,6 +366,17 @@ async def get_prompt(
     if row is None:
         raise _PROMPT_NOT_FOUND
     return PromptDetail.model_validate(row, from_attributes=True)
+
+
+@router.get("/prompts/{name}/versions", response_model=list[PromptVersionSummary])
+async def list_prompt_versions(
+    name: str,
+    store: PromptCatalogStore = Depends(get_prompt_catalog_store_dep),
+) -> list[PromptVersionSummary]:
+    if await store.get_prompt(name) is None:
+        raise _PROMPT_NOT_FOUND
+    rows = await store.list_versions(name)
+    return [PromptVersionSummary.model_validate(row, from_attributes=True) for row in rows]
 
 
 @router.get("/tools", response_model=ToolPage)

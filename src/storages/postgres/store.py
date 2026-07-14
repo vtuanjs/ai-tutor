@@ -41,6 +41,7 @@ from storages.postgres.models import (
     SuiteCaseStatuses,
     SyncedCriterion,
     SyncedPrompt,
+    SyncedPromptVersion,
     ToolEscalation,
     TraceScore,
     TraceSession,
@@ -1532,6 +1533,16 @@ class PostgresPromptCatalogStore:
         if row is None:
             self._session.add(prompt)
         else:
+            if row.content_hash != prompt.content_hash:
+                self._session.add(
+                    SyncedPromptVersion(
+                        prompt_name=row.name,
+                        description=row.description,
+                        prompt=row.prompt,
+                        content_hash=row.content_hash,
+                        synced_at=row.synced_at,
+                    )
+                )
             row.description = prompt.description
             row.prompt = prompt.prompt
             row.content_hash = prompt.content_hash
@@ -1546,6 +1557,14 @@ class PostgresPromptCatalogStore:
     async def get_prompt(self, name: str) -> SyncedPrompt | None:
         result = await self._session.exec(select(SyncedPrompt).where(SyncedPrompt.name == name))
         return result.first()
+
+    async def list_versions(self, name: str) -> Sequence[SyncedPromptVersion]:
+        result = await self._session.exec(
+            select(SyncedPromptVersion)
+            .where(SyncedPromptVersion.prompt_name == name)
+            .order_by(SyncedPromptVersion.archived_at.desc())
+        )
+        return list(result.all())
 
     async def prune(self, keep_names: Sequence[str]) -> int:
         keep = set(keep_names)

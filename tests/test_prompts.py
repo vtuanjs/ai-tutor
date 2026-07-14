@@ -68,6 +68,32 @@ class TestSyncPrompts:
         stored = await store.get_prompt("a")
         assert stored.prompt == "v2"
 
+    async def test_sync_archives_previous_version_on_change(self, store, monkeypatch):
+        monkeypatch.setattr(
+            "prompts.catalog.get_prompt_catalog_store", lambda: _FakeAsyncCtx(store)
+        )
+        await sync_prompts([_spec("a", prompt="v1")])
+        await sync_prompts([_spec("a", prompt="v2")])
+        await sync_prompts([_spec("a", prompt="v3")])
+        versions = await store.list_versions("a")
+        assert [v.prompt for v in versions] == ["v2", "v1"]
+
+    async def test_sync_creates_no_version_on_first_insert(self, store, monkeypatch):
+        monkeypatch.setattr(
+            "prompts.catalog.get_prompt_catalog_store", lambda: _FakeAsyncCtx(store)
+        )
+        await sync_prompts([_spec("a", prompt="v1")])
+        assert await store.list_versions("a") == []
+
+    async def test_force_resync_creates_no_version_when_unchanged(self, store, monkeypatch):
+        monkeypatch.setattr(
+            "prompts.catalog.get_prompt_catalog_store", lambda: _FakeAsyncCtx(store)
+        )
+        specs = [_spec("a", prompt="v1")]
+        await sync_prompts(specs)
+        await sync_prompts(specs, force=True)
+        assert await store.list_versions("a") == []
+
     async def test_sync_prunes_removed_prompts(self, store, monkeypatch):
         monkeypatch.setattr(
             "prompts.catalog.get_prompt_catalog_store", lambda: _FakeAsyncCtx(store)
