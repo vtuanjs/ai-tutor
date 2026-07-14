@@ -71,6 +71,8 @@ from api.schemas import (
     ToolSummary,
     TriggerEvalRunRequest,
     UpdateEscalationRequest,
+    UpdateToolDomainRequest,
+    UpdateToolRequest,
 )
 from evals.catalog import GOLDEN_SET_SUITE_NAME, case_from_row, case_row
 from evals.dataset_io import DatasetFormat, DatasetParseError, export_dataset, parse_dataset
@@ -397,6 +399,24 @@ async def get_tool(
     )
 
 
+@router.patch("/tools/{name}", response_model=ToolDetail)
+async def update_tool(
+    name: str,
+    body: UpdateToolRequest,
+    store: ToolCatalogStore = Depends(get_tool_catalog_store_dep),
+) -> ToolDetail:
+    row = await store.set_enabled(name, body.enabled)
+    if row is None:
+        raise _TOOL_NOT_FOUND
+    exemplars = await store.exemplars_for_tool(name)
+    return ToolDetail(
+        **ToolSummary.model_validate(row, from_attributes=True).model_dump(),
+        tool_schema=row.tool_schema,
+        tool_metadata=row.tool_metadata,
+        exemplars=[ToolExemplarSummary.model_validate(e, from_attributes=True) for e in exemplars],
+    )
+
+
 @router.get("/tool-domains", response_model=list[ToolDomainSummary])
 async def list_tool_domains(
     store: ToolDomainCatalogStore = Depends(get_tool_domain_catalog_store_dep),
@@ -411,6 +431,22 @@ async def get_tool_domain(
     store: ToolDomainCatalogStore = Depends(get_tool_domain_catalog_store_dep),
 ) -> ToolDomainDetail:
     row = await store.get_domain(domain_id)
+    if row is None:
+        raise _TOOL_DOMAIN_NOT_FOUND
+    exemplars = await store.exemplars_for_domain(domain_id)
+    return ToolDomainDetail(
+        **ToolDomainSummary.model_validate(row, from_attributes=True).model_dump(),
+        exemplars=[ToolExemplarSummary.model_validate(e, from_attributes=True) for e in exemplars],
+    )
+
+
+@router.patch("/tool-domains/{domain_id}", response_model=ToolDomainDetail)
+async def update_tool_domain(
+    domain_id: str,
+    body: UpdateToolDomainRequest,
+    store: ToolDomainCatalogStore = Depends(get_tool_domain_catalog_store_dep),
+) -> ToolDomainDetail:
+    row = await store.set_enabled(domain_id, body.enabled)
     if row is None:
         raise _TOOL_DOMAIN_NOT_FOUND
     exemplars = await store.exemplars_for_domain(domain_id)

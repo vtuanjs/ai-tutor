@@ -266,7 +266,15 @@ class AiTool(SQLModel, table=True):
     filter on at the SQL `WHERE` before ranking (spec §4); empty `{}` today,
     so no filtering happens yet. `domain_id`/`name` are plain string columns
     (not native enums) for the same SQLite-friendliness reason as
-    `User.type`; `name` is unique — it *is* the registry key."""
+    `User.type`; `name` is unique — it *is* the registry key.
+
+    `enabled` is a separate, admin-owned on/off switch (`PATCH
+    /admin/tools/{name}`) — a deploy kill-switch for a tool that's flaky or
+    not yet safe in production, independent of the deferred ACL layer above.
+    `Layer2CatalogStore.retrieve` filters it out at the SQL `WHERE`, same
+    spot `metadata_filter` will eventually join in. `sync_tool_catalog`
+    never writes this field, so a re-sync can't silently re-enable a tool an
+    admin turned off."""
 
     __tablename__ = "ai_tools"
     # GIN over `tool_metadata` (JSONB) for the deferred ACL filter. Declared
@@ -293,6 +301,7 @@ class AiTool(SQLModel, table=True):
     # tools and its domain. Default "" so a brand-new row never matches a real
     # hash and gets its first sync.
     content_hash: str = Field(default="")
+    enabled: bool = Field(default=True, index=True)
     created_at: datetime = Field(default_factory=naive_utcnow)
     updated_at: datetime = Field(default_factory=naive_utcnow)
 
@@ -325,6 +334,11 @@ class AiToolDomain(SQLModel, table=True):
     # hash, so an unchanged deploy does no embedding work. Default "" so a
     # brand-new row never matches a real hash and gets its first sync.
     catalog_hash: str = Field(default="")
+    # Admin-owned kill-switch (`PATCH /admin/tool-domains/{domain_id}`), same
+    # shape as `AiTool.enabled` — disabling a domain removes it from Layer 1a
+    # candidates entirely, so every query in that domain falls through to
+    # escalation_tools_agent. Never written by `sync_tool_catalog`.
+    enabled: bool = Field(default=True, index=True)
     created_at: datetime = Field(default_factory=naive_utcnow)
     updated_at: datetime = Field(default_factory=naive_utcnow)
 

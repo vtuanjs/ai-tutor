@@ -620,9 +620,11 @@ class PostgresToolCatalogStore:
         dist = sa.func.min(AiToolExemplar.embedding.cosine_distance(embedding)).label("dist")
         result = await self._session.exec(
             sa.select(AiToolExemplar.tool_name, dist)
+            .join(AiTool, AiTool.name == AiToolExemplar.tool_name)
             .where(
                 AiToolExemplar.domain_id == domain_id,
                 AiToolExemplar.embedding.is_not(None),
+                AiTool.enabled.is_(True),
             )
             .group_by(AiToolExemplar.tool_name)
             .order_by(dist)
@@ -633,12 +635,16 @@ class PostgresToolCatalogStore:
     async def _retrieve_in_python(
         self, *, domain_id: str, embedding: list[float], limit: int
     ) -> list[str]:
+        enabled_result = await self._session.exec(
+            select(AiTool.name).where(AiTool.enabled.is_(True))
+        )
+        enabled_names = set(enabled_result.all())
         result = await self._session.exec(
             select(AiToolExemplar).where(AiToolExemplar.domain_id == domain_id)
         )
         best: dict[str, float] = {}
         for row in result.all():
-            if row.embedding is None:
+            if row.embedding is None or row.tool_name not in enabled_names:
                 continue
             sim = cosine_similarity(embedding, row.embedding)
             if row.tool_name not in best or sim > best[row.tool_name]:
@@ -681,6 +687,17 @@ class PostgresToolCatalogStore:
     async def get_tool(self, name: str) -> AiTool | None:
         result = await self._session.exec(select(AiTool).where(AiTool.name == name))
         return result.first()
+
+    async def set_enabled(self, name: str, enabled: bool) -> AiTool | None:
+        row = await self.get_tool(name)
+        if row is None:
+            return None
+        row.enabled = enabled
+        row.updated_at = naive_utcnow()
+        self._session.add(row)
+        await self._session.commit()
+        await self._session.refresh(row)
+        return row
 
     async def exemplars_for_tool(self, tool_name: str) -> Sequence[AiToolExemplar]:
         result = await self._session.exec(
@@ -807,9 +824,11 @@ class PostgresToolDomainCatalogStore:
         dist = sa.func.min(AiToolDomainExemplar.embedding.cosine_distance(embedding)).label("dist")
         result = await self._session.exec(
             sa.select(AiToolDomainExemplar.domain_id, dist)
+            .join(AiToolDomain, AiToolDomain.id == AiToolDomainExemplar.domain_id)
             .where(
                 AiToolDomainExemplar.domain_id.in_(allowed_domain_ids),
                 AiToolDomainExemplar.embedding.is_not(None),
+                AiToolDomain.enabled.is_(True),
             )
             .group_by(AiToolDomainExemplar.domain_id)
             .order_by(dist)
@@ -820,7 +839,10 @@ class PostgresToolDomainCatalogStore:
     async def _retrieve_in_python(
         self, *, allowed_domain_ids: list[str], embedding: list[float], limit: int
     ) -> list[str]:
-        allowed = set(allowed_domain_ids)
+        enabled_result = await self._session.exec(
+            select(AiToolDomain.id).where(AiToolDomain.enabled.is_(True))
+        )
+        allowed = set(allowed_domain_ids) & set(enabled_result.all())
         result = await self._session.exec(select(AiToolDomainExemplar))
         best: dict[str, float] = {}
         for row in result.all():
@@ -871,6 +893,17 @@ class PostgresToolDomainCatalogStore:
     async def get_domain(self, domain_id: str) -> AiToolDomain | None:
         result = await self._session.exec(select(AiToolDomain).where(AiToolDomain.id == domain_id))
         return result.first()
+
+    async def set_enabled(self, domain_id: str, enabled: bool) -> AiToolDomain | None:
+        row = await self.get_domain(domain_id)
+        if row is None:
+            return None
+        row.enabled = enabled
+        row.updated_at = naive_utcnow()
+        self._session.add(row)
+        await self._session.commit()
+        await self._session.refresh(row)
+        return row
 
     async def exemplars_for_domain(self, domain_id: str) -> Sequence[AiToolDomainExemplar]:
         result = await self._session.exec(

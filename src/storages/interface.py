@@ -325,6 +325,12 @@ class ToolCatalogStore(Protocol):
         these onto `get_tool`'s row."""
         ...
 
+    async def set_enabled(self, name: str, enabled: bool) -> AiTool | None:
+        """Flip the admin-owned kill-switch (`PATCH /admin/tools/{name}`).
+        `retrieve` excludes disabled tools from Layer 2 ranking. Returns the
+        updated row, or `None` if `name` isn't catalogued."""
+        ...
+
 
 class ToolDomainCatalogStore(Protocol):
     """Contract for the Layer-1 domain catalog (`storages.postgres.
@@ -384,6 +390,13 @@ class ToolDomainCatalogStore(Protocol):
     async def exemplars_for_domain(self, domain_id: str) -> Sequence[AiToolDomainExemplar]:
         """A domain's Layer-1a exemplars — the `/admin` Tool domains detail
         view joins these onto `get_domain`'s row."""
+        ...
+
+    async def set_enabled(self, domain_id: str, enabled: bool) -> AiToolDomain | None:
+        """Flip the admin-owned kill-switch (`PATCH
+        /admin/tool-domains/{domain_id}`). `retrieve` excludes disabled
+        domains from Layer 1a candidates. Returns the updated row, or `None`
+        if `domain_id` isn't catalogued."""
         ...
 
 

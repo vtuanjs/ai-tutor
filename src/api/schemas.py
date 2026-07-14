@@ -265,13 +265,16 @@ class ToolExemplarSummary(BaseModel):
 
 class ToolSummary(BaseModel):
     """A catalogued tool (`just sync-tools`) — the `/admin` Tools list row.
-    Read-only: `tools.TOOL_REGISTRY` stays the runtime source of truth."""
+    Its definition (schema/description/exemplars) is read-only, sourced from
+    `tools.TOOL_REGISTRY`; `enabled` is the one admin-owned field, toggled via
+    `PATCH /admin/tools/{name}` and never touched by a re-sync."""
 
     id: int
     name: str
     domain_id: str
     description: str
     content_hash: str
+    enabled: bool
     created_at: datetime
     updated_at: datetime
 
@@ -294,15 +297,30 @@ class ToolPage(BaseModel):
     total: int
 
 
+class UpdateToolRequest(BaseModel):
+    """Body for `PATCH /admin/tools/{name}` — the only mutable field."""
+
+    enabled: bool
+
+
 class ToolDomainSummary(BaseModel):
     """A catalogued tool domain (`just sync-tools`) — the `/admin` Tool
-    domains list row."""
+    domains list row. `enabled` is admin-owned, toggled via `PATCH
+    /admin/tool-domains/{domain_id}`."""
 
     id: str
     description: str
     catalog_hash: str
+    enabled: bool
     created_at: datetime
     updated_at: datetime
+
+
+class UpdateToolDomainRequest(BaseModel):
+    """Body for `PATCH /admin/tool-domains/{domain_id}` — the only mutable
+    field."""
+
+    enabled: bool
 
 
 class ToolDomainDetail(ToolDomainSummary):

@@ -85,6 +85,38 @@ class TestTools:
         names = [item["name"] for item in response.json()["items"]]
         assert names == ["add"]
 
+    async def test_list_tools_default_enabled(self, client, admin_headers, db_session_factory):
+        await _seed_tool(db_session_factory)
+        response = await client.get("/admin/tools", headers=admin_headers)
+        assert response.json()["items"][0]["enabled"] is True
+
+    async def test_update_tool_requires_admin(self, client, auth_headers):
+        response = await client.patch(
+            "/admin/tools/add", json={"enabled": False}, headers=auth_headers
+        )
+        assert response.status_code == 403
+
+    async def test_update_tool_disables_and_returns_detail(
+        self, client, admin_headers, db_session_factory
+    ):
+        await _seed_tool(db_session_factory)
+        response = await client.patch(
+            "/admin/tools/add", json={"enabled": False}, headers=admin_headers
+        )
+        assert response.status_code == 200
+        body = response.json()
+        assert body["enabled"] is False
+        assert body["name"] == "add"
+
+        follow_up = await client.get("/admin/tools/add", headers=admin_headers)
+        assert follow_up.json()["enabled"] is False
+
+    async def test_update_missing_tool_404s(self, client, admin_headers):
+        response = await client.patch(
+            "/admin/tools/does-not-exist", json={"enabled": False}, headers=admin_headers
+        )
+        assert response.status_code == 404
+
 
 class TestToolDomains:
     async def test_list_tool_domains_requires_admin(self, client, auth_headers):
@@ -108,6 +140,33 @@ class TestToolDomains:
 
     async def test_get_missing_tool_domain_404s(self, client, admin_headers):
         response = await client.get("/admin/tool-domains/does-not-exist", headers=admin_headers)
+        assert response.status_code == 404
+
+    async def test_update_tool_domain_requires_admin(self, client, auth_headers):
+        response = await client.patch(
+            "/admin/tool-domains/math", json={"enabled": False}, headers=auth_headers
+        )
+        assert response.status_code == 403
+
+    async def test_update_tool_domain_disables_and_returns_detail(
+        self, client, admin_headers, db_session_factory
+    ):
+        await _seed_domain(db_session_factory)
+        response = await client.patch(
+            "/admin/tool-domains/math", json={"enabled": False}, headers=admin_headers
+        )
+        assert response.status_code == 200
+        body = response.json()
+        assert body["enabled"] is False
+        assert body["id"] == "math"
+
+        follow_up = await client.get("/admin/tool-domains/math", headers=admin_headers)
+        assert follow_up.json()["enabled"] is False
+
+    async def test_update_missing_tool_domain_404s(self, client, admin_headers):
+        response = await client.patch(
+            "/admin/tool-domains/does-not-exist", json={"enabled": False}, headers=admin_headers
+        )
         assert response.status_code == 404
 
 

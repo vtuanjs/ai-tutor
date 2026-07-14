@@ -86,6 +86,36 @@ class TestRetrieve:
         )
         assert names[0] == "math"  # its 'near' exemplar beats text's single 'mid' one
 
+    async def test_excludes_disabled_domains(self, store):
+        await _seed(store)
+        await store.set_enabled("math", False)
+        names = await store.retrieve(
+            allowed_domain_ids=["math", "physics", "text"], embedding=[1.0, 0.0, 0.0], limit=5
+        )
+        assert "math" not in names
+        assert set(names) == {"physics", "text"}
+
+    async def test_re_enabling_restores_candidacy(self, store):
+        await _seed(store)
+        await store.set_enabled("math", False)
+        await store.set_enabled("math", True)
+        names = await store.retrieve(
+            allowed_domain_ids=["math", "physics", "text"], embedding=[1.0, 0.0, 0.0], limit=5
+        )
+        assert "math" in names
+
+
+class TestSetEnabled:
+    async def test_updates_and_returns_row(self, store):
+        await store.upsert(domain_id="math", description="math")
+        row = await store.set_enabled("math", False)
+        assert row is not None
+        assert row.enabled is False
+        assert (await store.get_domain("math")).enabled is False
+
+    async def test_unknown_domain_returns_none(self, store):
+        assert await store.set_enabled("does-not-exist", False) is None
+
 
 class TestUpsert:
     async def test_updates_existing_row_in_place(self, store, sqlite_session_factory):

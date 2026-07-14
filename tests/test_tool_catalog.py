@@ -126,6 +126,35 @@ class TestRetrieve:
         names = await store.retrieve(domain_id="math", embedding=[1.0, 0.0, 0.0], limit=5)
         assert names[0] == "calc"
 
+    async def test_excludes_disabled_tools(self, store):
+        await _seed(store)
+        await store.set_enabled("add", False)
+        names = await store.retrieve(domain_id="math", embedding=[0.9, 0.1, 0.0], limit=5)
+        assert names == ["mul"]
+
+    async def test_re_enabling_restores_candidacy(self, store):
+        await _seed(store)
+        await store.set_enabled("add", False)
+        await store.set_enabled("add", True)
+        names = await store.retrieve(domain_id="math", embedding=[0.9, 0.1, 0.0], limit=5)
+        assert names == ["add", "mul"]
+
+
+class TestSetEnabled:
+    async def test_updates_and_returns_row(self, store):
+        await _seed(store)
+        row = await store.set_enabled("add", False)
+        assert row is not None
+        assert row.enabled is False
+        assert (await store.get_tool("add")).enabled is False
+
+    async def test_unknown_tool_returns_none(self, store):
+        assert await store.set_enabled("does-not-exist", False) is None
+
+    async def test_new_tool_defaults_to_enabled(self, store):
+        await _seed(store)
+        assert (await store.get_tool("add")).enabled is True
+
 
 class TestUpsert:
     async def test_updates_existing_row_in_place(self, store, sqlite_session_factory):
